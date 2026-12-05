@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { SecretBox } from "./secret-box.js";
+import { hasCloudflareCredentials, normalizeCloudflareCredentials } from "./cloudflare-credentials.js";
 
 function nowIso() {
   return new Date().toISOString();
@@ -34,9 +35,11 @@ function rowToCloudflareAccount(row, secretBox) {
   }
 
   return {
+    apiToken: row.api_token ? secretBox.decrypt(row.api_token) : "",
+    authType: row.auth_type || "global_api_key",
     createdAt: row.created_at,
-    email: row.email,
-    globalApiKey: secretBox.decrypt(row.global_api_key),
+    email: row.email || "",
+    globalApiKey: row.global_api_key ? secretBox.decrypt(row.global_api_key) : "",
     id: row.id,
     name: row.name || row.email,
     source: "sqlite",
@@ -72,12 +75,39 @@ export class SqliteStore {
       CREATE TABLE IF NOT EXISTS cloudflare_accounts (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE,
+        email TEXT UNIQUE,
         global_api_key TEXT NOT NULL,
+        auth_type TEXT NOT NULL DEFAULT 'global_api_key' CHECK (auth_type IN ('global_api_key', 'api_token')),
+        api_token TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
     `);
+
+    const accountColumns = this.database.prepare("PRAGMA table_info(cloudflare_accounts)").all();
+
+    if (!accountColumns.some((column) => column.name === "auth_type")) {
+      this.runSetupTransaction(() => {
+        this.database.exec(`
+          CREATE TABLE cloudflare_accounts_v2 (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT UNIQUE,
+            global_api_key TEXT NOT NULL,
+            auth_type TEXT NOT NULL DEFAULT 'global_api_key' CHECK (auth_type IN ('global_api_key', 'api_token')),
+            api_token TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          INSERT INTO cloudflare_accounts_v2 (
+            id, name, email, global_api_key, auth_type, api_token, created_at, updated_at
+          ) SELECT id, name, email, global_api_key, 'global_api_key', NULL, created_at, updated_at
+            FROM cloudflare_accounts ORDER BY rowid;
+          DROP TABLE cloudflare_accounts;
+          ALTER TABLE cloudflare_accounts_v2 RENAME TO cloudflare_accounts;
+        `);
+      });
+    }
   }
 
   hasPanelUser() {
@@ -177,10 +207,17 @@ export class SqliteStore {
     );
   }
 
-  createCloudflareAccount({ email, globalApiKey, name = "" }) {
+  createCloudflareAccount({ apiToken = "", authType, email = "", globalApiKey = "", name = "" }) {
+    const credentials = normalizeCloudflareCredentials({ apiToken, authType, email, globalApiKey });
+
+    if (!hasCloudflareCredentials(credentials)) {
+      throw new Error("Cloudflare 凭据类型或内容无效。");
+    }
+
     const createdAt = nowIso();
-    const normalizedEmail = normalizeString(email).toLowerCase();
-    const normalizedName = normalizeString(name) || normalizedEmail;
+    const isToken = credentials.authType === "api_token";
+    const normalizedEmail = isToken ? null : credentials.email.toLowerCase();
+    const normalizedName = normalizeString(name) || normalizedEmail || "Cloudflare API Token";
     const id = `cf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 
     this.database
@@ -190,15 +227,19 @@ export class SqliteStore {
           name,
           email,
           global_api_key,
+          auth_type,
+          api_token,
           created_at,
           updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
         normalizedName,
         normalizedEmail,
-        this.secretBox.encrypt(normalizeString(globalApiKey)),
+        isToken ? "" : this.secretBox.encrypt(credentials.globalApiKey),
+        credentials.authType,
+        isToken ? this.secretBox.encrypt(credentials.apiToken) : null,
         createdAt,
         createdAt
       );

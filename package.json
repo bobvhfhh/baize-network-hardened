@@ -1,6 +1,6 @@
 {
   "name": "cloudflare-preferred-panel",
-  "version": "0.1.0",
+  "version": "0.1.1-hardened.1",
   "description": "A compact Cloudflare management panel for DNS, Workers, Pages, D1, R2, KV, Tunnels, and acceleration workflows.",
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,6 @@
   "scripts": {
     "dev": "node src/server.js",
     "start": "NODE_ENV=production node src/server.js",
-    "test": "node --test test/**/*.test.js"
+    "test": "node --test test/*.test.js"
   }
 }

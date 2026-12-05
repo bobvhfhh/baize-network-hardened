@@ -1,4 +1,5 @@
 import { sameOriginRequest } from "../lib/request-origin.js";
+import { hasCloudflareCredentials } from "../services/cloudflare-credentials.js";
 
 function matchRoute(method, pathname) {
   const cloudflareAccountSelectMatch = pathname.match(
@@ -748,7 +749,7 @@ export function createApiRouter({
           sessionCredentials?.activeCloudflareAccountId
         );
         const cloudflareCredentials =
-          sessionCredentials?.email && sessionCredentials?.globalApiKey
+          sessionCredentials && hasCloudflareCredentials(sessionCredentials)
             ? sessionCredentials
             : cloudflareAccountService?.getCredentials(selectedAccountId);
         const credentials =

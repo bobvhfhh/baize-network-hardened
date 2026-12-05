@@ -1,4 +1,3 @@
-import { speedOptimizedDomains } from "../constants.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { escapeHtml } from "../utils.js";
@@ -22,30 +21,6 @@ function renderSpeedNotice() {
   }
 
   return `<div class="speed-notice">${escapeHtml(state.speedNotice)}</div>`;
-}
-
-function renderOptimizedDomainOptions(selectedDomain) {
-  return speedOptimizedDomains
-    .map(
-      (domain) => `
-        <option value="${escapeHtml(domain.value)}" ${domain.value === selectedDomain ? "selected" : ""}>
-          ${escapeHtml(domain.label)}
-        </option>
-      `
-    )
-    .join("");
-}
-
-function customOptimizedDomain(form) {
-  const value = String(form.optimizedDomainCustom || "").trim();
-
-  if (value) {
-    return value;
-  }
-
-  return speedOptimizedDomains.some((domain) => domain.value === form.optimizedDomain)
-    ? ""
-    : form.optimizedDomain || "";
 }
 
 function renderSpeedConfigStep() {
@@ -81,6 +56,20 @@ function renderSpeedConfigStep() {
           <small>你需要加速的网站</small>
         </label>
 
+        <label class="speed-field" for="fallbackOrigin">
+          <span>自有回退源域名</span>
+          <input
+            id="fallbackOrigin"
+            name="fallbackOrigin"
+            type="text"
+            placeholder="fallback.example.com"
+            value="${escapeHtml(form.fallbackOrigin || "")}"
+            autocomplete="off"
+            required
+          />
+          <small>请先在当前 Zone 创建此域名的 A、AAAA 或 CNAME 记录并开启 Cloudflare 代理；部署会将其设为 SaaS 回退源</small>
+        </label>
+
         <label class="speed-field" for="cacheTtl">
           <span>缓存时间（秒）</span>
           <input
@@ -95,24 +84,17 @@ function renderSpeedConfigStep() {
         </label>
 
         <label class="speed-field" for="optimizedDomain">
-          <span>推荐优选域名</span>
-          <select id="optimizedDomain" name="optimizedDomain">
-            ${renderOptimizedDomainOptions(form.optimizedDomain)}
-          </select>
-          <small>默认使用 saas.sin.fan 推荐，也可以在下方输入自定义优选域名</small>
-        </label>
-
-        <label class="speed-field" for="optimizedDomainCustom">
-          <span>自定义优选域名</span>
+          <span>优选域名</span>
           <input
-            id="optimizedDomainCustom"
-            name="optimizedDomainCustom"
+            id="optimizedDomain"
+            name="optimizedDomain"
             type="text"
-            placeholder="例如: cdn.example.com"
-            value="${escapeHtml(customOptimizedDomain(form))}"
+            placeholder="填写自己信任的优选域名"
+            value="${escapeHtml(form.optimizedDomain || "")}"
             autocomplete="off"
+            required
           />
-          <small>填写后会覆盖上方推荐选项，访问域名 CNAME 将指向这里</small>
+          <small>访问域名的 CNAME 将指向这里，该域名运营者控制后续解析。请填写自己信任的域名</small>
         </label>
 
         <button class="speed-gradient-button speed-full-button" type="submit">配置完成</button>
@@ -130,6 +112,10 @@ function renderSummaryRows(form) {
     <div class="speed-summary-row">
       <span>源站域名：</span>
       <strong>${escapeHtml(form.targetDomain || "-")}</strong>
+    </div>
+    <div class="speed-summary-row">
+      <span>自有回退源：</span>
+      <strong>${escapeHtml(form.fallbackOrigin || "-")}</strong>
     </div>
     <div class="speed-summary-row">
       <span>优选域名：</span>
@@ -248,6 +234,7 @@ function renderSpeedDomainsBody() {
                 <small>
                   源站 ${escapeHtml(domain.targetDomain || domain.originUrl || "-")} ·
                   优选 ${escapeHtml(domain.optimizedDomain || domain.targetDomain || "-")}
+                  · 回退源 ${escapeHtml(domain.fallbackOrigin || "未知")}
                   ${domain.zoneName ? ` · Zone ${escapeHtml(domain.zoneName)}` : ""}
                 </small>
               </div>
@@ -346,6 +333,11 @@ function renderSpeedDomainsDialog() {
 
 function renderSpeedUsageGuide() {
   const items = [
+    {
+      title: "准备自有回退源与优选域名",
+      text:
+        '先在访问域名所属 Zone 创建自有回退源的 A、AAAA 或 CNAME 记录，并开启 Cloudflare 代理。填写完整回退源主机名和自己信任的优选域名；访问域名的 CNAME 会指向所填优选域名，其运营者控制后续解析。',
+    },
     {
       title: "加速自己的网站",
       text:

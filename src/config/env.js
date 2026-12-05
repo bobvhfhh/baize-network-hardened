@@ -37,6 +37,7 @@ export function createConfig(env = process.env) {
       secretPath: env.SECRET_KEY_PATH || join(dataDir, "secret.key"),
     },
     server: {
+      host: env.HOST || "127.0.0.1",
       port: parsePort(env.PORT, 3000),
       publicOrigin: env.PUBLIC_ORIGIN || "",
       secureCookies: parseBoolean(env.SECURE_COOKIES, false),
@@ -52,7 +53,9 @@ export function createConfig(env = process.env) {
       d1SqlConsoleEnabled: env.ENABLE_D1_SQL_CONSOLE === "true",
     },
     security: {
+      rateLimitAddressAttempts: parsePositiveNumber(env.RATE_LIMIT_ADDRESS_ATTEMPTS, 30),
       rateLimitAttempts: parsePositiveNumber(env.RATE_LIMIT_ATTEMPTS, 8),
+      rateLimitMaxBuckets: parsePositiveNumber(env.RATE_LIMIT_MAX_BUCKETS, 10_000),
       rateLimitWindowMs: parsePositiveNumber(env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
       setupToken: env.SETUP_TOKEN || "",
       setupTokenPath: env.SETUP_TOKEN_PATH || join(dataDir, "setup-token.txt"),

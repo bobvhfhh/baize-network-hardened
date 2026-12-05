@@ -2,6 +2,7 @@ import { githubIssueUrl, navItems, zoneNavItems } from "../constants.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { escapeHtml, topbarTitle } from "../utils.js";
+import { renderCloudflareCredentialFields } from "./cloudflare-credential-fields.js";
 
 function renderNav() {
   return navItems
@@ -101,18 +102,11 @@ function renderCloudflareAccountDialog() {
             <span>账号名称</span>
             <input name="cloudflareName" type="text" autocomplete="off" placeholder="备用账号" ${state.cloudflareAccountSaving ? "disabled" : ""} />
           </label>
-          <label class="account-dialog-field">
-            <span>Cloudflare 登录邮箱</span>
-            <input name="cfEmail" type="email" autocomplete="email" placeholder="name@example.com" ${state.cloudflareAccountSaving ? "disabled" : ""} />
-          </label>
-          <label class="account-dialog-field">
-            <span>Cloudflare Global API Key</span>
-            <input name="cfApiKey" type="password" autocomplete="off" placeholder="仅写入服务端 SQLite" ${state.cloudflareAccountSaving ? "disabled" : ""} />
-          </label>
+          ${renderCloudflareCredentialFields({}, { disabled: state.cloudflareAccountSaving, fieldClass: "account-dialog-field" })}
 
           <div class="account-dialog-security">
             <strong>安全保存方式</strong>
-            <span>接口响应、Cookie、localStorage 和操作历史都不会保存 Global API Key。</span>
+            <span>API Token 和 Global API Key 经 AES-GCM 加密保存；接口响应、Cookie、localStorage 和操作历史不包含凭据。</span>
           </div>
 
           ${state.cloudflareAccountError ? `<div class="notice error-notice">${escapeHtml(state.cloudflareAccountError)}</div>` : ""}

@@ -105,7 +105,7 @@ function resetModalState() {
   state.workersDeleteConfirm = "";
   state.workersPreferredZoneId = "";
   state.workersPreferredPattern = "";
-  state.workersPreferredHostname = "saas.sin.fan";
+  state.workersPreferredHostname = "";
 }
 
 function validateWorkerName(name) {

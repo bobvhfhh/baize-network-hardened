@@ -1,8 +1,9 @@
-FROM node:24-alpine
+FROM node:24.18.0-alpine3.24@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 
 WORKDIR /app
 
 ENV NODE_ENV=production
+ENV HOST=0.0.0.0
 ENV PORT=3000
 ENV DATA_DIR=/data
 
@@ -10,7 +11,7 @@ COPY --chown=node:node package.json ./
 COPY --chown=node:node src ./src
 COPY --chown=node:node public ./public
 
-RUN mkdir -p /data && chown node:node /data
+RUN mkdir -p /data /run/panel-key && chown node:node /data /run/panel-key
 
 USER node
 

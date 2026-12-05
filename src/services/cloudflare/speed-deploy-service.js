@@ -1,9 +1,6 @@
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
 
-const fallbackOriginIp = "6.6.6.6";
-const fallbackOriginLabel = "saas";
-const fallbackOriginComment = "一键加速回退源";
 const accessDomainComment = "一键加速优选域名";
 const defaultTlsVersion = "1.2";
 const sourceRecordTypes = new Set(["A", "AAAA", "CNAME"]);
@@ -63,29 +60,30 @@ function normalizeDeployInput(zoneId, input = {}) {
   const accessDomain = normalizeHostname(input.accessDomain, "访问域名");
   const targetDomain = normalizeHostname(input.targetDomain, "源站域名");
   const optimizedDomain = normalizeHostname(input.optimizedDomain, "优选域名");
+  const fallbackOrigin = normalizeHostname(input.fallbackOrigin, "自有回退源域名");
   const cacheTtl = normalizeCacheTtl(input.cacheTtl);
 
   if (accessDomain !== zoneName && !accessDomain.endsWith(`.${zoneName}`)) {
     throw new HttpError(400, `访问域名必须属于 ${zoneName}`);
   }
 
+  if (fallbackOrigin !== zoneName && !fallbackOrigin.endsWith(`.${zoneName}`)) {
+    throw new HttpError(400, `自有回退源域名必须属于 ${zoneName}`);
+  }
+
+  if (fallbackOrigin === accessDomain) {
+    throw new HttpError(400, "自有回退源域名必须与访问域名不同");
+  }
+
   return {
     accessDomain,
     cacheTtl,
+    fallbackOrigin,
     optimizedDomain,
     targetDomain,
     zoneId,
     zoneName,
   };
-}
-
-function isManagedFallbackRecord(record, fallbackOriginName) {
-  return (
-    record.type === "A" &&
-    record.name === fallbackOriginName &&
-    record.content === fallbackOriginIp &&
-    record.comment === fallbackOriginComment
-  );
 }
 
 function isManagedAccessRecord(record, config) {
@@ -150,18 +148,20 @@ export class SpeedDeployService {
 
   async deploy(zoneId, input) {
     const config = normalizeDeployInput(zoneId, input);
-    const fallbackOriginName = `${fallbackOriginLabel}.${config.zoneName}`;
-    const records = await this.dnsRecordsService.listRecords(config.zoneId);
+    const [zonePayload, records] = await Promise.all([
+      this.cloudflareClient.get(`zones/${zoneId}`),
+      this.dnsRecordsService.listRecords(config.zoneId),
+    ]);
+
+    if (config.zoneName !== normalizeZoneName(zonePayload.result || {})) {
+      throw new HttpError(400, "域名区域名称与 Cloudflare Zone 不一致，请刷新域名列表后重试");
+    }
 
     this.assertSourceDnsRecord(config, records);
+    const fallbackRecord = this.assertFallbackDnsRecord(config, records);
     const accessRecord = await this.ensureAccessDnsRecord(config, records);
-    const fallbackRecord = await this.ensureFallbackDnsRecord(
-      config,
-      fallbackOriginName,
-      records
-    );
     const sslSetting = await this.setStrictSsl(config);
-    const fallbackOrigin = await this.setFallbackOrigin(config, fallbackOriginName);
+    const fallbackOrigin = await this.setFallbackOrigin(config);
     const customHostname = await this.ensureCustomHostname(config);
 
     return {
@@ -181,10 +181,11 @@ export class SpeedDeployService {
 
   async listManagedDomains(zoneId) {
     assertCloudflareId(zoneId, "区域 ID");
-    const [zonePayload, records, customHostnames] = await Promise.all([
+    const [zonePayload, records, customHostnames, fallbackOrigin] = await Promise.all([
       this.cloudflareClient.get(`zones/${zoneId}`),
       this.dnsRecordsService.listRecords(zoneId),
       this.listCustomHostnames(zoneId).catch(() => []),
+      this.getFallbackOrigin(zoneId).catch(() => ({ origin: "", status: "unknown" })),
     ]);
     const zoneName = normalizeZoneName(zonePayload.result || {});
     const managedAccessRecords = records.filter(
@@ -197,7 +198,8 @@ export class SpeedDeployService {
         id: record.name,
         accessDomain: record.name,
         accessRecord: record,
-        fallbackOrigin: `${fallbackOriginLabel}.${zoneName}`,
+        fallbackOrigin: fallbackOrigin.origin,
+        fallbackOriginStatus: fallbackOrigin.status,
         optimizedDomain: record.content,
         targetDomain: "",
         cacheTtl: "0",
@@ -213,7 +215,8 @@ export class SpeedDeployService {
         id: normalized.hostname,
         accessDomain: normalized.hostname,
         accessRecord: null,
-        fallbackOrigin: `${fallbackOriginLabel}.${zoneName}`,
+        fallbackOrigin: fallbackOrigin.origin,
+        fallbackOriginStatus: fallbackOrigin.status,
         optimizedDomain: "",
         cacheTtl: "0",
         createdAt: "",
@@ -230,6 +233,7 @@ export class SpeedDeployService {
     return {
       zoneId,
       zoneName,
+      fallbackOrigin,
       domains: [...managedByName.values()].sort((left, right) =>
         left.accessDomain.localeCompare(right.accessDomain)
       ),
@@ -328,55 +332,19 @@ export class SpeedDeployService {
     return this.dnsRecordsService.createRecord(config.zoneId, recordBody);
   }
 
-  async ensureFallbackDnsRecord(config, fallbackOriginName, records) {
-    const existingRecords = records.filter((record) => record.name === fallbackOriginName);
-    const blockingRecords = existingRecords.filter(
-      (record) => record.type !== "A" || record.content !== fallbackOriginIp
+  assertFallbackDnsRecord(config, records) {
+    const addressRecords = records.filter(
+      (record) => record.name === config.fallbackOrigin && sourceRecordTypes.has(record.type)
     );
 
-    if (blockingRecords.length > 0) {
+    if (addressRecords.length === 0 || addressRecords.some((record) => !record.proxied)) {
       throw new HttpError(
         409,
-        `${fallbackOriginName} 已存在其它解析，请先处理后再执行一键加速`
+        `请先为自有回退源 ${config.fallbackOrigin} 添加已开启 Cloudflare 代理的 A、AAAA 或 CNAME 记录`
       );
     }
 
-    const matchingRecords = existingRecords.filter((record) => record.type === "A");
-
-    if (matchingRecords.length > 1) {
-      throw new HttpError(
-        409,
-        `${fallbackOriginName} 存在多条 A 记录，请保留一条后再执行一键加速`
-      );
-    }
-
-    if (matchingRecords.length === 1) {
-      const [record] = matchingRecords;
-
-      if (isManagedFallbackRecord(record, fallbackOriginName) && record.proxied) {
-        return record;
-      }
-
-      const updatedRecord = await this.dnsRecordsService.updateRecord(config.zoneId, record.id, {
-        type: "A",
-        name: fallbackOriginName,
-        content: fallbackOriginIp,
-        ttl: 1,
-        proxied: true,
-        comment: fallbackOriginComment,
-      });
-
-      return updatedRecord;
-    }
-
-    return this.dnsRecordsService.createRecord(config.zoneId, {
-      type: "A",
-      name: fallbackOriginName,
-      content: fallbackOriginIp,
-      ttl: 1,
-      proxied: true,
-      comment: fallbackOriginComment,
-    });
+    return addressRecords[0];
   }
 
   async setStrictSsl(config) {
@@ -394,16 +362,27 @@ export class SpeedDeployService {
     };
   }
 
-  async setFallbackOrigin(config, fallbackOriginName) {
+  async getFallbackOrigin(zoneId) {
+    const payload = await this.cloudflareClient.get(
+      `zones/${zoneId}/custom_hostnames/fallback_origin`
+    );
+
+    return {
+      origin: payload.result?.origin || "",
+      status: payload.result?.status || "unknown",
+    };
+  }
+
+  async setFallbackOrigin(config) {
     const payload = await this.cloudflareClient.put(
       `zones/${config.zoneId}/custom_hostnames/fallback_origin`,
       {
-        origin: fallbackOriginName,
+        origin: config.fallbackOrigin,
       }
     );
 
     return {
-      origin: payload.result?.origin || fallbackOriginName,
+      origin: payload.result?.origin || config.fallbackOrigin,
       status: payload.result?.status || "configured",
     };
   }
@@ -480,7 +459,4 @@ export class SpeedDeployService {
 export const speedDeployConstants = {
   accessDomainComment,
   defaultTlsVersion,
-  fallbackOriginComment,
-  fallbackOriginIp,
-  fallbackOriginLabel,
 };

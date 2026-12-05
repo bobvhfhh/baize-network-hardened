@@ -20,9 +20,9 @@ export const navItems = [
 export const navFeatureMeta = {
   speed: {
     title: "一键加速域名配置",
-    description: "配置访问域名、源站域名、缓存时间和优选域名。",
+    description: "配置访问域名、源站域名、自有回退源和可信优选域名。",
     badge: "CDN",
-    fields: ["访问域名", "源站域名", "缓存时间（秒）", "优选域名"],
+    fields: ["访问域名", "源站域名", "自有回退源", "优选域名"],
   },
   saas: {
     title: "SaaS 优选加速部署",
@@ -316,16 +316,10 @@ export const defaultPageRuleForm = {
   status: "active",
 };
 
-export const speedOptimizedDomains = [
-  { value: "saas.sin.fan", label: "saas.sin.fan 推荐" },
-  { value: "cdn.cnno.de", label: "cdn.cnno.de" },
-  { value: "cdn.ddeed.de", label: "cdn.ddeed.de" },
-];
-
 export const defaultSpeedForm = {
   accessDomain: "",
   targetDomain: "",
+  fallbackOrigin: "",
   cacheTtl: "0",
-  optimizedDomain: speedOptimizedDomains[0].value,
-  optimizedDomainCustom: "",
+  optimizedDomain: "",
 };

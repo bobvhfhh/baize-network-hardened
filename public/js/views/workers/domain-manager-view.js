@@ -10,8 +10,6 @@ import {
   renderZoneOptions,
 } from "./helpers.js";
 
-const defaultPreferredHostname = "saas.sin.fan";
-
 function renderSubdomainPanel() {
   const workerName = activeWorkerName();
   const subdomain = state.workersActiveDetail?.subdomain;
@@ -94,7 +92,7 @@ function renderPreferredRoutePanel() {
   const zoneId = activePreferredZoneId();
   const zone = findZone(zoneId);
   const pending = state.workersPendingKey === "preferred-route";
-  const preferredHostname = state.workersPreferredHostname || defaultPreferredHostname;
+  const preferredHostname = state.workersPreferredHostname || "";
 
   return `
     <section class="workers-domain-section workers-preferred-section">
@@ -118,8 +116,8 @@ function renderPreferredRoutePanel() {
         </label>
         <label class="workers-field">
           <span>优选域名</span>
-          <input name="preferredHostname" value="${escapeHtml(preferredHostname)}" placeholder="${defaultPreferredHostname}" ${!zone ? "disabled" : ""} />
-          <small>DNS CNAME 指向这里，默认不开启代理</small>
+          <input name="preferredHostname" value="${escapeHtml(preferredHostname)}" placeholder="填写自己信任的优选域名" required ${!zone ? "disabled" : ""} />
+          <small>DNS-only CNAME 将指向这里，该域名运营者控制后续解析。请填写自己信任的域名</small>
         </label>
         <div class="workers-preferred-action">
           <span aria-hidden="true"></span>
@@ -132,7 +130,7 @@ function renderPreferredRoutePanel() {
         <span>路由模式</span>
         <code>fangwen.${escapeHtml(zone?.name || "100222.xyz")}/*</code>
         <span>DNS</span>
-        <code>CNAME fangwen.${escapeHtml(zone?.name || "100222.xyz")} -&gt; ${escapeHtml(preferredHostname)}</code>
+        <code>CNAME fangwen.${escapeHtml(zone?.name || "100222.xyz")} -&gt; ${escapeHtml(preferredHostname || "待填写优选域名")}</code>
       </div>
     </section>
   `;

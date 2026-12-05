@@ -1,273 +1,69 @@
-# Cloudflare Preferred Panel
+# Cloudflare Preferred Panel 加固版
 
-一个 Docker-only 的 Cloudflare 第三方管理面板。面板通过服务端代理 Cloudflare API，支持多 Cloudflare 账号切换、DNS、单域名配置、Workers、Pages、D1、R2、KV、Tunnels 和一键加速工作流。
+基于 [baize-projects/network 的 main 提交 9ec46c4](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 的 Cloudflare 管理面板，支持多账号、DNS、SSL/TLS、缓存、防火墙、Workers、Pages、D1、R2、KV、Tunnels 和 SaaS 加速配置。
 
-## 功能
+此版本统一登录用户名规范化，增加地址总限流，支持限定资源的 Cloudflare API Token，并要求显式配置优选域名与 SaaS 回退源。
 
-- 首次初始化：第一次打开 `ip:端口` 时必须输入容器启动日志中的一次性初始化口令，再创建管理员账户并强制绑定 2FA。
-- SQLite 持久化：管理员密码使用 scrypt 哈希保存；2FA 密钥和 Cloudflare Global API Key 使用 AES-GCM 加密后保存到 SQLite。
-- 多账户管理：Cloudflare 账号保存在 SQLite，登录后可在顶部切换。
-- 域名管理：读取当前账号所有 Zone，展示域名、状态、区域 ID、套餐，并支持新增 Zone。
-- DNS 记录：读取、新增、编辑、删除和批量管理常用 DNS 记录，支持按类型、域名和内容/IP 模糊搜索。
-- 单域名管理：提供 DNS、SSL/TLS、缓存、防火墙、统计分析、页面规则、证书管理页面。
-- 一键加速：配置访问域名、源站域名、优选域名和 Cloudflare for SaaS 相关流程。
-- Workers 与开发资源：管理 Workers、Pages、D1、R2、KV、Cloudflare Tunnels 和 Worker 模板库。
-- 操作历史：记录管理操作结果，不记录请求体、密码、2FA 密钥或 Global API Key。
+## 安全默认值
+
+- 首次初始化要求一次性口令，并强制绑定 TOTP；管理员密码使用 scrypt 哈希。
+- 新账号界面默认使用 API Token，可兼容既有 Global API Key 账号。Token 和 Key 使用 AES-256-GCM 加密保存，API 响应不返回凭据。
+- 登录默认每个账号与来源地址组合 15 分钟 8 次，同一来源地址共 30 次；修改用户名或内部空白不会获得新的地址预算。
+- 加速功能不预填第三方优选域名，不创建固定 IP 回退记录。SaaS 回退源必须是当前 Zone 中已存在、已代理的地址记录。
+- Compose 默认只在宿主机 `127.0.0.1:8443` 提供 HTTPS；应用端口不发布到宿主机。可通过 SSH 隧道访问。
+- 容器根文件系统只读、移除 capabilities，数据库和加密密钥分卷存放。Node、Caddy 镜像及 GitHub Actions 均固定内容摘要或提交编号。
+
+## 启动
+
+需要 Docker Engine 和 Docker Compose 2.24.4 或更新版本。运行目录为本项目根目录：
+
+```bash
+sh scripts/build-hardened.sh
+docker compose --env-file .env.image up -d --wait
+mkdir -p artifacts
+docker compose --env-file .env.image cp proxy:/data/caddy/pki/authorities/local/root.crt artifacts/panel-local-ca.crt
+docker compose --env-file .env.image exec panel cat /data/setup-token.txt
+```
+
+构建脚本把本地镜像的不可变 ID 写入 `.env.image`，Compose 使用该 ID 启动。把 `artifacts/panel-local-ca.crt` 导入客户端的受信任根证书后，打开 `https://localhost:8443`，用一次性口令创建管理员并绑定 2FA，再添加 Cloudflare 账号。
+
+如果运行在远程 VPS，在客户端建立隧道后访问同一地址：
+
+```bash
+ssh -N -L 8443:127.0.0.1:8443 用户名@服务器地址
+```
+
+公网域名 HTTPS、访问白名单、数据迁移与备份见 [部署文档](DEPLOYMENT.md)。
+
+## Cloudflare 权限
+
+仅管理指定域名的 DNS 时，为 API Token 选择 `Zone / Zone / Read` 与 `Zone / DNS / Edit`，Zone Resources 限定为实际管理的域名。只需查看 DNS 时将 DNS 改为 Read。初始化页面选择 API Token，填写名称与 Token，无需 Cloudflare 邮箱。
+
+Workers、Pages、D1、R2、KV、Tunnels 和 SaaS 等功能需要对应的 Zone 或 Account 权限。按使用的功能添加权限；权限不足的请求会显示 Cloudflare 错误。Global API Key 模式需要邮箱和 Key。
+
+## 一键加速与 Worker 优选
+
+优选域名由你明确填写。访问域名会写为该目标的 DNS-only CNAME，因此应使用自己控制或明确信任的解析目标。
+
+使用 SaaS 一键加速前，先在当前 Zone 创建自有回退源的代理 A、AAAA 或 CNAME 记录。表单中的回退源必须属于当前 Zone，且不同于访问域名。校验通过后，面板设置 SaaS fallback origin，并创建或更新访问域名对应的 custom hostname。既有加速配置仍可查看和删除。
 
 ## 界面预览
 
-截图使用本地 mock 数据生成，不包含真实 Cloudflare 账号或 API Key。
+截图是上游版本的本地模拟数据，当前账号初始化和加速表单包含上述新增字段。
 
-### 域名列表
+![域名列表](docs/screenshots/domain-list.jpg)
+![DNS 记录](docs/screenshots/dns-records.jpg)
+![一键加速](docs/screenshots/speed-deploy.jpg)
+![Worker 优选](docs/screenshots/workers-preferred-route.jpg)
 
-![域名列表](./docs/screenshots/domain-list.jpg)
+## 开发验证
 
-### DNS 记录
-
-![DNS 记录](./docs/screenshots/dns-records.jpg)
-
-### 一键加速
-
-![一键加速](./docs/screenshots/speed-deploy.jpg)
-
-### Worker 优选
-
-![Worker 优选](./docs/screenshots/workers-preferred-route.jpg)
-
-## Docker 运行
+Node.js 24：
 
 ```bash
-docker run -d \
-  --name cloudflare-preferred-panel \
-  --restart unless-stopped \
-  -p 3000:3000 \
-  -v cloudflare-panel-data:/data \
-  baize233/network:latest
+npm test
 ```
 
-然后打开：
+测试使用临时 SQLite 和本地模拟 Cloudflare API，包含登录限流、旧数据库迁移、Token 认证与加速配置校验。
 
-```text
-http://服务器IP:3000
-```
-
-首次打开会进入两页初始化流程：
-
-1. 查看容器日志中的 `Initial setup token` 提示。默认不会输出完整口令，需要进入容器读取 `/data/setup-token.txt`。
-2. 在第 1 页输入初始化口令，生成并保存 2FA 登录密钥到身份验证器。
-3. 创建管理员用户名和密码，输入当前 6 位 2FA 验证码确认绑定。
-4. 在第 2 页录入一个或多个 Cloudflare 账号名称、登录邮箱和 Global API Key。
-5. 保存后进入管理面板，后续可在顶部切换当前 Cloudflare 账号。
-
-默认直接通过 `http://服务器IP:3000` 访问时，初始化会话 Cookie 不带 `Secure`，浏览器可以保存第 1 页后的管理员会话。如果旧版本卡在第 2 页并提示“请先创建管理员账户并登录”，新版会显示“恢复管理员会话”，用管理员账号、密码和 2FA 登录后即可继续添加 Cloudflare 账号。
-
-如果生成 2FA 登录密钥时提示“请求来源校验失败”，通常是 `PUBLIC_ORIGIN` 与当前访问地址不一致，或 HTTPS 反向代理没有正确传递并启用可信代理头。直连 IP 时保持 `PUBLIC_ORIGIN=`、`TRUST_PROXY_HEADERS=false`；HTTPS 反代时设置完整外部地址，例如 `PUBLIC_ORIGIN=https://panel.example.com`。详见 [Docker 部署文档](./DEPLOYMENT.md#https-与-cookie)。
-
-不再通过 `.env`、`USER/PASSWORD/AUTH`、`EMAILn/CF_APIn` 配置敏感信息。
-
-## 可选环境变量
-
-`.env.example` 只保留非敏感运行参数：
-
-```bash
-PORT=3000
-DATA_DIR=/data
-SESSION_TTL_DAYS=30
-SECURE_COOKIES=false
-PUBLIC_ORIGIN=
-TRUST_PROXY_HEADERS=false
-CLOUDFLARE_REQUEST_TIMEOUT_MS=15000
-ENABLE_D1_SQL_CONSOLE=false
-ENABLE_D1_SQL_MUTATIONS=false
-RATE_LIMIT_ATTEMPTS=8
-RATE_LIMIT_WINDOW_MS=900000
-```
-
-使用 `.env` 时：
-
-```bash
-docker run -d \
-  --name cloudflare-preferred-panel \
-  --restart unless-stopped \
-  --env-file .env \
-  -p 3000:3000 \
-  -v cloudflare-panel-data:/data \
-  baize233/network:latest
-```
-
-## 常用教程
-
-下面命令默认容器名为 `cloudflare-preferred-panel`，数据卷为 `cloudflare-panel-data`。执行会修改 SQLite 的操作前，先备份。
-
-### 查看首次初始化口令
-
-默认情况下，完整初始化口令不会写入日志，只会写入容器内文件：
-
-```bash
-docker logs cloudflare-preferred-panel
-docker exec cloudflare-preferred-panel cat /data/setup-token.txt
-```
-
-如果启动时显式设置了 `SETUP_TOKEN`，则使用你配置的值，不会生成 `/data/setup-token.txt`。
-
-### 重置管理员账号、密码和 2FA
-
-当前版本没有单独的“修改密码”接口。忘记管理员密码或丢失 2FA 时，需要清空管理员记录并重新走第 1 页初始化；已保存的 Cloudflare 账号会保留。
-
-```bash
-docker stop cloudflare-preferred-panel
-
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  -v "$PWD":/backup \
-  alpine sh -c 'cp /data/panel.sqlite* /backup/'
-
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  baize233/network:latest \
-  node --experimental-sqlite -e 'const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync("/data/panel.sqlite"); db.exec("DELETE FROM panel_user;"); db.close();'
-
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  alpine sh -c 'rm -f /data/setup-token.txt'
-
-docker start cloudflare-preferred-panel
-docker exec cloudflare-preferred-panel cat /data/setup-token.txt
-```
-
-然后打开面板，输入新的初始化口令，重新创建管理员用户名、密码和 2FA。因为 Cloudflare 账号表未删除，通常不需要重新录入 Cloudflare API Key；如果浏览器还停留在旧登录状态，清理 Cookie 后重新登录即可。
-
-### 重置 Cloudflare API Key
-
-如果 Cloudflare Global API Key 泄露、失效或要整体换账号，推荐清空已保存的 Cloudflare 账号，再通过初始化第 2 页重新录入。管理员账号和 2FA 会保留。
-
-```bash
-docker stop cloudflare-preferred-panel
-
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  -v "$PWD":/backup \
-  alpine sh -c 'cp /data/panel.sqlite* /backup/'
-
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  baize233/network:latest \
-  node --experimental-sqlite -e 'const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync("/data/panel.sqlite"); db.exec("DELETE FROM cloudflare_accounts;"); db.close();'
-
-docker start cloudflare-preferred-panel
-```
-
-重新打开面板并登录管理员账号后，会进入 Cloudflare 账号添加页，录入新的邮箱和 Global API Key。
-
-### 完全重新初始化
-
-如果要同时重置管理员、2FA 和全部 Cloudflare 账号：
-
-```bash
-docker stop cloudflare-preferred-panel
-
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  -v "$PWD":/backup \
-  alpine sh -c 'cp /data/panel.sqlite* /backup/ && cp /data/secret.key /backup/secret.key.before-full-reset'
-
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  alpine sh -c 'rm -f /data/panel.sqlite /data/panel.sqlite-* /data/setup-token.txt'
-
-docker start cloudflare-preferred-panel
-docker exec cloudflare-preferred-panel cat /data/setup-token.txt
-```
-
-注意不要随便删除 `/data/secret.key`。如果只是重新初始化，可以保留它；如果你也更换了外部 `PANEL_SECRET_KEY_FILE`，旧数据库里的敏感字段将无法解密。
-
-### 备份和恢复
-
-备份：
-
-```bash
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  -v "$PWD":/backup \
-  alpine sh -c 'cp /data/panel.sqlite* /backup/ && cp /data/secret.key /backup/secret.key.backup'
-```
-
-恢复：
-
-```bash
-docker stop cloudflare-preferred-panel
-
-docker run --rm \
-  -v cloudflare-panel-data:/data \
-  -v "$PWD":/backup \
-  alpine sh -c 'rm -f /data/panel.sqlite /data/panel.sqlite-* && cp /backup/panel.sqlite* /data/ && cp /backup/secret.key.backup /data/secret.key'
-
-docker start cloudflare-preferred-panel
-```
-
-如果使用 `PANEL_SECRET_KEY_FILE`，要单独备份和保护那个外部密钥文件，不要只备份 SQLite。
-
-### 升级镜像
-
-```bash
-docker pull baize233/network:latest
-docker stop cloudflare-preferred-panel
-docker rm cloudflare-preferred-panel
-docker run -d \
-  --name cloudflare-preferred-panel \
-  --restart unless-stopped \
-  -p 3000:3000 \
-  -v cloudflare-panel-data:/data \
-  baize233/network:latest
-```
-
-使用 compose 时：
-
-```bash
-docker compose pull
-docker compose up -d
-```
-
-### 查看日志和健康状态
-
-```bash
-docker logs --tail 200 cloudflare-preferred-panel
-docker inspect --format='{{json .State.Health}}' cloudflare-preferred-panel
-```
-
-## 项目结构
-
-```text
-src/
-  app.js                               # HTTP 应用组装
-  bootstrap.js                         # 依赖组装
-  server.js                            # 服务启动入口
-  config/                              # 非敏感运行配置
-  controllers/                         # HTTP 控制器
-  routes/                              # API 路由
-  services/                            # 鉴权、SQLite、Cloudflare 服务
-  middleware/                          # 静态资源等边界处理
-  lib/                                 # 通用 HTTP 工具
-public/                                # 前端静态资源
-test/                                  # Node test 测试
-```
-
-## 测试
-
-```bash
-node --test test/**/*.test.js
-```
-
-## 安全说明
-
-浏览器只保存最长 30 天的 HttpOnly 随机会话 Cookie。所有状态修改接口要求 CSRF token；静态页和 JSON 响应带 CSP、`X-Frame-Options`、`nosniff` 等安全头。Cookie、localStorage、sessionStorage、接口响应和操作历史都不保存 Cloudflare Global API Key、管理员密码或 2FA 密钥。
-
-`/data/secret.key` 是 SQLite 敏感字段加密密钥，泄露等级等同敏感凭据。生产环境建议用 `PANEL_SECRET_KEY_FILE` 从 Docker secret 或独立只读挂载提供密钥材料，让密钥和 `/data/panel.sqlite` 分开存放；只泄露 SQLite 文件时无法直接读出 2FA seed 或 Cloudflare Global API Key。
-
-D1 SQL 控制台默认关闭。设置 `ENABLE_D1_SQL_CONSOLE=true` 后默认只允许单条 `SELECT/WITH` 查询；只有额外设置 `ENABLE_D1_SQL_MUTATIONS=true` 才允许写入或 DDL 语句。
-
-生产环境建议放在 HTTPS 反向代理后，并挂载 `/data` 做持久化备份。完整 Docker 部署、升级、备份和回滚流程见 [DEPLOYMENT.md](./DEPLOYMENT.md)。
-
-## License
-
-MIT
+[MIT License](LICENSE)

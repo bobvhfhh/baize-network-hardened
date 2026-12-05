@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 
+import { normalizeCloudflareCredentials } from "./cloudflare-credentials.js";
+
 const defaultCookieName = "cf_panel_session";
 const secondsPerDay = 24 * 60 * 60;
 const defaultTtlDays = 30;
@@ -81,21 +83,20 @@ export class CredentialSessionService {
     this.trustProxyHeaders = Boolean(trustProxyHeaders);
   }
 
-  create({ activeCloudflareAccountId = "", authenticated = false, email = "", globalApiKey = "", source = "browser" }) {
+  create({ activeCloudflareAccountId = "", apiToken = "", authType, authenticated = false, email = "", globalApiKey = "", source = "browser" }) {
     this.pruneExpired();
 
     const id = randomBytes(32).toString("base64url");
     const createdAtMs = this.now();
     const expiresAtMs = createdAtMs + this.maxAgeSeconds * 1000;
     const session = {
+      ...normalizeCloudflareCredentials({ apiToken, authType, email, globalApiKey }),
       activeCloudflareAccountId,
       authenticated: Boolean(authenticated),
       createdAt: new Date(createdAtMs).toISOString(),
       csrfToken: randomBytes(32).toString("base64url"),
-      email,
       expiresAt: new Date(expiresAtMs).toISOString(),
       expiresAtMs,
-      globalApiKey,
       id,
       source,
     };
@@ -134,6 +135,8 @@ export class CredentialSessionService {
 
     return {
       activeCloudflareAccountId: session.activeCloudflareAccountId || "",
+      apiToken: session.apiToken || "",
+      authType: session.authType,
       authenticated: Boolean(session.authenticated),
       csrfToken: session.csrfToken || "",
       email: session.email,

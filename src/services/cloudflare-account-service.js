@@ -1,3 +1,6 @@
+import { hasCloudflareCredentials, normalizeCloudflareCredentials } from "./cloudflare-credentials.js";
+import { HttpError } from "../lib/http-error.js";
+
 function maskEmail(email) {
   const [name = "", domain = ""] = String(email).split("@");
 
@@ -14,10 +17,9 @@ function normalizeAccount(account) {
     return null;
   }
 
-  const email = String(account.email || "").trim();
-  const globalApiKey = String(account.globalApiKey || "").trim();
+  const credentials = normalizeCloudflareCredentials(account);
 
-  if (!email || !globalApiKey) {
+  if (!hasCloudflareCredentials(credentials)) {
     return null;
   }
 
@@ -29,10 +31,9 @@ function normalizeAccount(account) {
   }
 
   return {
-    email,
-    globalApiKey,
+    ...credentials,
     id,
-    name: name || maskEmail(email),
+    name: name || maskEmail(credentials.email) || "Cloudflare API Token",
     source: account.source || "env",
   };
 }
@@ -55,6 +56,7 @@ export class CloudflareAccountService {
   listSafe(activeAccountId = "") {
     return this.listAccounts().map((account) => ({
       active: account.id === activeAccountId,
+      authType: account.authType,
       email: maskEmail(account.email),
       id: account.id,
       name: account.name,
@@ -90,6 +92,7 @@ export class CloudflareAccountService {
     }
 
     return {
+      authType: account.authType,
       email: maskEmail(account.email),
       id: account.id,
       name: account.name,
@@ -101,11 +104,13 @@ export class CloudflareAccountService {
     const account = this.getAccount(accountId);
 
     if (!account) {
-      return { email: "", globalApiKey: "" };
+      return normalizeCloudflareCredentials();
     }
 
     return {
       accountId: account.id,
+      apiToken: account.apiToken,
+      authType: account.authType,
       email: account.email,
       globalApiKey: account.globalApiKey,
       source: account.source,
@@ -113,8 +118,14 @@ export class CloudflareAccountService {
   }
 
   resolveSelectedAccountId(accountId = "") {
-    if (accountId && this.hasAccount(accountId)) {
-      return accountId;
+    if (accountId) {
+      const account = this.findAccount(accountId);
+
+      if (!account) {
+        throw new HttpError(404, "所选 Cloudflare 账号不存在，请重新选择账号。");
+      }
+
+      return account.id;
     }
 
     return this.getDefaultAccount()?.id || "";

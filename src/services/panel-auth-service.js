@@ -66,7 +66,7 @@ function safeEqual(left, right) {
   return timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function normalizeUsername(value) {
+export function normalizeUsername(value) {
   return normalizeString(value).replace(/\s+/g, "");
 }
 
@@ -111,9 +111,13 @@ function isEmail(value) {
 }
 
 function normalizeCloudflareAccount(account = {}, index = 0) {
+  const apiToken = normalizeString(account.apiToken || "");
+
   return {
+    apiToken,
+    authType: normalizeString(account.authType || (apiToken ? "api_token" : "global_api_key")),
     email: normalizeString(account.cfEmail || account.email || "").toLowerCase(),
-    globalApiKey: normalizeString(account.cfApiKey || account.globalApiKey || ""),
+    globalApiKey: normalizeString(account.cfApiKey || account.globalApiKey || account.apiKey || ""),
     name:
       normalizeString(account.cloudflareName || account.cfName || account.name || "") ||
       `Cloudflare ${index + 1}`,
@@ -168,7 +172,7 @@ function validatePanelUserSetupInput({
 function validateCloudflareAccountsSetupInput(accounts = [], { maxAccounts = 10 } = {}) {
   const normalizedAccounts = (Array.isArray(accounts) ? accounts : [])
     .map(normalizeCloudflareAccount)
-    .filter((account) => account.email || account.globalApiKey);
+    .filter((account) => account.apiToken || account.email || account.globalApiKey);
 
   if (!normalizedAccounts.length) {
     return {
@@ -190,6 +194,26 @@ function validateCloudflareAccountsSetupInput(accounts = [], { maxAccounts = 10 
   const seenEmails = new Set();
 
   for (const account of normalizedAccounts) {
+    if (!["api_token", "global_api_key"].includes(account.authType)) {
+      return { error: "请选择有效的 Cloudflare 凭据类型。", statusCode: 400 };
+    }
+
+    if (
+      (account.authType === "api_token" && account.globalApiKey) ||
+      (account.authType === "global_api_key" && account.apiToken)
+    ) {
+      return { error: "API Token 和 Global API Key 不能同时提交。", statusCode: 400 };
+    }
+
+    if (account.authType === "api_token") {
+      if (account.apiToken.length < 8 || account.apiToken.length > 1024 || !/^[A-Za-z0-9._~+/-]+=*$/.test(account.apiToken)) {
+        return { error: "请输入有效的 Cloudflare API Token。", statusCode: 400 };
+      }
+
+      account.email = "";
+      continue;
+    }
+
     if (!isEmail(account.email)) {
       return {
         error: "请输入有效的 Cloudflare 登录邮箱。",
@@ -409,10 +433,10 @@ export class PanelAuthService {
     }
   }
 
-  createCloudflareAccount({ cloudflareName = "", cfApiKey = "", cfEmail = "" } = {}) {
+  createCloudflareAccount({ apiToken = "", authType, cloudflareName = "", cfApiKey = "", cfEmail = "" } = {}) {
     const setupState = this.getSetupState();
     const validation = validateCloudflareAccountsSetupInput(
-      [{ cfApiKey, cfEmail, cloudflareName }],
+      [{ apiToken, authType, cfApiKey, cfEmail, cloudflareName }],
       { maxAccounts: 1 }
     );
 
@@ -459,6 +483,8 @@ export class PanelAuthService {
   }
 
   createSetup({
+    apiToken = "",
+    authType,
     cloudflareName = "",
     cfApiKey = "",
     cfEmail = "",
@@ -474,7 +500,7 @@ export class PanelAuthService {
       username,
     });
     const accountsValidation = validateCloudflareAccountsSetupInput([
-      { cfApiKey, cfEmail, cloudflareName },
+      { apiToken, authType, cfApiKey, cfEmail, cloudflareName },
     ]);
 
     if (userValidation.error) {

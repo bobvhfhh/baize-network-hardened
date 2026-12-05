@@ -21,22 +21,16 @@ function readSpeedForm() {
   }
 
   const formData = new FormData(form);
-  const optimizedDomain = String(
-    formData.get("optimizedDomainCustom") ||
-      formData.get("optimizedDomain") ||
-      defaultSpeedForm.optimizedDomain
-  )
+  const optimizedDomain = String(formData.get("optimizedDomain") || "")
     .trim()
     .toLowerCase();
 
   return {
     accessDomain: String(formData.get("accessDomain") || "").trim().toLowerCase(),
     targetDomain: String(formData.get("targetDomain") || "").trim().toLowerCase(),
+    fallbackOrigin: String(formData.get("fallbackOrigin") || "").trim().toLowerCase(),
     cacheTtl: String(formData.get("cacheTtl") || defaultSpeedForm.cacheTtl).trim(),
     optimizedDomain,
-    optimizedDomainCustom: String(formData.get("optimizedDomainCustom") || "")
-      .trim()
-      .toLowerCase(),
   };
 }
 
@@ -62,7 +56,11 @@ function validateSpeedForm(form) {
   }
 
   if (!form.optimizedDomain) {
-    return "请选择或输入优选域名";
+    return "请输入自己信任的优选域名";
+  }
+
+  if (!form.fallbackOrigin) {
+    return "请输入自有回退源域名";
   }
 
   return "";
@@ -169,6 +167,20 @@ export function createSpeedActions({ renderApp }) {
 
     if (!zone) {
       showSpeedNotice("访问域名不在当前 Cloudflare 账号域名列表中");
+      return;
+    }
+
+    const fallbackOrigin = state.speedForm.fallbackOrigin;
+    if (
+      fallbackOrigin !== zone.name &&
+      !fallbackOrigin.endsWith(`.${String(zone.name || "").toLowerCase()}`)
+    ) {
+      showSpeedNotice(`自有回退源域名必须属于 ${zone.name}`);
+      return;
+    }
+
+    if (fallbackOrigin === state.speedForm.accessDomain) {
+      showSpeedNotice("自有回退源域名必须与访问域名不同");
       return;
     }
 

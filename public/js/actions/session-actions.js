@@ -10,7 +10,7 @@ import {
   setCsrfToken,
   switchCloudflareAccount,
 } from "../api.js";
-import { resetCloudflareAccountData, resetSessionState, state } from "../state.js";
+import { createCloudflareAccountDraft, resetCloudflareAccountData, resetSessionState, state } from "../state.js";
 
 function readConnectForm() {
   const form = document.querySelector("#cloudflare-connect-form");
@@ -49,14 +49,18 @@ function readCloudflareAccountForm() {
   const form = document.querySelector("#cloudflare-account-create-form");
 
   if (!form) {
-    return { cfApiKey: "", cfEmail: "", cloudflareName: "" };
+    return createCloudflareAccountDraft("");
   }
 
   const formData = new FormData(form);
+  const cfApiKey = String(formData.get("cfApiKey") || "").trim();
+  const cfEmail = String(formData.get("cfEmail") || "").trim();
 
   return {
-    cfApiKey: String(formData.get("cfApiKey") || "").trim(),
-    cfEmail: String(formData.get("cfEmail") || "").trim(),
+    apiToken: String(formData.get("apiToken") || "").trim(),
+    authType: String(formData.get("authType") || (cfApiKey || cfEmail ? "global_api_key" : "api_token")),
+    cfApiKey,
+    cfEmail,
     cloudflareName: String(formData.get("cloudflareName") || "").trim(),
   };
 }
@@ -69,6 +73,8 @@ function restoreCloudflareAccountForm(account = {}) {
   }
 
   const values = {
+    apiToken: account.apiToken || "",
+    authType: account.authType || "api_token",
     cfApiKey: account.cfApiKey || "",
     cfEmail: account.cfEmail || "",
     cloudflareName: account.cloudflareName || "",
@@ -81,6 +87,31 @@ function restoreCloudflareAccountForm(account = {}) {
       field.value = value;
     }
   }
+
+  syncCredentialFields(form);
+}
+
+function syncCredentialFields(scope, { clearInactive = true } = {}) {
+  const authType = scope.querySelector('[name="authType"]')?.value || "api_token";
+
+  for (const group of scope.querySelectorAll?.("[data-cf-mode]") || []) {
+    const active = group.dataset.cfMode === authType;
+    group.hidden = !active;
+
+    for (const input of group.querySelectorAll("input")) {
+      input.disabled = !active || state.cloudflareAccountSaving || state.setupSubmitting;
+
+      if (!active && clearInactive) {
+        input.value = "";
+      }
+    }
+  }
+}
+
+function isCompleteCloudflareAccount(account) {
+  return account.authType === "api_token"
+    ? Boolean(account.apiToken && !account.cfApiKey)
+    : account.authType === "global_api_key" && Boolean(account.cfEmail && account.cfApiKey && !account.apiToken);
 }
 
 function readAdminSetupForm() {
@@ -140,17 +171,21 @@ function readCloudflareAccountsForm() {
 
   return rows
     .map((row) => ({
+      apiToken: String(row.querySelector('[name="apiToken"]')?.value || "").trim(),
+      authType: String(row.querySelector('[name="authType"]')?.value || "api_token"),
       cfApiKey: String(row.querySelector('[name="cfApiKey"]')?.value || "").trim(),
       cfEmail: String(row.querySelector('[name="cfEmail"]')?.value || "").trim(),
       cloudflareName: String(row.querySelector('[name="cloudflareName"]')?.value || "").trim(),
     }))
-    .filter((account) => account.cfApiKey || account.cfEmail);
+    .filter((account) => account.apiToken || account.cfApiKey || account.cfEmail);
 }
 
 function readAllCloudflareAccountRows() {
   const rows = [...document.querySelectorAll("[data-cf-account-row]")];
 
   return rows.map((row) => ({
+    apiToken: String(row.querySelector('[name="apiToken"]')?.value || "").trim(),
+    authType: String(row.querySelector('[name="authType"]')?.value || "api_token"),
     cfApiKey: String(row.querySelector('[name="cfApiKey"]')?.value || "").trim(),
     cfEmail: String(row.querySelector('[name="cfEmail"]')?.value || "").trim(),
     cloudflareName: String(row.querySelector('[name="cloudflareName"]')?.value || "").trim(),
@@ -361,6 +396,7 @@ export function createSessionActions({ loadZones, renderApp }) {
     event?.preventDefault();
 
     const accounts = readCloudflareAccountsForm();
+    state.setupCloudflareAccounts = readAllCloudflareAccountRows();
 
     if (!accounts.length) {
       state.sessionError = "请至少添加一个 Cloudflare 账号。";
@@ -368,12 +404,10 @@ export function createSessionActions({ loadZones, renderApp }) {
       return;
     }
 
-    const hasIncompleteAccount = accounts.some(
-      (account) => !account.cfEmail || !account.cfApiKey
-    );
+    const hasIncompleteAccount = accounts.some((account) => !isCompleteCloudflareAccount(account));
 
     if (hasIncompleteAccount) {
-      state.sessionError = "已填写的 Cloudflare 账号需要同时包含邮箱和 Global API Key。";
+      state.sessionError = "Token 账号需填写 API Token；Global API Key 账号需填写邮箱和 Key。两种凭据不能同时提交。";
       renderApp();
       return;
     }
@@ -392,6 +426,7 @@ export function createSessionActions({ loadZones, renderApp }) {
       const session = await createSetupCloudflareAccounts({ accounts });
 
       applySession(session);
+      state.setupCloudflareAccounts = [createCloudflareAccountDraft()];
       state.setupRequired = false;
       state.setupStep = "done";
       state.connected = true;
@@ -454,11 +489,7 @@ export function createSessionActions({ loadZones, renderApp }) {
     const currentRows = readAllCloudflareAccountRows();
     state.setupCloudflareAccounts = [
       ...(currentRows.length ? currentRows : state.setupCloudflareAccounts),
-      {
-        cfApiKey: "",
-        cfEmail: "",
-        cloudflareName: `账号 ${(currentRows.length || state.setupCloudflareAccounts.length) + 1}`,
-      },
+      createCloudflareAccountDraft(`账号 ${(currentRows.length || state.setupCloudflareAccounts.length) + 1}`),
     ];
     state.sessionError = "";
     renderApp();
@@ -474,6 +505,14 @@ export function createSessionActions({ loadZones, renderApp }) {
       (_, itemIndex) => itemIndex !== index
     );
     renderApp();
+  }
+
+  function changeCloudflareCredentialType(event) {
+    const scope = event?.target?.closest("[data-cf-credentials]");
+
+    if (scope) {
+      syncCredentialFields(scope);
+    }
   }
 
   async function changeCloudflareAccount(event) {
@@ -522,8 +561,8 @@ export function createSessionActions({ loadZones, renderApp }) {
 
     const account = readCloudflareAccountForm();
 
-    if (!account.cfEmail || !account.cfApiKey) {
-      state.cloudflareAccountError = "请输入 Cloudflare 登录邮箱和 Global API Key。";
+    if (!isCompleteCloudflareAccount(account)) {
+      state.cloudflareAccountError = "Token 账号需填写 API Token；Global API Key 账号需填写邮箱和 Key。两种凭据不能同时提交。";
       renderApp();
       restoreCloudflareAccountForm(account);
       return;
@@ -571,6 +610,7 @@ export function createSessionActions({ loadZones, renderApp }) {
 
   return {
     changeCloudflareAccount,
+    changeCloudflareCredentialType,
     checkSession,
     addSetupCloudflareAccount,
     closeCloudflareAccountDialog,

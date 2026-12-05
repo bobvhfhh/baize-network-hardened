@@ -820,12 +820,12 @@ export class WorkersService {
     }
 
     const workerName = assertWorkerName(input.scriptName);
+    const preferredHostname = normalizeHostname(input.preferredHostname, "优选域名");
     const zoneName = await this.getZoneName(zoneId, input.zoneName);
     const pattern = normalizeZoneScopedHostname(input.pattern || input.accessHostname, zoneName, {
       allowPath: true,
     });
     const { hostname: accessHostname, path } = splitRoutePattern(pattern);
-    const preferredHostname = normalizeHostname(input.preferredHostname, "优选域名");
 
     if (path !== "/*") {
       throw new HttpError(400, "Worker 优选路由模式必须是访问域名 + /*");

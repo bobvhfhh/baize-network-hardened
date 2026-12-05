@@ -1,0 +1,16 @@
+services:
+  panel:
+    environment:
+      PUBLIC_ORIGIN: "https://${PANEL_DOMAIN:?Set PANEL_DOMAIN to your panel hostname}"
+
+  proxy:
+    environment:
+      PANEL_DOMAIN: "${PANEL_DOMAIN:?Set PANEL_DOMAIN to your panel hostname}"
+      PANEL_ALLOWED_CIDRS: "${PANEL_ALLOWED_CIDRS:?Set PANEL_ALLOWED_CIDRS to trusted client IPs or CIDRs}"
+    ports: !override
+      - "80:8080"
+      - "443:8443"
+    volumes: !override
+      - ./deploy/Caddyfile.https:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+      - proxy-config:/config

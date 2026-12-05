@@ -17,6 +17,9 @@ export function bindEvents(actions) {
   document
     .querySelector("#setup-add-cf-account")
     ?.addEventListener("click", actions.addSetupCloudflareAccount);
+  document.querySelectorAll("[data-cf-auth-type]").forEach((select) => {
+    select.addEventListener("change", actions.changeCloudflareCredentialType);
+  });
   document.querySelectorAll("[data-remove-cf-account]").forEach((button) => {
     button.addEventListener("click", () =>
       actions.removeSetupCloudflareAccount(Number(button.dataset.removeCfAccount))

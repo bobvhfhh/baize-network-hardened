@@ -1,0 +1,10 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+}
+
+https://localhost:8443 {
+	tls internal
+	reverse_proxy panel:3000
+}

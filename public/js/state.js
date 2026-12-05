@@ -5,6 +5,10 @@ import {
   defaultSpeedForm,
 } from "./constants.js";
 
+export function createCloudflareAccountDraft(cloudflareName = "主账号") {
+  return { apiToken: "", authType: "api_token", cfApiKey: "", cfEmail: "", cloudflareName };
+}
+
 export const state = {
   checkingSession: true,
   connectingSession: false,
@@ -27,9 +31,9 @@ export const state = {
   setupToken: "",
   setupStep: "admin",
   setupCloudflareAccounts: [
-    { cloudflareName: "主账号", cfEmail: "", cfApiKey: "" },
-    { cloudflareName: "备用账号", cfEmail: "", cfApiKey: "" },
-    { cloudflareName: "第三账号", cfEmail: "", cfApiKey: "" },
+    createCloudflareAccountDraft(),
+    createCloudflareAccountDraft("备用账号"),
+    createCloudflareAccountDraft("第三账号"),
   ],
   cloudflareAccounts: [],
   cloudflareAccountDialogOpen: false,
@@ -144,7 +148,7 @@ export const state = {
   workersDomainZoneId: "",
   workersPreferredZoneId: "",
   workersPreferredPattern: "",
-  workersPreferredHostname: "saas.sin.fan",
+  workersPreferredHostname: "",
   workersBindingFormOpen: false,
   workersCronDraft: "",
   workersSecretDraftName: "",
@@ -207,9 +211,9 @@ export function resetSessionState() {
   state.setupToken = "";
   state.setupStep = "admin";
   state.setupCloudflareAccounts = [
-    { cloudflareName: "主账号", cfEmail: "", cfApiKey: "" },
-    { cloudflareName: "备用账号", cfEmail: "", cfApiKey: "" },
-    { cloudflareName: "第三账号", cfEmail: "", cfApiKey: "" },
+    createCloudflareAccountDraft(),
+    createCloudflareAccountDraft("备用账号"),
+    createCloudflareAccountDraft("第三账号"),
   ];
   state.cloudflareAccounts = [];
   state.cloudflareAccountDialogOpen = false;
@@ -364,7 +368,7 @@ export function resetWorkersState() {
   state.workersDomainZoneId = "";
   state.workersPreferredZoneId = "";
   state.workersPreferredPattern = "";
-  state.workersPreferredHostname = "saas.sin.fan";
+  state.workersPreferredHostname = "";
   state.workersBindingFormOpen = false;
   state.workersCronDraft = "";
   state.workersSecretDraftName = "";

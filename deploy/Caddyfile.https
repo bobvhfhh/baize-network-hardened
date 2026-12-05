@@ -1,0 +1,17 @@
+{
+	admin off
+	persist_config off
+	https_port 8443
+	http_port 8080
+	auto_https disable_redirects
+}
+
+https://{$PANEL_DOMAIN} {
+	@allowed remote_ip {$PANEL_ALLOWED_CIDRS}
+	handle @allowed {
+		reverse_proxy panel:3000
+	}
+	handle {
+		respond "Forbidden" 403
+	}
+}

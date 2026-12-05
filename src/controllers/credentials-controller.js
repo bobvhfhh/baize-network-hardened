@@ -1,5 +1,5 @@
 import { readJsonBody } from "../lib/request-body.js";
-import { createOtpAuthUrl, generateTotpSecret } from "../services/panel-auth-service.js";
+import { createOtpAuthUrl, generateTotpSecret, normalizeUsername } from "../services/panel-auth-service.js";
 
 export class CredentialsController {
   constructor({
@@ -7,6 +7,7 @@ export class CredentialsController {
     cloudflareAccountService,
     cloudflareClient,
     credentialSessionService,
+    loginAddressRateLimiter,
     panelAuthService,
     setupGuardService,
   }) {
@@ -14,6 +15,7 @@ export class CredentialsController {
     this.cloudflareAccountService = cloudflareAccountService;
     this.cloudflareClient = cloudflareClient;
     this.credentialSessionService = credentialSessionService;
+    this.loginAddressRateLimiter = loginAddressRateLimiter;
     this.panelAuthService = panelAuthService;
     this.setupGuardService = setupGuardService;
   }
@@ -117,7 +119,9 @@ export class CredentialsController {
     }
 
     const result = this.panelAuthService.createSetup({
-      cfApiKey: body.cfApiKey || body.globalApiKey || "",
+      apiToken: body.apiToken || "",
+      authType: body.authType,
+      cfApiKey: body.cfApiKey || body.globalApiKey || body.apiKey || "",
       cfEmail: body.cfEmail || body.email || "",
       cloudflareName: body.cloudflareName || body.cfName || "",
       password: body.password || "",
@@ -278,7 +282,9 @@ export class CredentialsController {
 
     const body = await readJsonBody(request);
     const result = this.panelAuthService.createCloudflareAccount({
-      cfApiKey: body.cfApiKey || body.globalApiKey || "",
+      apiToken: body.apiToken || "",
+      authType: body.authType,
+      cfApiKey: body.cfApiKey || body.globalApiKey || body.apiKey || "",
       cfEmail: body.cfEmail || body.email || "",
       cloudflareName: body.cloudflareName || body.cfName || body.name || "",
     });
@@ -316,7 +322,7 @@ export class CredentialsController {
 
   connect = async ({ request }) => {
     const body = await readJsonBody(request);
-    const user = String(body.user || body.username || "").trim();
+    const user = normalizeUsername(body.user || body.username || "");
     const password = String(body.password || "");
     const auth = String(body.auth || body.authCode || body.totp || "").trim();
     const activeCloudflareAccountId = String(body.cloudflareAccountId || "").trim();
@@ -335,11 +341,17 @@ export class CredentialsController {
       };
     }
 
-    if (!user || !password || !auth) {
+    const addressRateLimit = this.checkRateLimit(request, "login-address", this.loginAddressRateLimiter);
+
+    if (!addressRateLimit.allowed) {
+      return addressRateLimit.response;
+    }
+
+    if (!user || user.length > 32 || !password || !auth) {
       return {
         statusCode: 400,
         body: {
-          error: "请输入用户名、密码和 2FA 验证码。",
+          error: "请输入有效的用户名、密码和 2FA 验证码。",
         },
       };
     }
@@ -483,9 +495,9 @@ export class CredentialsController {
     };
   };
 
-  checkRateLimit(request, scope) {
+  checkRateLimit(request, scope, limiter = this.authRateLimiter) {
     const key = `${scope}:${this.requestAddress(request)}`;
-    const result = this.authRateLimiter.check(key);
+    const result = limiter.check(key);
 
     if (result.allowed) {
       return { allowed: true };

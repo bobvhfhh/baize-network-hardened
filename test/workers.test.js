@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
+import { WorkersService } from "../src/services/cloudflare/workers-service.js";
 
 function listen(server, port = 0) {
   server.listen(port, "127.0.0.1");
@@ -831,7 +832,7 @@ test("rolls back a newly created Worker preferred route when DNS conflicts", asy
   }
 });
 
-test("renders Workers view with original-style modal text and compact domain manager", async () => {
+test("renders Worker preferred domain empty until the user explicitly supplies one", async () => {
   const [{ state, resetWorkersState }, { renderWorkersView }] = await Promise.all([
     import("../public/js/state.js"),
     import("../public/js/views/workers-view.js"),
@@ -846,6 +847,7 @@ test("renders Workers view with original-style modal text and compact domain man
   };
 
   resetWorkersState();
+  assert.equal(state.workersPreferredHostname, "");
   state.connected = true;
   state.mainSection = "workers";
   state.view = "domains";
@@ -893,8 +895,36 @@ test("renders Workers view with original-style modal text and compact domain man
   assert.match(app.innerHTML, /域名管理/);
   assert.match(app.innerHTML, /Workers\.dev 子域/);
   assert.match(app.innerHTML, /Worker 优选/);
-  assert.match(app.innerHTML, /saas\.sin\.fan/);
+  assert.match(app.innerHTML, /name="preferredHostname" value=""[^>]*required/);
+  assert.match(app.innerHTML, /该域名运营者控制后续解析/);
+  assert.doesNotMatch(app.innerHTML, /saas\.sin\.fan|cdn\.cnno\.de|cdn\.ddeed\.de/);
   assert.match(app.innerHTML, /路由模式/);
   assert.match(app.innerHTML, /自定义域/);
   assert.match(app.innerHTML, /KV_CACHE/);
+
+  state.workersPreferredHostname = "saas.sin.fan";
+  renderWorkersView();
+  assert.match(app.innerHTML, /name="preferredHostname" value="saas\.sin\.fan"/);
+  delete global.document;
+});
+
+test("rejects a missing Worker preferred domain before Cloudflare reads or writes", async () => {
+  const requests = [];
+  const service = new WorkersService({
+    cloudflareClient: {
+      async get(path) { requests.push(path); throw new Error("unexpected read"); },
+      async post(path) { requests.push(path); throw new Error("unexpected write"); },
+    },
+    dnsRecordsService: {
+      async upsertCnameRecord() { requests.push("DNS write"); throw new Error("unexpected write"); },
+    },
+  });
+
+  await assert.rejects(
+    service.createPreferredRoute("a".repeat(32), {
+      scriptName: "hello-worker", pattern: "access.alpha.example/*",
+    }),
+    (error) => error.statusCode === 400 && /请输入优选域名/.test(error.message)
+  );
+  assert.deepEqual(requests, []);
 });

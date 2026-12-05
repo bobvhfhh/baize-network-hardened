@@ -1,40 +1,36 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { HttpError } from "../../lib/http-error.js";
+import { hasCloudflareCredentials, normalizeCloudflareCredentials } from "../cloudflare-credentials.js";
 
 const missingCredentialMessage =
-  "缺少 Cloudflare 凭据。请先完成首次初始化，并在面板中保存 Cloudflare 登录邮箱和 Global API Key。";
+  "缺少 Cloudflare 凭据。请在面板中保存限定权限的 API Token，或兼容的 Global API Key 账号。";
 
 export class CloudflareClient {
-  constructor({ apiBaseUrl, email, globalApiKey, requestTimeoutMs, fetchImpl = fetch }) {
+  constructor({ apiBaseUrl, apiToken = "", authType, email = "", globalApiKey = "", requestTimeoutMs, fetchImpl = fetch }) {
     this.apiBaseUrl = apiBaseUrl.replace(/\/+$/, "");
-    this.email = email;
-    this.globalApiKey = globalApiKey;
+    this.setCredentials({ apiToken, authType, email, globalApiKey });
     this.requestTimeoutMs = requestTimeoutMs;
     this.fetchImpl = fetchImpl;
     this.credentialContext = new AsyncLocalStorage();
   }
 
-  setCredentials({ email, globalApiKey }) {
-    this.email = email;
-    this.globalApiKey = globalApiKey;
+  setCredentials(credentials) {
+    this.baseCredentials = normalizeCloudflareCredentials(credentials);
   }
 
   getBaseCredentials() {
-    return {
-      email: this.email,
-      globalApiKey: this.globalApiKey,
-    };
+    return { ...this.baseCredentials };
   }
 
   hasBaseCredentials() {
-    return Boolean(this.email && this.globalApiKey);
+    return hasCloudflareCredentials(this.getBaseCredentials());
   }
 
   getCredentials() {
     const scopedCredentials = this.credentialContext.getStore();
 
-    if (scopedCredentials?.email && scopedCredentials?.globalApiKey) {
+    if (scopedCredentials) {
       return scopedCredentials;
     }
 
@@ -42,22 +38,18 @@ export class CloudflareClient {
   }
 
   withCredentials(credentials, callback) {
-    if (!credentials?.email || !credentials?.globalApiKey) {
+    if (!credentials) {
       return callback();
     }
 
     return this.credentialContext.run(
-      {
-        email: credentials.email,
-        globalApiKey: credentials.globalApiKey,
-      },
+      normalizeCloudflareCredentials(credentials),
       callback
     );
   }
 
   hasCredentials() {
-    const credentials = this.getCredentials();
-    return Boolean(credentials.email && credentials.globalApiKey);
+    return hasCloudflareCredentials(this.getCredentials());
   }
 
   async get(path, searchParams = {}) {
@@ -106,7 +98,7 @@ export class CloudflareClient {
           .filter(Boolean)
           .join("；") || `Cloudflare API 请求失败 (${response.status})`;
 
-      throw new HttpError(response.status, cloudflareMessage);
+      throw new HttpError(response.status, this.credentialSafeMessage(cloudflareMessage));
     }
 
     return payload || { success: true };
@@ -153,7 +145,7 @@ export class CloudflareClient {
           .filter(Boolean)
           .join("；") || `Cloudflare API 请求失败 (${response.status})`;
 
-      throw new HttpError(response.status, cloudflareMessage);
+      throw new HttpError(response.status, this.credentialSafeMessage(cloudflareMessage));
     }
 
     return payload;
@@ -212,7 +204,7 @@ export class CloudflareClient {
           .filter(Boolean)
           .join("；") || `Cloudflare GraphQL 请求失败 (${response.status})`;
 
-      throw new HttpError(response.ok ? 502 : response.status, cloudflareMessage);
+      throw new HttpError(response.ok ? 502 : response.status, this.credentialSafeMessage(cloudflareMessage));
     }
 
     return payload?.data || {};
@@ -239,7 +231,7 @@ export class CloudflareClient {
           .filter(Boolean)
           .join("；") || `Cloudflare API 请求失败 (${response.status})`;
 
-      throw new HttpError(response.status, cloudflareMessage);
+      throw new HttpError(response.status, this.credentialSafeMessage(cloudflareMessage));
     }
 
     return payload;
@@ -270,33 +262,61 @@ export class CloudflareClient {
         .join("；");
 
       if (cloudflareMessage) {
-        return cloudflareMessage;
+        return this.credentialSafeMessage(cloudflareMessage);
       }
     }
 
     const text = await response.text().catch(() => "");
-    return text.trim() || fallbackMessage;
+    return this.credentialSafeMessage(text.trim() || fallbackMessage);
+  }
+
+  credentialSafeMessage(message) {
+    const { apiToken, globalApiKey } = this.getCredentials();
+    let safeMessage = String(message || "");
+
+    for (const secret of [apiToken, globalApiKey]) {
+      if (secret) {
+        safeMessage = safeMessage.split(secret).join("[redacted]");
+      }
+    }
+
+    return safeMessage;
   }
 
   async request(url, { method = "GET", body, headers = {}, serializeJson = true } = {}) {
+    if (!this.hasCredentials()) {
+      throw new HttpError(412, missingCredentialMessage);
+    }
+
+    if (new URL(url).origin !== new URL(this.apiBaseUrl).origin) {
+      throw new HttpError(400, "Cloudflare API 请求地址超出配置的来源。");
+    }
+
     const abortController = new AbortController();
     const timeout = setTimeout(() => abortController.abort(), this.requestTimeoutMs);
 
     try {
       const credentials = this.getCredentials();
-      const requestHeaders = {
-        "X-Auth-Email": credentials.email,
-        "X-Auth-Key": credentials.globalApiKey,
-        ...headers,
-      };
+      const requestHeaders = new Headers(headers);
+      requestHeaders.delete("Authorization");
+      requestHeaders.delete("X-Auth-Email");
+      requestHeaders.delete("X-Auth-Key");
 
-      if (serializeJson && body !== undefined && !requestHeaders["Content-Type"]) {
-        requestHeaders["Content-Type"] = "application/json";
+      if (credentials.authType === "api_token") {
+        requestHeaders.set("Authorization", `Bearer ${credentials.apiToken}`);
+      } else {
+        requestHeaders.set("X-Auth-Email", credentials.email);
+        requestHeaders.set("X-Auth-Key", credentials.globalApiKey);
+      }
+
+      if (serializeJson && body !== undefined && !requestHeaders.has("Content-Type")) {
+        requestHeaders.set("Content-Type", "application/json");
       }
 
       const requestOptions = {
         method,
         headers: requestHeaders,
+        redirect: "error",
         signal: abortController.signal,
       };
 

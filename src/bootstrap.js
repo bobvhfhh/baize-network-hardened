@@ -110,6 +110,12 @@ export function createContainer(config) {
   });
   const authRateLimiter = new RateLimiterService({
     limit: config.security.rateLimitAttempts,
+    maxBuckets: config.security.rateLimitMaxBuckets,
+    windowMs: config.security.rateLimitWindowMs,
+  });
+  const loginAddressRateLimiter = new RateLimiterService({
+    limit: config.security.rateLimitAddressAttempts,
+    maxBuckets: config.security.rateLimitMaxBuckets,
     windowMs: config.security.rateLimitWindowMs,
   });
   const analyticsController = new AnalyticsController({ analyticsService });
@@ -120,6 +126,7 @@ export function createContainer(config) {
   const cacheSettingsController = new CacheSettingsController({ cacheSettingsService });
   const credentialsController = new CredentialsController({
     authRateLimiter,
+    loginAddressRateLimiter,
     cloudflareAccountService,
     cloudflareClient,
     credentialSessionService,

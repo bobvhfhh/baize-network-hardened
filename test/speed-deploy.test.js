@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
+import { SpeedDeployService } from "../src/services/cloudflare/speed-deploy-service.js";
 
 function listen(server, port = 0) {
   server.listen(port, "127.0.0.1");
@@ -80,12 +81,12 @@ function makeDnsRecord(overrides = {}) {
   return {
     id: "b".repeat(32),
     type: "A",
-    name: "saas.alpha.example",
-    content: "6.6.6.6",
+    name: "fallback.alpha.example",
+    content: "192.0.2.20",
     ttl: 1,
     proxied: true,
     proxiable: true,
-    comment: "一键加速回退源",
+    comment: "自有回退源",
     tags: [],
     created_on: "2026-01-01T00:00:00Z",
     modified_on: "2026-01-01T00:00:00Z",
@@ -108,7 +109,11 @@ function makeCustomHostname(overrides = {}) {
   };
 }
 
-function createCloudflareMock({ dnsRecords = [], customHostnames = [] } = {}) {
+function createCloudflareMock({
+  dnsRecords = [],
+  customHostnames = [],
+  fallbackOrigin = { origin: "fallback.alpha.example", status: "active" },
+} = {}) {
   const zoneId = "a".repeat(32);
   const requests = [];
   const server = createServer(async (request, response) => {
@@ -121,6 +126,11 @@ function createCloudflareMock({ dnsRecords = [], customHostnames = [] } = {}) {
       query: Object.fromEntries(url.searchParams.entries()),
       body,
     });
+
+    if (request.method === "GET" && url.pathname === `/zones/${zoneId}`) {
+      jsonResponse(response, 200, cloudflareSuccess({ id: zoneId, name: "alpha.example" }));
+      return;
+    }
 
     if (request.method === "GET" && url.pathname === `/zones/${zoneId}/dns_records`) {
       jsonResponse(
@@ -178,6 +188,14 @@ function createCloudflareMock({ dnsRecords = [], customHostnames = [] } = {}) {
     }
 
     if (
+      request.method === "GET" &&
+      url.pathname === `/zones/${zoneId}/custom_hostnames/fallback_origin`
+    ) {
+      jsonResponse(response, 200, cloudflareSuccess(fallbackOrigin));
+      return;
+    }
+
+    if (
       request.method === "PUT" &&
       url.pathname === `/zones/${zoneId}/custom_hostnames/fallback_origin`
     ) {
@@ -194,7 +212,9 @@ function createCloudflareMock({ dnsRecords = [], customHostnames = [] } = {}) {
 
     if (request.method === "GET" && url.pathname === `/zones/${zoneId}/custom_hostnames`) {
       const hostname = url.searchParams.get("hostname");
-      const result = customHostnames.filter((item) => item.hostname === hostname);
+      const result = hostname
+        ? customHostnames.filter((item) => item.hostname === hostname)
+        : customHostnames;
       jsonResponse(
         response,
         200,
@@ -230,6 +250,12 @@ function createCloudflareMock({ dnsRecords = [], customHostnames = [] } = {}) {
         item.id === hostnameId ? hostname : item
       );
       jsonResponse(response, 200, cloudflareSuccess(hostname));
+      return;
+    }
+
+    if (request.method === "DELETE" && url.pathname.startsWith(`/zones/${zoneId}/`)) {
+      response.writeHead(204);
+      response.end();
       return;
     }
 
@@ -269,6 +295,7 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
         proxied: false,
         comment: "",
       }),
+      makeDnsRecord(),
     ],
   });
   const mockUrl = await listen(cloudflareMock.server);
@@ -286,6 +313,7 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
     const { payload, response } = await postSpeedDeploy(panelPort, zoneId, {
       accessDomain: "cdn.alpha.example",
       targetDomain: "origin.alpha.example",
+      fallbackOrigin: "fallback.alpha.example",
       cacheTtl: "0",
       optimizedDomain: "saas.sin.fan",
       zoneName: "alpha.example",
@@ -295,15 +323,15 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
     assert.equal(payload.deployment.accessDomain, "cdn.alpha.example");
     assert.equal(payload.deployment.accessRecord.name, "cdn.alpha.example");
     assert.equal(payload.deployment.accessRecord.content, "saas.sin.fan");
-    assert.equal(payload.deployment.fallbackRecord.name, "saas.alpha.example");
-    assert.equal(payload.deployment.fallbackOrigin.origin, "saas.alpha.example");
+    assert.equal(payload.deployment.fallbackRecord.name, "fallback.alpha.example");
+    assert.equal(payload.deployment.fallbackOrigin.origin, "fallback.alpha.example");
     assert.equal(payload.deployment.sslSetting.value, "strict");
 
     assert.deepEqual(
       cloudflareMock.requests.map((request) => [request.method, request.path]),
       [
+        ["GET", `/zones/${zoneId}`],
         ["GET", `/zones/${zoneId}/dns_records`],
-        ["POST", `/zones/${zoneId}/dns_records`],
         ["POST", `/zones/${zoneId}/dns_records`],
         ["PATCH", `/zones/${zoneId}/settings/ssl`],
         ["PUT", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
@@ -312,7 +340,7 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
       ]
     );
 
-    assert.deepEqual(cloudflareMock.requests[1].body, {
+    assert.deepEqual(cloudflareMock.requests[2].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "saas.sin.fan",
@@ -320,17 +348,9 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
       proxied: false,
       comment: "一键加速优选域名",
     });
-    assert.deepEqual(cloudflareMock.requests[2].body, {
-      type: "A",
-      name: "saas.alpha.example",
-      content: "6.6.6.6",
-      ttl: 1,
-      proxied: true,
-      comment: "一键加速回退源",
-    });
     assert.deepEqual(cloudflareMock.requests[3].body, { value: "strict" });
     assert.deepEqual(cloudflareMock.requests[4].body, {
-      origin: "saas.alpha.example",
+      origin: "fallback.alpha.example",
     });
     assert.equal(cloudflareMock.requests[5].query.hostname, "cdn.alpha.example");
     assert.deepEqual(cloudflareMock.requests[6].body, {
@@ -350,7 +370,7 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
   }
 });
 
-test("updates managed fallback DNS and existing custom hostname idempotently", async () => {
+test("preserves user fallback DNS while updating an existing custom hostname", async () => {
   const zoneId = "a".repeat(32);
   const fallbackRecordId = "b".repeat(32);
   const customHostnameId = "existing-hostname-01";
@@ -381,7 +401,7 @@ test("updates managed fallback DNS and existing custom hostname idempotently", a
       }),
       makeDnsRecord({
         id: fallbackRecordId,
-        proxied: false,
+        proxied: true,
         comment: "",
       }),
     ],
@@ -401,6 +421,7 @@ test("updates managed fallback DNS and existing custom hostname idempotently", a
     const { payload, response } = await postSpeedDeploy(panelPort, zoneId, {
       accessDomain: "cdn.alpha.example",
       targetDomain: "origin.alpha.example",
+      fallbackOrigin: "fallback.alpha.example",
       cacheTtl: "120",
       optimizedDomain: "saas.sin.fan",
       zoneName: "alpha.example",
@@ -415,16 +436,16 @@ test("updates managed fallback DNS and existing custom hostname idempotently", a
     assert.deepEqual(
       cloudflareMock.requests.map((request) => [request.method, request.path]),
       [
+        ["GET", `/zones/${zoneId}`],
         ["GET", `/zones/${zoneId}/dns_records`],
         ["PATCH", `/zones/${zoneId}/dns_records/${"2".repeat(32)}`],
-        ["PATCH", `/zones/${zoneId}/dns_records/${fallbackRecordId}`],
         ["PATCH", `/zones/${zoneId}/settings/ssl`],
         ["PUT", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
         ["GET", `/zones/${zoneId}/custom_hostnames`],
         ["PATCH", `/zones/${zoneId}/custom_hostnames/${customHostnameId}`],
       ]
     );
-    assert.deepEqual(cloudflareMock.requests[1].body, {
+    assert.deepEqual(cloudflareMock.requests[2].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "saas.sin.fan",
@@ -432,14 +453,11 @@ test("updates managed fallback DNS and existing custom hostname idempotently", a
       proxied: false,
       comment: "一键加速优选域名",
     });
-    assert.deepEqual(cloudflareMock.requests[2].body, {
-      type: "A",
-      name: "saas.alpha.example",
-      content: "6.6.6.6",
-      ttl: 1,
-      proxied: true,
-      comment: "一键加速回退源",
-    });
+    assert.equal(payload.deployment.fallbackRecord.content, "192.0.2.20");
+    assert.equal(
+      cloudflareMock.requests.some((request) => request.path.endsWith(`/dns_records/${fallbackRecordId}`)),
+      false
+    );
     assert.deepEqual(cloudflareMock.requests[6].body, {
       custom_origin_server: "origin.alpha.example",
       ssl: {
@@ -456,7 +474,7 @@ test("updates managed fallback DNS and existing custom hostname idempotently", a
   }
 });
 
-test("allows a custom optimized domain outside the recommended list", async () => {
+test("uses an explicitly supplied optimized domain", async () => {
   const zoneId = "a".repeat(32);
   const cloudflareMock = createCloudflareMock({
     dnsRecords: [
@@ -468,6 +486,7 @@ test("allows a custom optimized domain outside the recommended list", async () =
         proxied: false,
         comment: "",
       }),
+      makeDnsRecord(),
     ],
   });
   const mockUrl = await listen(cloudflareMock.server);
@@ -485,6 +504,7 @@ test("allows a custom optimized domain outside the recommended list", async () =
     const { payload, response } = await postSpeedDeploy(panelPort, zoneId, {
       accessDomain: "cdn.alpha.example",
       targetDomain: "origin.alpha.example",
+      fallbackOrigin: "fallback.alpha.example",
       cacheTtl: "0",
       optimizedDomain: "custom.optimized.example",
       zoneName: "alpha.example",
@@ -492,7 +512,7 @@ test("allows a custom optimized domain outside the recommended list", async () =
 
     assert.equal(response.status, 200);
     assert.equal(payload.deployment.optimizedDomain, "custom.optimized.example");
-    assert.deepEqual(cloudflareMock.requests[1].body, {
+    assert.deepEqual(cloudflareMock.requests[2].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "custom.optimized.example",
@@ -506,10 +526,11 @@ test("allows a custom optimized domain outside the recommended list", async () =
   }
 });
 
-test("renders saas.sin.fan as default and exposes custom optimized domain input", async () => {
-  const [{ state }, { renderSpeedView }] = await Promise.all([
+test("requires explicit optimized domain and user-owned fallback in the configuration form", async () => {
+  const [{ state }, { renderSpeedView }, { defaultSpeedForm }] = await Promise.all([
     import("../public/js/state.js"),
     import("../public/js/views/speed-view.js"),
+    import("../public/js/constants.js"),
   ]);
   const app = {
     className: "",
@@ -527,19 +548,16 @@ test("renders saas.sin.fan as default and exposes custom optimized domain input"
   state.mainSection = "speed";
   state.view = "domains";
   state.speedStep = "domains";
-  state.speedForm = {
-    accessDomain: "",
-    targetDomain: "",
-    cacheTtl: "0",
-    optimizedDomain: "saas.sin.fan",
-    optimizedDomainCustom: "",
-  };
+  state.speedForm = { ...defaultSpeedForm };
 
   renderSpeedView();
 
-  assert.match(app.innerHTML, /saas\.sin\.fan 推荐/);
-  assert.match(app.innerHTML, /自定义优选域名/);
-  assert.match(app.innerHTML, /填写后会覆盖上方推荐选项/);
+  assert.equal(state.speedForm.optimizedDomain, "");
+  assert.equal(state.speedForm.fallbackOrigin, "");
+  assert.match(app.innerHTML, /name="optimizedDomain"[\s\S]*?value=""[\s\S]*?required/);
+  assert.match(app.innerHTML, /name="fallbackOrigin"[\s\S]*?value=""[\s\S]*?required/);
+  assert.match(app.innerHTML, /该域名运营者控制后续解析/);
+  assert.doesNotMatch(app.innerHTML, /saas\.sin\.fan|cdn\.cnno\.de|cdn\.ddeed\.de/);
 
   delete global.document;
 });
@@ -562,6 +580,7 @@ test("warns when an in-zone source domain has no DNS record", async () => {
     const { payload, response } = await postSpeedDeploy(panelPort, zoneId, {
       accessDomain: "cdn.alpha.example",
       targetDomain: "origin.alpha.example",
+      fallbackOrigin: "fallback.alpha.example",
       cacheTtl: "0",
       optimizedDomain: "cdn.cnno.de",
       zoneName: "alpha.example",
@@ -571,7 +590,7 @@ test("warns when an in-zone source domain has no DNS record", async () => {
     assert.match(payload.error, /源站域名 origin\.alpha\.example 未添加 DNS 解析/);
     assert.deepEqual(
       cloudflareMock.requests.map((request) => [request.method, request.path]),
-      [["GET", `/zones/${zoneId}/dns_records`]]
+      [["GET", `/zones/${zoneId}`], ["GET", `/zones/${zoneId}/dns_records`]]
     );
   } finally {
     await panel.stop();
@@ -597,6 +616,7 @@ test("rejects one-click acceleration when the access domain is outside the zone"
     const { payload, response } = await postSpeedDeploy(panelPort, zoneId, {
       accessDomain: "cdn.other.example",
       targetDomain: "origin.alpha.example",
+      fallbackOrigin: "fallback.alpha.example",
       cacheTtl: "0",
       optimizedDomain: "saas.sin.fan",
       zoneName: "alpha.example",
@@ -608,5 +628,191 @@ test("rejects one-click acceleration when the access domain is outside the zone"
   } finally {
     await panel.stop();
     cloudflareMock.server.close();
+  }
+});
+
+function createDeploymentFixture({ records = [makeDnsRecord()], zoneName = "alpha.example" } = {}) {
+  const writes = [];
+  const cloudflareClient = {
+    async get(path) {
+      if (path === `zones/${"a".repeat(32)}`) {
+        return cloudflareSuccess({ name: zoneName });
+      }
+      if (path.endsWith("/custom_hostnames")) {
+        return cloudflareSuccess([]);
+      }
+      throw new Error(`Unexpected read: ${path}`);
+    },
+    async patch(path, body) {
+      writes.push({ method: "PATCH", path, body });
+      return cloudflareSuccess({ id: "ssl", ...body });
+    },
+    async put(path, body) {
+      writes.push({ method: "PUT", path, body });
+      return cloudflareSuccess({ ...body, status: "active" });
+    },
+    async post(path, body) {
+      writes.push({ method: "POST", path, body });
+      return cloudflareSuccess(makeCustomHostname(body));
+    },
+  };
+  const dnsRecordsService = {
+    async listRecords() {
+      return records;
+    },
+    async createRecord(zoneId, body) {
+      writes.push({ method: "POST", path: `zones/${zoneId}/dns_records`, body });
+      return makeDnsRecord(body);
+    },
+    async updateRecord(zoneId, id, body) {
+      writes.push({ method: "PATCH", path: `zones/${zoneId}/dns_records/${id}`, body });
+      return makeDnsRecord({ ...body, id });
+    },
+  };
+
+  return {
+    service: new SpeedDeployService({ cloudflareClient, dnsRecordsService }),
+    writes,
+  };
+}
+
+const validDeployment = {
+  accessDomain: "cdn.alpha.example",
+  targetDomain: "source.example.net",
+  fallbackOrigin: "fallback.alpha.example",
+  optimizedDomain: "trusted-cdn.example.net",
+  zoneName: "alpha.example",
+  cacheTtl: "0",
+};
+
+test("rejects incomplete or invalid fallback configuration before any Cloudflare write", async (t) => {
+  const cases = [
+    { name: "missing optimized domain", input: { optimizedDomain: "" }, status: 400, message: /请输入优选域名/ },
+    { name: "missing fallback", input: { fallbackOrigin: "" }, status: 400, message: /请输入自有回退源域名/ },
+    { name: "fallback outside zone", input: { fallbackOrigin: "fallback.other.example" }, status: 400, message: /自有回退源域名必须属于/ },
+    { name: "fallback equals access", input: { fallbackOrigin: "cdn.alpha.example" }, status: 400, message: /必须与访问域名不同/ },
+    { name: "zone name spoofed", zoneName: "real.example", status: 400, message: /Zone 不一致/ },
+    { name: "missing DNS record", records: [], status: 409, message: /开启 Cloudflare 代理/ },
+    { name: "record is DNS-only", records: [makeDnsRecord({ proxied: false })], status: 409, message: /开启 Cloudflare 代理/ },
+    { name: "only TXT record exists", records: [makeDnsRecord({ type: "TXT", content: "note" })], status: 409, message: /开启 Cloudflare 代理/ },
+    { name: "one address record is DNS-only", records: [makeDnsRecord(), makeDnsRecord({ type: "AAAA", content: "2001:db8::1", proxied: false })], status: 409, message: /开启 Cloudflare 代理/ },
+  ];
+
+  for (const scenario of cases) {
+    await t.test(scenario.name, async () => {
+      const { service, writes } = createDeploymentFixture(scenario);
+      await assert.rejects(
+        service.deploy("a".repeat(32), { ...validDeployment, ...scenario.input }),
+        (error) => error.statusCode === scenario.status && scenario.message.test(error.message)
+      );
+      assert.deepEqual(writes, []);
+    });
+  }
+});
+
+test("deploys with existing user-owned proxied A, AAAA and CNAME fallback records", async (t) => {
+  for (const [type, content] of [["A", "192.0.2.20"], ["AAAA", "2001:db8::20"], ["CNAME", "origin.example.net"]]) {
+    await t.test(type, async () => {
+      const record = makeDnsRecord({ type, content });
+      const originalRecord = { ...record };
+      const { service, writes } = createDeploymentFixture({ records: [record] });
+      const deployment = await service.deploy("a".repeat(32), validDeployment);
+
+      assert.deepEqual(record, originalRecord);
+      assert.equal(deployment.fallbackRecord, record);
+      assert.equal(deployment.fallbackOrigin.origin, validDeployment.fallbackOrigin);
+      assert.deepEqual(
+        writes.filter((request) => request.path.includes("/dns_records")),
+        [{ method: "POST", path: `zones/${"a".repeat(32)}/dns_records`, body: {
+          type: "CNAME", name: validDeployment.accessDomain,
+          content: validDeployment.optimizedDomain, ttl: 1, proxied: false,
+          comment: "一键加速优选域名",
+        } }]
+      );
+      assert.deepEqual(
+        writes.find((request) => request.path.endsWith("/fallback_origin")).body,
+        { origin: validDeployment.fallbackOrigin }
+      );
+    });
+  }
+});
+
+test("keeps legacy accelerated domains visible and removable when fallback lookup fails", async () => {
+  const zoneId = "a".repeat(32);
+  const accessRecord = makeDnsRecord({
+    id: "c".repeat(32), type: "CNAME", name: "cdn.alpha.example",
+    content: "saas.sin.fan", proxied: false, comment: "一键加速优选域名",
+  });
+  const deleted = [];
+  const service = new SpeedDeployService({
+    cloudflareClient: {
+      async get(path) {
+        if (path === `zones/${zoneId}`) return cloudflareSuccess({ name: "alpha.example" });
+        if (path.endsWith("/fallback_origin")) throw new Error("not available");
+        return cloudflareSuccess([makeCustomHostname()]);
+      },
+      async deleteAny(path) { deleted.push(path); },
+    },
+    dnsRecordsService: {
+      async listRecords() { return [accessRecord]; },
+      async deleteRecord(id, recordId) { deleted.push(`zones/${id}/dns_records/${recordId}`); },
+    },
+  });
+
+  const inventory = await service.listManagedDomains(zoneId);
+  assert.equal(inventory.domains[0].optimizedDomain, "saas.sin.fan");
+  assert.equal(inventory.domains[0].fallbackOrigin, "");
+  assert.equal(inventory.domains[0].fallbackOriginStatus, "unknown");
+  await service.deleteManagedDomain(zoneId, accessRecord.name);
+  assert.deepEqual(deleted, [
+    `zones/${zoneId}/dns_records/${accessRecord.id}`,
+    `zones/${zoneId}/custom_hostnames/custom-hostname-01`,
+  ]);
+});
+
+test("speed configuration carries explicit preferred and fallback domains to the API", async () => {
+  const [{ state }, { createSpeedActions }] = await Promise.all([
+    import("../public/js/state.js"),
+    import("../public/js/actions/speed-actions.js"),
+  ]);
+  const previous = { document: global.document, FormData: global.FormData, window: global.window, fetch: global.fetch };
+  const formValues = new Map(Object.entries(validDeployment));
+  const requests = [];
+  global.document = { querySelector() { return {}; } };
+  global.FormData = class { get(name) { return formValues.get(name); } };
+  global.window = { setTimeout() { return 1; }, clearTimeout() {} };
+  global.fetch = async (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ deployment: {
+      fallbackOrigin: { origin: validDeployment.fallbackOrigin },
+      customHostname: { status: "active" },
+    } }), { headers: { "Content-Type": "application/json" } });
+  };
+
+  try {
+    state.zones = [{ id: "a".repeat(32), name: validDeployment.zoneName }];
+    const actions = createSpeedActions({ renderApp() {} });
+    const event = { preventDefault() {} };
+
+    formValues.set("optimizedDomain", "");
+    actions.submitSpeedConfig(event);
+    assert.match(state.speedNotice, /请输入自己信任的优选域名/);
+    assert.deepEqual(requests, []);
+
+    formValues.set("optimizedDomain", validDeployment.optimizedDomain);
+    formValues.set("fallbackOrigin", "");
+    actions.submitSpeedConfig(event);
+    assert.match(state.speedNotice, /请输入自有回退源域名/);
+    assert.deepEqual(requests, []);
+
+    formValues.set("fallbackOrigin", validDeployment.fallbackOrigin);
+    actions.submitSpeedConfig(event);
+    assert.equal(state.speedStep, "deploy");
+    await actions.startSpeedDeploy();
+    assert.deepEqual(requests, [{ url: `/api/zones/${"a".repeat(32)}/speed-deploy`, body: validDeployment }]);
+    assert.equal(state.speedStep, "complete");
+    assert.equal(state.speedAcceleratedDomains[0].fallbackOrigin, validDeployment.fallbackOrigin);
+  } finally {
+    Object.assign(global, previous);
   }
 });

@@ -1,0 +1,57 @@
+name: cloudflare-panel-hardened
+
+services:
+  panel:
+    image: ${PANEL_IMAGE:?Run sh scripts/build-hardened.sh first}
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      DATA_DIR: /data
+      SECRET_KEY_PATH: /run/panel-key/secret.key
+      PUBLIC_ORIGIN: "https://localhost:${PANEL_HTTPS_PORT:-8443}"
+      SECURE_COOKIES: "true"
+      TRUST_PROXY_HEADERS: "false"
+      RATE_LIMIT_ATTEMPTS: "8"
+      RATE_LIMIT_ADDRESS_ATTEMPTS: "30"
+      RATE_LIMIT_WINDOW_MS: "900000"
+      RATE_LIMIT_MAX_BUCKETS: "10000"
+      ENABLE_D1_SQL_CONSOLE: "false"
+      ENABLE_D1_SQL_MUTATIONS: "false"
+    volumes:
+      - panel-data:/data
+      - panel-key:/run/panel-key
+
+  proxy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 256m
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m
+    ports:
+      - "127.0.0.1:${PANEL_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./deploy/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    depends_on:
+      panel:
+        condition: service_healthy
+
+volumes:
+  panel-data:
+  panel-key:
+  proxy-data:
+  proxy-config:

@@ -1,6 +1,7 @@
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { escapeHtml } from "../utils.js";
+import { renderCloudflareCredentialFields } from "./cloudflare-credential-fields.js";
 
 function renderCloudflareAccountRows() {
   return state.setupCloudflareAccounts
@@ -20,15 +21,8 @@ function renderCloudflareAccountRows() {
               <span>账号名称</span>
               <input name="cloudflareName" type="text" autocomplete="off" placeholder="${index === 0 ? "主账号" : `账号 ${index + 1}`}" value="${escapeHtml(account.cloudflareName || "")}" />
             </label>
-            <label class="connect-field">
-              <span>Cloudflare 登录邮箱</span>
-              <input name="cfEmail" type="email" autocomplete="email" placeholder="name@example.com" value="${escapeHtml(account.cfEmail || "")}" />
-            </label>
           </div>
-          <label class="connect-field">
-            <span>Cloudflare Global API Key</span>
-            <input name="cfApiKey" type="password" autocomplete="off" placeholder="仅写入服务端 SQLite" value="${escapeHtml(account.cfApiKey || "")}" />
-          </label>
+          ${renderCloudflareCredentialFields(account, { disabled: state.setupSubmitting })}
         </section>
       `
     )
@@ -163,7 +157,7 @@ function renderCloudflareSetupBody() {
         <span>${icon("cloud")}</span>
         <div>
           <h3>Cloudflare 多账号</h3>
-          <p>Global API Key 只写入容器内 SQLite，不进入 Cookie、localStorage 或操作历史。</p>
+          <p>推荐使用限定域名和权限的 API Token。敏感凭据以 AES-GCM 加密后保存到服务端 SQLite。</p>
         </div>
       </div>
 
@@ -177,7 +171,7 @@ function renderCloudflareSetupBody() {
 
       <div class="connect-security">
         <strong>安全检查</strong>
-        <span>账号邮箱仅在前端脱敏展示；Global API Key 不会从接口返回。</span>
+        <span>API Token 和 Global API Key 不会从接口返回，也不写入 Cookie、localStorage 或操作历史。</span>
         <span>至少添加一个 Cloudflare 账号后，面板才能读取域名和管理资源。</span>
       </div>
 
@@ -241,7 +235,7 @@ function renderConnectBody() {
       <div class="connect-security">
         <strong>安全保存方式</strong>
         <span>浏览器仅保存 HttpOnly 随机会话 Cookie，最长 30 天。</span>
-        <span>Cookie、localStorage、接口响应和操作历史都不保存 Cloudflare API Key。</span>
+        <span>Cookie、localStorage、接口响应和操作历史都不保存 Cloudflare API Token 或 Global API Key。</span>
       </div>
 
       <button class="primary-button connect-submit" type="submit" ${state.connectingSession ? "disabled" : ""}>

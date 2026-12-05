@@ -528,6 +528,8 @@ test("logged-in users can add a Cloudflare account from the topbar dialog", asyn
         "/api/session/cloudflare-accounts",
         "POST",
         JSON.stringify({
+          apiToken: "",
+          authType: "global_api_key",
           cfApiKey: "new-secret-key",
           cfEmail: "new@example.com",
           cloudflareName: "新增账号",
