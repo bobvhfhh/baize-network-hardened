@@ -32,10 +32,11 @@ ssh -N -L 8443:127.0.0.1:8443 用户名@服务器地址
 浏览器仍使用 `https://localhost:8443`。改变本地 HTTPS 端口时，应同时用 `PANEL_HTTPS_PORT` 设置宿主机映射和应用 PUBLIC_ORIGIN，例如：
 
 ```bash
-PANEL_HTTPS_PORT=9443 docker compose --env-file .env.image up -d --wait
+export PANEL_HTTPS_PORT=9443
+docker compose --env-file .env.image up -d --wait
 ```
 
-此时 SSH 隧道两端也使用 9443，浏览器打开 `https://localhost:9443`，使端口与 PUBLIC_ORIGIN 一致。
+此时 SSH 隧道两端也使用 9443，浏览器打开 `https://localhost:9443`，使端口与 PUBLIC_ORIGIN 一致。后续启动、升级和管理命令需保留同一个 `PANEL_HTTPS_PORT` 值；换终端后先重新执行上述 `export`。
 
 ## 初始化与账号权限
 
@@ -102,7 +103,9 @@ Docker 中监听 0.0.0.0 用于接收同网络反向代理的请求，Compose �
 
 旧数据库会自动迁移新增的认证类型和 Token 字段，原有 Global API Key 账号及密文保持可读。数据库迁移前先备份。
 
-已有部署的加密密钥必须与原数据库一起保留。原默认密钥为 `/data/secret.key`，新 Compose 使用独立卷中的 `/run/panel-key/secret.key`。迁移时，在启动新容器前把原密钥复制到这个位置，文件所有者设置为 UID/GID 1000、权限 0600；也可挂载原密钥并设置 `PANEL_SECRET_KEY_FILE`。不能为已有数据库生成新密钥。
+已有部署的加密密钥必须与原数据库一起保留。原默认密钥为 `/data/secret.key`，新 Compose 使用独立卷中的 `/run/panel-key/secret.key`。迁移时，在启动新容器前把原密钥复制到这个位置，文件所有者设置为 UID/GID 1000、权限 0600。不能为已有数据库生成新密钥。
+
+也可使用原密钥的只读挂载：在 `compose.yaml` 的 `services.panel.volumes` 增加密钥文件挂载，并在同一服务的 `environment` 中显式添加 `PANEL_SECRET_KEY_FILE`，值为容器内挂载路径。文件需可由 UID/GID 1000 读取。Compose 只向容器传入配置中声明的变量，因此在宿主机单独 `export PANEL_SECRET_KEY_FILE` 不会改变容器配置。修改后运行 `docker compose --env-file .env.image config -q` 和 `up -d --wait` 使配置生效。
 
 备份时先停止 panel，让 SQLite 完成关闭，再复制数据目录和密钥。密钥备份应单独存放并限制访问；恢复必须使用对应密钥。默认卷名以 Compose 项目名为前缀，可通过 `docker volume ls` 核对。容器重建保留命名卷；`docker compose down -v` 会删除它们。
 
@@ -120,4 +123,4 @@ docker compose --env-file .env.image up -d --wait
 
 ## 手写 D1 SQL
 
-`ENABLE_D1_SQL_CONSOLE=false` 默认禁止手写 SQL。开启后默认只允许单条 SELECT/WITH；同时开启 `ENABLE_D1_SQL_MUTATIONS=true` 才允许写入和 DDL。按维护需求配置并在结束后关闭。
+`ENABLE_D1_SQL_CONSOLE=false` 默认禁止手写 SQL。使用本文 Compose 时，在 `services.panel.environment` 中将该字段改为 `"true"`，再运行 `docker compose --env-file .env.image up -d --wait`。开启后默认只允许单条 SELECT/WITH；同处的 `ENABLE_D1_SQL_MUTATIONS` 也改为 `"true"` 才允许写入和 DDL。维护结束后将相应字段恢复为 `"false"` 并重新启动。
