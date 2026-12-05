@@ -205,6 +205,70 @@ test("native fetch does not follow a redirect carrying either credential type", 
   }
 });
 
+test("Cloudflare request timeout remains active until the response body completes", async () => {
+  for (const consumeResponse of [
+    async (client) => client.get("/zones"),
+    async (client) => {
+      const response = await client.getRaw("/zones");
+      return response.text();
+    },
+  ]) {
+    let requestSignal;
+    const client = new CloudflareClient({
+      apiBaseUrl: "https://api.cloudflare.com/client/v4",
+      apiToken: firstToken,
+      authType: "api_token",
+      requestTimeoutMs: 30,
+      async fetchImpl(_url, options) {
+        requestSignal = options.signal;
+        return new Response(new ReadableStream({ start() {} }));
+      },
+    });
+
+    await assert.rejects(consumeResponse(client), (error) => error.statusCode === 504);
+    assert.equal(requestSignal.aborted, true);
+  }
+});
+
+test("Cloudflare response stream failures surface as upstream gateway errors", async () => {
+  const client = new CloudflareClient({
+    apiBaseUrl: "https://api.cloudflare.com/client/v4",
+    apiToken: firstToken,
+    authType: "api_token",
+    requestTimeoutMs: 1000,
+    async fetchImpl() {
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.error(new Error("synthetic socket reset"));
+        },
+      }));
+    },
+  });
+
+  await assert.rejects(client.get("/zones"), (error) => error.statusCode === 502);
+});
+
+test("raw Cloudflare response stream failures do not expose transport details", async () => {
+  const client = new CloudflareClient({
+    apiBaseUrl: "https://api.cloudflare.com/client/v4",
+    apiToken: firstToken,
+    authType: "api_token",
+    requestTimeoutMs: 1000,
+    async fetchImpl() {
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.error(new Error("synthetic socket reset"));
+        },
+      }));
+    },
+  });
+
+  await assert.rejects(async () => {
+    const response = await client.getRaw("/accounts/account-id/storage/kv/namespaces/namespace-id/values/key");
+    await response.text();
+  }, (error) => error.statusCode === 502 && !error.message.includes("synthetic socket reset"));
+});
+
 test("setup, account selection and Cloudflare routes keep Token secrets server-side", async () => {
   const dir = await mkdtemp(join(tmpdir(), "cf-token-http-"));
   const config = createConfig({

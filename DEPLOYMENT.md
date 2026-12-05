@@ -93,7 +93,7 @@ docker compose --env-file .env.image -f compose.yaml -f compose.https.yaml up -d
 | RATE_LIMIT_WINDOW_MS | 900000 | 15 分钟窗口 |
 | RATE_LIMIT_MAX_BUCKETS | 10000 | 每个限流器的最大桶数；满额时拒绝新桶 |
 | HOST | 原生 Node 与镜像默认 127.0.0.1；Compose 在容器私网中设为 0.0.0.0 | 应用监听地址 |
-| PUBLIC_ORIGIN | Compose 自动设置 | 浏览器访问面板的 HTTPS 完整来源 |
+| PUBLIC_ORIGIN | Compose 自动设置；原生 loopback 启动留空时默认取配置的 HOST 与 PORT | 浏览器访问面板的固定来源；无效显式值会拒绝启动；非回环监听必须设置 HTTPS 来源 |
 | SECURE_COOKIES | Compose 为 true | 会话 Cookie 仅经 HTTPS 发送 |
 | TRUST_PROXY_HEADERS | false | 默认不从转发头推断来源 |
 

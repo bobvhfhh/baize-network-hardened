@@ -6,6 +6,9 @@ on:
       - main
     tags:
       - "v*"
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -25,6 +28,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -47,6 +52,22 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
+          case "${GITHUB_REF}" in
+            refs/heads/main|refs/tags/v*) publish_ref=true ;;
+            *) publish_ref=false ;;
+          esac
+
+          if [ "${GITHUB_EVENT_NAME}" != "push" ] && [ "${GITHUB_EVENT_NAME}" != "workflow_dispatch" ]; then
+            publish_ref=false
+          fi
+
+          if [ "${publish_ref}" != true ]; then
+            echo "::notice::This ref is build-only; Docker Hub publishing is restricted to main and v* tags."
+            echo "push=false" >> "${GITHUB_OUTPUT}"
+            echo "image=local/cloudflare-preferred-panel" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
           if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
             echo "::warning::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets are not configured. The workflow will build the image but skip Docker Hub push."
             echo "push=false" >> "${GITHUB_OUTPUT}"

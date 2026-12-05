@@ -5,9 +5,36 @@ import { hasCloudflareCredentials, normalizeCloudflareCredentials } from "../clo
 
 const missingCredentialMessage =
   "缺少 Cloudflare 凭据。请在面板中保存限定权限的 API Token，或兼容的 Global API Key 账号。";
+const requestTimeoutMessage = "Cloudflare API 请求超时，请稍后重试。";
+
+async function readJsonOrNull(response) {
+  const text = await readResponseText(response);
+
+  if (!text) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function readResponseText(response) {
+  try {
+    return await response.text();
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+
+    throw new HttpError(502, "Cloudflare API 响应读取失败。");
+  }
+}
 
 export class CloudflareClient {
-  constructor({ apiBaseUrl, apiToken = "", authType, email = "", globalApiKey = "", requestTimeoutMs, fetchImpl = fetch }) {
+  constructor({ apiBaseUrl, apiToken = "", authType, email = "", globalApiKey = "", requestTimeoutMs = 15_000, fetchImpl = fetch }) {
     this.apiBaseUrl = apiBaseUrl.replace(/\/+$/, "");
     this.setCredentials({ apiToken, authType, email, globalApiKey });
     this.requestTimeoutMs = requestTimeoutMs;
@@ -89,7 +116,7 @@ export class CloudflareClient {
       );
     }
 
-    const payload = await response.json().catch(() => null);
+    const payload = await readJsonOrNull(response);
 
     if (payload && payload.success === false) {
       const cloudflareMessage =
@@ -123,7 +150,7 @@ export class CloudflareClient {
       );
     }
 
-    return response.text();
+    return readResponseText(response);
   }
 
   async putMultipart(path, formData) {
@@ -136,7 +163,7 @@ export class CloudflareClient {
       body: formData,
       serializeJson: false,
     });
-    const payload = await response.json().catch(() => null);
+    const payload = await readJsonOrNull(response);
 
     if (!response.ok || !payload?.success) {
       const cloudflareMessage =
@@ -195,7 +222,7 @@ export class CloudflareClient {
       method: "POST",
       body: { query, variables },
     });
-    const payload = await response.json().catch(() => null);
+    const payload = await readJsonOrNull(response);
 
     if (!response.ok || payload?.errors?.length) {
       const cloudflareMessage =
@@ -218,7 +245,7 @@ export class CloudflareClient {
     const url = this.makeUrl(path, searchParams);
 
     const response = await this.request(url, { method, body });
-    const payload = await response.json().catch(() => null);
+    const payload = await readJsonOrNull(response);
 
     if (response.ok && response.status === 204 && !payload) {
       return { success: true, result: null };
@@ -250,10 +277,14 @@ export class CloudflareClient {
   }
 
   async readErrorMessage(response, fallbackMessage) {
-    const payload = await response
-      .clone()
-      .json()
-      .catch(() => null);
+    const text = await readResponseText(response);
+    let payload = null;
+
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      // Some Cloudflare errors are plain text rather than JSON.
+    }
 
     if (payload?.errors?.length) {
       const cloudflareMessage = payload.errors
@@ -266,7 +297,6 @@ export class CloudflareClient {
       }
     }
 
-    const text = await response.text().catch(() => "");
     return this.credentialSafeMessage(text.trim() || fallbackMessage);
   }
 
@@ -293,7 +323,14 @@ export class CloudflareClient {
     }
 
     const abortController = new AbortController();
-    const timeout = setTimeout(() => abortController.abort(), this.requestTimeoutMs);
+    let timedOut = false;
+    let responseReader = null;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+      responseReader?.cancel().catch(() => {});
+    }, this.requestTimeoutMs);
+    const clearRequestTimeout = () => clearTimeout(timeout);
 
     try {
       const credentials = this.getCredentials();
@@ -324,16 +361,59 @@ export class CloudflareClient {
         requestOptions.body = serializeJson ? JSON.stringify(body) : body;
       }
 
-      return await this.fetchImpl(url, requestOptions);
+      const response = await this.fetchImpl(url, requestOptions);
+
+      if (!response.body) {
+        clearRequestTimeout();
+        return response;
+      }
+
+      responseReader = response.body.getReader();
+      const timedBody = new ReadableStream({
+        async pull(controller) {
+          try {
+            const { done, value } = await responseReader.read();
+
+            if (timedOut) {
+              throw new HttpError(504, requestTimeoutMessage);
+            }
+
+            if (done) {
+              clearRequestTimeout();
+              controller.close();
+              return;
+            }
+
+            controller.enqueue(value);
+          } catch (cause) {
+            clearRequestTimeout();
+            controller.error(
+              timedOut
+                ? new HttpError(504, requestTimeoutMessage)
+                : new HttpError(502, "Cloudflare API 响应读取失败。")
+            );
+          }
+        },
+        async cancel(reason) {
+          clearRequestTimeout();
+          abortController.abort();
+          await responseReader.cancel(reason);
+        },
+      });
+
+      return new Response(timedBody, {
+        headers: response.headers,
+        status: response.status,
+        statusText: response.statusText,
+      });
     } catch (cause) {
+      clearRequestTimeout();
       throw new HttpError(
-        cause.name === "AbortError" ? 504 : 502,
-        cause.name === "AbortError"
-          ? "Cloudflare API 请求超时，请稍后重试。"
+        timedOut || cause.name === "AbortError" ? 504 : 502,
+        timedOut || cause.name === "AbortError"
+          ? requestTimeoutMessage
           : "无法连接 Cloudflare API，请检查网络或 API 地址。"
       );
-    } finally {
-      clearTimeout(timeout);
     }
   }
 }

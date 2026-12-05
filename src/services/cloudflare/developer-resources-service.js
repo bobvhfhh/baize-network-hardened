@@ -76,7 +76,7 @@ function isWellFormedUnicode(value) {
 }
 
 function assertKvKey(value) {
-  const key = String(value || "").trim();
+  const key = String(value ?? "");
 
   if (!isWellFormedUnicode(key)) {
     throw new HttpError(400, "KV Key 必须是有效的 Unicode 字符串");
@@ -94,7 +94,7 @@ function assertKvKey(value) {
 }
 
 function assertR2ObjectKey(value) {
-  const key = String(value || "").trim().replace(/^\/+/, "");
+  const key = String(value ?? "");
 
   if (!isWellFormedUnicode(key)) {
     throw new HttpError(400, "R2 对象 Key 必须是有效的 Unicode 字符串");
@@ -113,6 +113,10 @@ function assertR2ObjectKey(value) {
 
 function encodeR2ObjectKey(key) {
   return key.split("/").map((segment) => encodeURIComponent(segment)).join("/");
+}
+
+async function discardResponseBody(response) {
+  await response?.body?.cancel().catch(() => {});
 }
 
 function normalizePagesDeployment(deployment = {}) {
@@ -720,12 +724,14 @@ export class DeveloperResourcesService {
         "Content-Type": String(input.contentType || "application/octet-stream"),
       }
     );
+    const etag = response.headers.get("etag") || "";
+    await discardResponseBody(response);
 
     return {
       accountId: resolved.accountId,
       bucketName: normalizedBucketName,
       key,
-      etag: response.headers.get("etag") || "",
+      etag,
     };
   }
 
@@ -789,11 +795,12 @@ export class DeveloperResourcesService {
     assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
     const resolved = await this.resolveAccountId(accountId);
     const value = String(input.value ?? "");
-    await this.cloudflareClient.putRaw(
+    const response = await this.cloudflareClient.putRaw(
       `accounts/${resolved.accountId}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`,
       value,
       { "Content-Type": "text/plain; charset=utf-8" }
     );
+    await discardResponseBody(response);
 
     return { accountId: resolved.accountId, namespaceId, key };
   }

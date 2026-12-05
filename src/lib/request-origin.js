@@ -55,9 +55,10 @@ function normalizeProto(value = "", fallback = "http") {
 }
 
 export function expectedRequestOrigin(request, { publicOrigin = "", trustProxyHeaders = false } = {}) {
+  const rawPublicOrigin = String(publicOrigin || "").trim();
   const configuredOrigin = normalizeOrigin(publicOrigin);
 
-  if (configuredOrigin) {
+  if (rawPublicOrigin) {
     return configuredOrigin;
   }
 

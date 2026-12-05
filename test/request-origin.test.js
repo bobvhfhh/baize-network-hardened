@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
+import { createConfig } from "../src/config/env.js";
 import { expectedRequestOrigin, sameOriginRequest } from "../src/lib/request-origin.js";
 import { startServer } from "../src/server.js";
 
@@ -80,6 +85,65 @@ test("same origin checks prefer an explicit public origin in production", () => 
     }),
     false
   );
+});
+
+test("default loopback configuration pins Origin checks to its configured address and port", () => {
+  const config = createConfig({ HOST: "127.0.0.1", PORT: "3300", PUBLIC_ORIGIN: "" });
+  const localRequest = {
+    headers: {
+      host: "127.0.0.1:3300",
+      origin: "http://127.0.0.1:3300",
+    },
+  };
+  const reboundRequest = {
+    headers: {
+      host: "panel.attacker.test:3300",
+      origin: "http://panel.attacker.test:3300",
+    },
+  };
+
+  assert.equal(config.server.publicOrigin, "http://127.0.0.1:3300");
+  assert.equal(sameOriginRequest(localRequest, { publicOrigin: config.server.publicOrigin }), true);
+  assert.equal(sameOriginRequest(reboundRequest, { publicOrigin: config.server.publicOrigin }), false);
+});
+
+test("invalid configured origins fail closed instead of falling back to the request Host", () => {
+  const reboundRequest = {
+    headers: {
+      host: "panel.attacker.test:3300",
+      origin: "http://panel.attacker.test:3300",
+    },
+  };
+
+  assert.equal(expectedRequestOrigin(reboundRequest, { publicOrigin: "not a URL" }), "");
+  assert.equal(sameOriginRequest(reboundRequest, { publicOrigin: "not a URL" }), false);
+  assert.throws(
+    () => startServer({ config: { server: { host: "127.0.0.1", publicOrigin: "not a URL", secureCookies: false } } }),
+    /PUBLIC_ORIGIN must be a valid HTTP or HTTPS origin/
+  );
+});
+
+test("ephemeral loopback ports update the derived public origin after binding", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "network-origin-port-"));
+  const config = createConfig({ DATA_DIR: dataDir, PORT: "0", SETUP_TOKEN: "test-setup-token" });
+  const server = startServer({ config, logger: { log() {} } });
+
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const origin = `http://127.0.0.1:${port}`;
+
+    assert.ok(port > 0);
+    assert.equal(config.server.publicOrigin, origin);
+    assert.equal(
+      sameOriginRequest({ headers: { host: `127.0.0.1:${port}`, origin } }, config.server),
+      true
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("server requires an HTTPS public origin and Secure cookies for non-loopback binds", () => {

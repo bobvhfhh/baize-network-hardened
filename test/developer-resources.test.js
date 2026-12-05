@@ -654,4 +654,130 @@ test("KV and R2 object operations reject dot path segments before building Cloud
     request.method === "DELETE" &&
     request.path === `accounts/${accountId}/r2/buckets/assets-bucket/objects/folder/name%20with%20space.txt`
   ));
+
+  const paddedKey = "name ";
+  const r2Put = await service.putR2Object(accountId, "assets-bucket", {
+    content: "padded key",
+    key: paddedKey,
+  });
+  const r2Delete = await service.deleteR2Object(accountId, "assets-bucket", paddedKey);
+  const kvPut = await service.putKvValue(accountId, namespaceId, { key: paddedKey, value: "padded key" });
+  const kvDelete = await service.deleteKvValue(accountId, namespaceId, paddedKey);
+
+  assert.equal(r2Put.key, paddedKey);
+  assert.equal(r2Delete.key, paddedKey);
+  assert.equal(kvPut.key, paddedKey);
+  assert.equal(kvDelete.key, paddedKey);
+  assert.ok(requests.some((request) =>
+    request.method === "PUT RAW" &&
+    request.path === `accounts/${accountId}/r2/buckets/assets-bucket/objects/name%20`
+  ));
+  assert.ok(requests.some((request) =>
+    request.method === "DELETE" &&
+    request.path === `accounts/${accountId}/r2/buckets/assets-bucket/objects/name%20`
+  ));
+  assert.ok(requests.some((request) =>
+    request.method === "PUT RAW" &&
+    request.path === `accounts/${accountId}/storage/kv/namespaces/${namespaceId}/values/name%20`
+  ));
+  assert.ok(requests.some((request) =>
+    request.method === "DELETE" &&
+    request.path === `accounts/${accountId}/storage/kv/namespaces/${namespaceId}/values/name%20`
+  ));
+});
+
+test("KV and R2 raw writes cancel unused response bodies after keeping required headers", async () => {
+  const accountId = "1".repeat(32);
+  const namespaceId = "2".repeat(32);
+  const cancelledPaths = [];
+  const cloudflareClient = {
+    async get() {
+      return { result: [{ id: accountId, name: "Test account", type: "standard" }] };
+    },
+    async putRaw(path) {
+      return new Response(new ReadableStream({
+        cancel() {
+          cancelledPaths.push(path);
+        },
+      }), {
+        headers: { etag: "object-etag" },
+      });
+    },
+  };
+  const service = new DeveloperResourcesService({ cloudflareClient });
+
+  const r2Result = await service.putR2Object(accountId, "assets-bucket", {
+    content: "test",
+    key: "object",
+  });
+  const kvResult = await service.putKvValue(accountId, namespaceId, {
+    key: "value",
+    value: "test",
+  });
+
+  assert.equal(r2Result.etag, "object-etag");
+  assert.deepEqual(cancelledPaths, [
+    `accounts/${accountId}/r2/buckets/assets-bucket/objects/object`,
+    `accounts/${accountId}/storage/kv/namespaces/${namespaceId}/values/value`,
+  ]);
+});
+
+test("R2 upload form preserves leading and trailing spaces in object keys", async () => {
+  const [{ state }, { createDeveloperResourcesActions }] = await Promise.all([
+    import("../public/js/state.js"),
+    import("../public/js/actions/developer-resources-actions.js"),
+  ]);
+  const originalFetch = global.fetch;
+  const originalDocument = global.document;
+  const originalFormData = global.FormData;
+  const stateKeys = [
+    "mainSection",
+    "developerResourceActiveId",
+    "developerResourceAccountId",
+    "developerResourceAccounts",
+    "developerResourceDetail",
+    "developerResourceDetailLoading",
+    "developerResourceDetailNotice",
+    "developerResourceTunnelToken",
+  ];
+  const originalState = Object.fromEntries(stateKeys.map((key) => [key, state[key]]));
+  const requests = [];
+
+  global.FormData = class {
+    get(name) {
+      return name === "key" ? " name " : "payload";
+    }
+  };
+  global.document = {
+    querySelector(selector) {
+      assert.equal(selector, "#r2-object-form");
+      return {};
+    },
+  };
+  global.fetch = async (url, options = {}) => {
+    requests.push({ url, options });
+    const payload = String(url).includes("/objects?") ? { result: {} } : { resource: {} };
+    return new Response(JSON.stringify(payload), {
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  Object.assign(state, {
+    mainSection: "r2",
+    developerResourceActiveId: "assets-bucket",
+    developerResourceAccountId: "account-id",
+    developerResourceAccounts: [{ id: "account-id" }],
+  });
+
+  try {
+    const actions = createDeveloperResourcesActions({ renderApp() {} });
+    await actions.submitR2Object({ preventDefault() {} });
+
+    assert.equal(JSON.parse(requests[0].options.body).key, " name ");
+  } finally {
+    global.fetch = originalFetch;
+    global.document = originalDocument;
+    global.FormData = originalFormData;
+    Object.assign(state, originalState);
+  }
 });

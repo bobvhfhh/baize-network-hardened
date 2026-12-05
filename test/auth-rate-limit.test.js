@@ -9,14 +9,16 @@ import { createContainer } from "../src/bootstrap.js";
 import { createConfig } from "../src/config/env.js";
 import { generateTotpSecret } from "../src/services/panel-auth-service.js";
 import { RateLimiterService } from "../src/services/rate-limiter-service.js";
-import { makeTotp } from "./helpers/panel-test-environment.js";
+import { allocatePanelPort, makeTotp } from "./helpers/panel-test-environment.js";
 
 const password = "strong-test-password";
 
 async function startPanel(t, env = {}, { configured = true } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), "network-rate-limit-"));
+  const port = await allocatePanelPort();
   const container = createContainer(createConfig({
     DATA_DIR: dataDir,
+    PORT: String(port),
     RATE_LIMIT_ATTEMPTS: "2",
     RATE_LIMIT_ADDRESS_ATTEMPTS: "20",
     SETUP_TOKEN: "local-rate-limit-setup-token",
@@ -46,7 +48,7 @@ async function startPanel(t, env = {}, { configured = true } = {}) {
     }]);
   }
 
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
 
   async function post(pathname, body, headers = {}) {

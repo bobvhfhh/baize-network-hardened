@@ -258,7 +258,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
   async function submitR2Object(event) {
     event.preventDefault();
     const formData = readForm("#r2-object-form");
-    const key = String(formData.get("key") || "").trim();
+    const key = String(formData.get("key") ?? "");
     const content = String(formData.get("content") || "");
     state.developerResourceDetailLoading = true;
     renderApp();
@@ -319,7 +319,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
   async function submitKvValue(event) {
     event.preventDefault();
     const formData = readForm("#kv-value-form");
-    const key = String(formData.get("key") || "").trim();
+    const key = String(formData.get("key") ?? "");
     const value = String(formData.get("value") || "");
 
     try {

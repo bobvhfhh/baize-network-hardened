@@ -25,7 +25,9 @@
 | 默认入口 | 宿主机仅开放 `127.0.0.1:8443` 的 HTTPS 入口，远程管理通过 SSH 隧道 |
 | 公网入口 | 可选域名 HTTPS 配置，必须填写可信 IP/CIDR 白名单；未命中返回 403 |
 | 容器与密钥 | 应用以非 root 用户运行，根文件系统只读、移除 capabilities，数据库与加密密钥分卷保存 |
-| 构建与运行 | Node、Caddy 镜像及 GitHub Actions 固定摘要或提交；本地构建后按不可变镜像 ID 启动 |
+| 来源与 Cookie | 本地来源固定到配置的 `HOST:PORT`；无效 `PUBLIC_ORIGIN` 拒绝启动；非回环监听强制 HTTPS 来源和 Secure Cookie |
+| Cloudflare 请求 | 请求超时覆盖响应头及完整响应体读取；响应流错误按上游网关错误处理 |
+| 构建与运行 | Node、Caddy 镜像及 GitHub Actions 固定摘要或提交；本地构建、PR 与非发布 ref 的手动运行不推送镜像；`main` 与 `v*` 标签的 push 或手动运行可发布 |
 
 ## 界面预览
 
@@ -178,7 +180,7 @@ SQLite 保存在 `panel-data` 卷，加密密钥保存在 `panel-key` 卷。备�
 | 参数 | 默认值或 Compose 行为 |
 | --- | --- |
 | `PANEL_HTTPS_PORT` | `8443`，本地 HTTPS 的宿主端口与浏览器访问端口 |
-| `PUBLIC_ORIGIN` | Compose 根据本地端口或公网域名生成完整 HTTPS 来源；直接运行镜像且 `HOST` 非回环地址时，必须设置浏览器访问的 HTTPS 来源、启用 `SECURE_COOKIES=true`，并通过 TLS 反向代理访问。镜像默认只监听容器回环地址 |
+| `PUBLIC_ORIGIN` | Compose 根据本地端口或公网域名生成 HTTPS 来源；原生启动留空时固定为配置的 loopback `HOST:PORT`，浏览器需使用该准确地址；非回环监听需设置浏览器访问的 HTTPS 来源、启用 `SECURE_COOKIES=true`，并通过 TLS 反向代理访问 |
 | `SECURE_COOKIES` | Compose 中为 `true` |
 | `TRUST_PROXY_HEADERS` | `false` |
 | `RATE_LIMIT_ATTEMPTS` | `8`，账号与来源地址组合的登录次数 |
@@ -222,15 +224,16 @@ npm test
 
 测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。
 
-**`0.1.1-hardened.2` 于 2026-12-05 的验证结果：**
+**`0.1.1-hardened.3` 于 2026-12-05 的验证结果：**
 
 | 验证 | 结果与条件 |
 | --- | --- |
-| Node.js 回归测试 | **103 项通过，0 失败**；官方 Node 24 容器、网络禁用、源码只读、非 root 运行 |
+| Node.js 回归测试 | **111 项通过，0 失败**；官方 Node 24 容器、网络禁用、源码只读、非 root 运行 |
 | 本地 Docker Compose 实测 | **13 项检查全部通过**；Linux/amd64，Docker Compose v5.8.1 |
 | HTTPS 与会话 | 本地 CA 证书校验、HTTPS 初始化、Secure Cookie、错误 Origin 拒绝、CSRF 拒绝、未登录业务请求拒绝 |
 | 数据与重启 | 无邮箱 API Token 初始化、凭据加密与独立密钥卷、重启后管理员和 Token 可读 |
-| 部署入口 | 静态资源完整、容器限制与回环绑定；公网配置白名单允许/拒绝与伪造转发头拒绝；非回环监听强制 HTTPS 来源和 Secure Cookie |
+| 部署入口 | 静态资源完整、容器限制与回环绑定；本地来源固定且无效来源配置失败关闭；公网白名单允许/拒绝与伪造转发头拒绝 |
+| 上游请求与发布 | Cloudflare 挂起响应体超时、流错误和未使用响应清理有测试；PR CI 运行，只有 `main` 与 `v*` 标签可发布镜像 |
 | 语法与配置 | JavaScript 语法检查、HTTPS Compose 配置解析、补丁空白检查通过 |
 
 ## 许可与致谢

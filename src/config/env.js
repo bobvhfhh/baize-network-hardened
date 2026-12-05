@@ -28,6 +28,10 @@ function parseBoolean(value, fallback = false) {
 
 export function createConfig(env = process.env) {
   const dataDir = env.DATA_DIR || join(projectRoot, "data");
+  const host = env.HOST || "127.0.0.1";
+  const port = parsePort(env.PORT, 3000);
+  const originHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  const configuredPublicOrigin = String(env.PUBLIC_ORIGIN || "").trim();
 
   return {
     database: {
@@ -37,9 +41,10 @@ export function createConfig(env = process.env) {
       secretPath: env.SECRET_KEY_PATH || join(dataDir, "secret.key"),
     },
     server: {
-      host: env.HOST || "127.0.0.1",
-      port: parsePort(env.PORT, 3000),
-      publicOrigin: env.PUBLIC_ORIGIN || "",
+      host,
+      port,
+      publicOrigin: configuredPublicOrigin || `http://${originHost}:${port}`,
+      publicOriginDerived: !configuredPublicOrigin,
       secureCookies: parseBoolean(env.SECURE_COOKIES, false),
       trustProxyHeaders: parseBoolean(env.TRUST_PROXY_HEADERS, false),
     },

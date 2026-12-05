@@ -27,6 +27,15 @@ function hasHttpsPublicOrigin(value) {
   }
 }
 
+function hasValidPublicOrigin(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return ["http:", "https:"].includes(url.protocol) && Boolean(url.host);
+  } catch {
+    return false;
+  }
+}
+
 export function startServer({ config = createConfig(), logger = console } = {}) {
   if (
     !isLoopbackHost(config.server.host) &&
@@ -37,6 +46,10 @@ export function startServer({ config = createConfig(), logger = console } = {}) 
     );
   }
 
+  if (String(config.server.publicOrigin || "").trim() && !hasValidPublicOrigin(config.server.publicOrigin)) {
+    throw new Error("PUBLIC_ORIGIN must be a valid HTTP or HTTPS origin.");
+  }
+
   const { app, panelAuthService, setupGuardService } = createContainer(config);
   const server = createServer(app);
 
@@ -45,6 +58,13 @@ export function startServer({ config = createConfig(), logger = console } = {}) 
     const port = typeof address === "object" && address ? address.port : config.server.port;
     const host = typeof address === "object" && address ? address.address : config.server.host;
     const displayHost = host.includes(":") ? `[${host}]` : host;
+
+    if (config.server.port === 0 && config.server.publicOriginDerived) {
+      const originHost = config.server.host.includes(":") && !config.server.host.startsWith("[")
+        ? `[${config.server.host}]`
+        : config.server.host;
+      config.server.publicOrigin = `http://${originHost}:${port}`;
+    }
 
     logger.log(`Cloudflare preferred panel listening on http://${displayHost}:${port}`);
     if (panelAuthService.getSetupState().setupRequired) {
