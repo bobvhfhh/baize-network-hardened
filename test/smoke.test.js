@@ -515,7 +515,7 @@ test("initializes admin first and then saves multiple Cloudflare accounts", asyn
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        auth: makeTotp(secretPayload.secret),
+        auth: makeTotp(secretPayload.secret, Date.now() + 30_000),
         password: "strong-password",
         user: "operator",
       }),
@@ -593,7 +593,7 @@ test("rejects authenticated state-changing requests without CSRF token", async (
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        auth: makeTotp("JBSWY3DPEHPK3PXP"),
+        auth: makeTotp("JBSWY3DPEHPK3PXP", Date.now() + 30_000),
         password: "strong-password",
         user: "operator",
       }),
@@ -862,7 +862,7 @@ test("uses panel login cookies and switches between SQLite Cloudflare accounts",
         body: JSON.stringify({
           user: "operator",
           password: "strong-password",
-          auth: makeTotp(authSecret),
+          auth: makeTotp(authSecret, Date.now() + 30_000),
         }),
       }
     );

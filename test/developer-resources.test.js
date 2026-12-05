@@ -4,6 +4,9 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { HttpError } from "../src/lib/http-error.js";
+import { DeveloperResourcesService } from "../src/services/cloudflare/developer-resources-service.js";
+
 import {
   allocatePanelPort,
   preparePanelTestEnvironment,
@@ -564,4 +567,91 @@ test("D1 SQL mutations require the explicit mutation switch", async () => {
     await panel.stop();
     cloudflareMock.close();
   }
+});
+
+test("KV and R2 object operations reject dot path segments before building Cloudflare requests", async () => {
+  const accountId = "1".repeat(32);
+  const requests = [];
+  const cloudflareClient = {
+    async get(path) {
+      requests.push({ method: "GET", path });
+      return { result: [{ id: accountId, name: "Test account", type: "standard" }] };
+    },
+    async deleteAny(path) {
+      requests.push({ method: "DELETE", path });
+      return { success: true };
+    },
+    async getRaw(path) {
+      requests.push({ method: "GET RAW", path });
+      return new Response("value");
+    },
+    async putRaw(path) {
+      requests.push({ method: "PUT RAW", path });
+      return new Response(null, { status: 204 });
+    },
+  };
+  const service = new DeveloperResourcesService({ cloudflareClient });
+  const namespaceId = "2".repeat(32);
+  const invalidKeys = [".", "..", "folder/../object"];
+
+  for (const key of invalidKeys) {
+    await assert.rejects(
+      service.deleteKvValue(accountId, namespaceId, key),
+      (error) => error instanceof HttpError && error.statusCode === 400
+    );
+    await assert.rejects(
+      service.deleteR2Object(accountId, "assets-bucket", key),
+      (error) => error instanceof HttpError && error.statusCode === 400
+    );
+  }
+
+  await assert.rejects(
+    service.getKvValue(accountId, namespaceId, "é".repeat(257)),
+    (error) => error instanceof HttpError && error.statusCode === 400
+  );
+  await assert.rejects(
+    service.putR2Object(accountId, "assets-bucket", { key: "é".repeat(513), content: "test" }),
+    (error) => error instanceof HttpError && error.statusCode === 400
+  );
+  await assert.rejects(
+    service.getKvValue(accountId, namespaceId, "\ud800"),
+    (error) => error instanceof HttpError && error.statusCode === 400
+  );
+  await assert.rejects(
+    service.putR2Object(accountId, "assets-bucket", { key: "\udfff", content: "test" }),
+    (error) => error instanceof HttpError && error.statusCode === 400
+  );
+
+  await assert.rejects(
+    service.getKvValue(accountId, namespaceId, ".."),
+    (error) => error instanceof HttpError && error.statusCode === 400
+  );
+  await assert.rejects(
+    service.putKvValue(accountId, namespaceId, { key: "..", value: "test" }),
+    (error) => error instanceof HttpError && error.statusCode === 400
+  );
+  await assert.rejects(
+    service.putR2Object(accountId, "assets-bucket", { key: "..", content: "test" }),
+    (error) => error instanceof HttpError && error.statusCode === 400
+  );
+
+  assert.equal(requests.length, 0);
+
+  await service.getKvValue(accountId, namespaceId, "é".repeat(256));
+  await service.putR2Object(accountId, "assets-bucket", { key: "é".repeat(512), content: "test" });
+
+  await service.putR2Object(accountId, "assets-bucket", {
+    content: "safe test object",
+    key: "folder/name with space.txt",
+  });
+  await service.deleteR2Object(accountId, "assets-bucket", "folder/name with space.txt");
+
+  assert.ok(requests.some((request) =>
+    request.method === "PUT RAW" &&
+    request.path === `accounts/${accountId}/r2/buckets/assets-bucket/objects/folder/name%20with%20space.txt`
+  ));
+  assert.ok(requests.some((request) =>
+    request.method === "DELETE" &&
+    request.path === `accounts/${accountId}/r2/buckets/assets-bucket/objects/folder/name%20with%20space.txt`
+  ));
 });

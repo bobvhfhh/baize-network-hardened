@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { expectedRequestOrigin, sameOriginRequest } from "../src/lib/request-origin.js";
+import { startServer } from "../src/server.js";
 
 test("same origin checks do not trust forwarded proto unless explicitly enabled", () => {
   const request = {
@@ -78,5 +79,24 @@ test("same origin checks prefer an explicit public origin in production", () => 
       publicOrigin: "https://panel.example.com",
     }),
     false
+  );
+});
+
+test("server requires an HTTPS public origin and Secure cookies for non-loopback binds", () => {
+  assert.throws(
+    () => startServer({ config: { server: { host: "0.0.0.0", publicOrigin: "", secureCookies: false } } }),
+    /HTTPS PUBLIC_ORIGIN and SECURE_COOKIES=true/
+  );
+  assert.throws(
+    () => startServer({ config: { server: { host: "0.0.0.0", publicOrigin: "not a URL", secureCookies: true } } }),
+    /HTTPS PUBLIC_ORIGIN and SECURE_COOKIES=true/
+  );
+  assert.throws(
+    () => startServer({ config: { server: { host: "0.0.0.0", publicOrigin: "http://panel.example.com", secureCookies: true } } }),
+    /HTTPS PUBLIC_ORIGIN and SECURE_COOKIES=true/
+  );
+  assert.throws(
+    () => startServer({ config: { server: { host: "0.0.0.0", publicOrigin: "https://panel.example.com", secureCookies: false } } }),
+    /HTTPS PUBLIC_ORIGIN and SECURE_COOKIES=true/
   );
 });

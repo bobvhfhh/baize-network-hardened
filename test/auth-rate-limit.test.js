@@ -71,7 +71,7 @@ async function startPanel(t, env = {}, { configured = true } = {}) {
       return post("/api/session/connect", {
         user,
         password: submittedPassword,
-        auth: makeTotp(secret),
+      auth: makeTotp(secret, Date.now() + 30_000),
       }, headers);
     },
   };
@@ -117,6 +117,25 @@ test("valid login preserves the cumulative address budget and returns a usable s
   assert.match(success.headers.get("set-cookie"), /cf_panel_session=.+;.*HttpOnly/);
   assert.equal((await panel.login()).status, 401);
   assert.equal((await panel.login("operator", password)).status, 429);
+});
+
+test("concurrent reuse of one TOTP code can create only one login session", async (t) => {
+  const panel = await startPanel(t, {
+    RATE_LIMIT_ATTEMPTS: "8",
+    RATE_LIMIT_ADDRESS_ATTEMPTS: "20",
+  });
+  const code = makeTotp(panel.secret, Date.now() + 30_000);
+  const login = () => panel.post("/api/session/connect", {
+    user: "operator",
+    password,
+    auth: code,
+  });
+
+  const responses = await Promise.all([login(), login()]);
+  assert.deepEqual(responses.map((response) => response.status).sort(), [200, 401]);
+  assert.equal(panel.container.sqliteStore.database.prepare(
+    "SELECT COUNT(*) AS count FROM panel_user WHERE last_totp_counter IS NOT NULL"
+  ).get().count, 1);
 });
 
 test("capacity rejection keeps existing account limits until their window expires", async (t) => {

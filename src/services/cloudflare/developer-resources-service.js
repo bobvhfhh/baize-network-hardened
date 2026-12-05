@@ -55,11 +55,39 @@ function listFromPayload(payload, nestedKeys = []) {
   return null;
 }
 
+function isWellFormedUnicode(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+
+    if (codeUnit >= 0xd800 && codeUnit <= 0xdbff) {
+      const nextCodeUnit = value.charCodeAt(index + 1);
+
+      if (Number.isNaN(nextCodeUnit) || nextCodeUnit < 0xdc00 || nextCodeUnit > 0xdfff) {
+        return false;
+      }
+
+      index += 1;
+    } else if (codeUnit >= 0xdc00 && codeUnit <= 0xdfff) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function assertKvKey(value) {
   const key = String(value || "").trim();
 
-  if (!key || key.length > 512) {
+  if (!isWellFormedUnicode(key)) {
+    throw new HttpError(400, "KV Key 必须是有效的 Unicode 字符串");
+  }
+
+  if (!key || Buffer.byteLength(key, "utf8") > 512) {
     throw new HttpError(400, "KV Key 不能为空，且长度不能超过 512");
+  }
+
+  if (key.split("/").some((segment) => segment === "." || segment === "..")) {
+    throw new HttpError(400, "KV Key 不能包含会改变请求路径的点路径段");
   }
 
   return key;
@@ -68,11 +96,23 @@ function assertKvKey(value) {
 function assertR2ObjectKey(value) {
   const key = String(value || "").trim().replace(/^\/+/, "");
 
-  if (!key || key.length > 1024) {
+  if (!isWellFormedUnicode(key)) {
+    throw new HttpError(400, "R2 对象 Key 必须是有效的 Unicode 字符串");
+  }
+
+  if (!key || Buffer.byteLength(key, "utf8") > 1024) {
     throw new HttpError(400, "R2 对象 Key 不能为空，且长度不能超过 1024");
   }
 
+  if (key.split("/").some((segment) => segment === "." || segment === "..")) {
+    throw new HttpError(400, "R2 对象 Key 不能包含会改变请求路径的点路径段");
+  }
+
   return key;
+}
+
+function encodeR2ObjectKey(key) {
+  return key.split("/").map((segment) => encodeURIComponent(segment)).join("/");
 }
 
 function normalizePagesDeployment(deployment = {}) {
@@ -669,12 +709,12 @@ export class DeveloperResourcesService {
   }
 
   async putR2Object(accountId = "", bucketName = "", input = {}) {
-    const resolved = await this.resolveAccountId(accountId);
     const normalizedBucketName = definitions.r2.normalizeId(bucketName);
     const key = assertR2ObjectKey(input.key);
+    const resolved = await this.resolveAccountId(accountId);
     const content = String(input.content ?? "");
     const response = await this.cloudflareClient.putRaw(
-      `accounts/${resolved.accountId}/r2/buckets/${normalizedBucketName}/objects/${encodeURIComponent(key)}`,
+      `accounts/${resolved.accountId}/r2/buckets/${normalizedBucketName}/objects/${encodeR2ObjectKey(key)}`,
       content,
       {
         "Content-Type": String(input.contentType || "application/octet-stream"),
@@ -690,12 +730,12 @@ export class DeveloperResourcesService {
   }
 
   async deleteR2Object(accountId = "", bucketName = "", key = "") {
-    const resolved = await this.resolveAccountId(accountId);
     const normalizedBucketName = definitions.r2.normalizeId(bucketName);
     const normalizedKey = assertR2ObjectKey(key);
+    const resolved = await this.resolveAccountId(accountId);
 
     await this.cloudflareClient.deleteAny(
-      `accounts/${resolved.accountId}/r2/buckets/${normalizedBucketName}/objects/${encodeURIComponent(normalizedKey)}`
+      `accounts/${resolved.accountId}/r2/buckets/${normalizedBucketName}/objects/${encodeR2ObjectKey(normalizedKey)}`
     );
 
     return { accountId: resolved.accountId, bucketName: normalizedBucketName, key: normalizedKey };
@@ -726,9 +766,9 @@ export class DeveloperResourcesService {
   }
 
   async getKvValue(accountId = "", namespaceId = "", key = "") {
-    const resolved = await this.resolveAccountId(accountId);
-    assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
     const normalizedKey = assertKvKey(key);
+    assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
+    const resolved = await this.resolveAccountId(accountId);
     const response = await this.cloudflareClient.getRaw(
       `accounts/${resolved.accountId}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(normalizedKey)}`,
       {},
@@ -745,9 +785,9 @@ export class DeveloperResourcesService {
   }
 
   async putKvValue(accountId = "", namespaceId = "", input = {}) {
-    const resolved = await this.resolveAccountId(accountId);
-    assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
     const key = assertKvKey(input.key);
+    assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
+    const resolved = await this.resolveAccountId(accountId);
     const value = String(input.value ?? "");
     await this.cloudflareClient.putRaw(
       `accounts/${resolved.accountId}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`,
@@ -759,9 +799,9 @@ export class DeveloperResourcesService {
   }
 
   async deleteKvValue(accountId = "", namespaceId = "", key = "") {
-    const resolved = await this.resolveAccountId(accountId);
-    assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
     const normalizedKey = assertKvKey(key);
+    assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
+    const resolved = await this.resolveAccountId(accountId);
     await this.cloudflareClient.deleteAny(
       `accounts/${resolved.accountId}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(normalizedKey)}`
     );

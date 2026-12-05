@@ -1,9 +1,42 @@
 import { createServer } from "node:http";
+import { isIP } from "node:net";
 
 import { createContainer } from "./bootstrap.js";
 import { createConfig } from "./config/env.js";
 
+function isLoopbackHost(value) {
+  const host = String(value || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+
+  if (host === "localhost") {
+    return true;
+  }
+
+  if (isIP(host) === 4) {
+    return host.startsWith("127.");
+  }
+
+  return isIP(host) === 6 && host === "::1";
+}
+
+function hasHttpsPublicOrigin(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:" && Boolean(url.host);
+  } catch {
+    return false;
+  }
+}
+
 export function startServer({ config = createConfig(), logger = console } = {}) {
+  if (
+    !isLoopbackHost(config.server.host) &&
+    (!hasHttpsPublicOrigin(config.server.publicOrigin) || config.server.secureCookies !== true)
+  ) {
+    throw new Error(
+      "A non-loopback listener requires an HTTPS PUBLIC_ORIGIN and SECURE_COOKIES=true."
+    );
+  }
+
   const { app, panelAuthService, setupGuardService } = createContainer(config);
   const server = createServer(app);
 

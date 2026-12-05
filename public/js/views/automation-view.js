@@ -161,7 +161,7 @@ function renderToggleTile({ title, text, checked, disabled, id, dataset, danger 
     <div class="automation-tile ${danger ? "automation-danger-tile" : ""}">
       <div>
         <h4>${escapeHtml(title)}</h4>
-        <p>${text}</p>
+        <p>${escapeHtml(text)}</p>
       </div>
       ${renderSwitch({ id, checked, disabled, dataset, label: title })}
     </div>

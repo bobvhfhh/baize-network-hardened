@@ -24,6 +24,9 @@ function rowToPanelUser(row, secretBox) {
     passwordHash: row.password_hash,
     passwordSalt: row.password_salt,
     totpSecret: secretBox.decrypt(row.totp_secret),
+    lastTotpCounter: row.last_totp_counter === null || row.last_totp_counter === undefined
+      ? null
+      : Number(row.last_totp_counter),
     updatedAt: row.updated_at,
     username: row.username,
   };
@@ -84,6 +87,22 @@ export class SqliteStore {
       );
     `);
 
+    const panelUserColumns = this.database.prepare("PRAGMA table_info(panel_user)").all();
+
+    if (!panelUserColumns.some((column) => column.name === "last_totp_counter")) {
+      this.runSetupTransaction(() => {
+        const currentColumns = this.database.prepare("PRAGMA table_info(panel_user)").all();
+
+        if (!currentColumns.some((column) => column.name === "last_totp_counter")) {
+          this.database.exec("ALTER TABLE panel_user ADD COLUMN last_totp_counter INTEGER");
+          const minimumAcceptedCounter = Math.floor(Date.now() / 30_000) + 1;
+          this.database
+            .prepare("UPDATE panel_user SET last_totp_counter = ? WHERE last_totp_counter IS NULL")
+            .run(minimumAcceptedCounter);
+        }
+      });
+    }
+
     const accountColumns = this.database.prepare("PRAGMA table_info(cloudflare_accounts)").all();
 
     if (!accountColumns.some((column) => column.name === "auth_type")) {
@@ -120,7 +139,7 @@ export class SqliteStore {
     return rowToPanelUser(row, this.secretBox);
   }
 
-  createPanelUser({ passwordHash, passwordSalt, totpSecret, username }) {
+  createPanelUser({ lastTotpCounter, passwordHash, passwordSalt, totpSecret, username }) {
     const createdAt = nowIso();
 
     this.database
@@ -131,20 +150,39 @@ export class SqliteStore {
           password_hash,
           password_salt,
           totp_secret,
+          last_totp_counter,
           created_at,
           updated_at
-        ) VALUES (1, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         normalizeString(username),
         passwordHash,
         passwordSalt,
         this.secretBox.encrypt(normalizeString(totpSecret)),
+        lastTotpCounter ?? null,
         createdAt,
         createdAt
       );
 
     return this.getPanelUser();
+  }
+
+  consumePanelTotpCounter(counter) {
+    if (!Number.isSafeInteger(counter) || counter < 0) {
+      return false;
+    }
+
+    const result = this.database
+      .prepare(
+        `UPDATE panel_user
+         SET last_totp_counter = ?, updated_at = ?
+         WHERE id = 1
+           AND (last_totp_counter IS NULL OR last_totp_counter < ?)`
+      )
+      .run(counter, nowIso(), counter);
+
+    return result.changes === 1;
   }
 
   hasCloudflareAccounts() {

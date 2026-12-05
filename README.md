@@ -2,7 +2,7 @@
 
 一个通过 Docker 部署的 Cloudflare 第三方管理面板，支持多账号切换、DNS、域名配置、Workers、Pages、D1、R2、KV、Tunnels 和 SaaS 加速工作流。
 
-本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。当前版本为 **`0.1.1-hardened.1`**，加固源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。仓库名 `baize-network-hardened` 保留上游项目标识，并以 `hardened` 说明此复刻版增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.2`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
 ## 功能
 
@@ -178,7 +178,7 @@ SQLite 保存在 `panel-data` 卷，加密密钥保存在 `panel-key` 卷。备�
 | 参数 | 默认值或 Compose 行为 |
 | --- | --- |
 | `PANEL_HTTPS_PORT` | `8443`，本地 HTTPS 的宿主端口与浏览器访问端口 |
-| `PUBLIC_ORIGIN` | Compose 根据本地端口或公网域名生成完整 HTTPS 来源 |
+| `PUBLIC_ORIGIN` | Compose 根据本地端口或公网域名生成完整 HTTPS 来源；直接运行镜像且 `HOST` 非回环地址时，必须设置浏览器访问的 HTTPS 来源、启用 `SECURE_COOKIES=true`，并通过 TLS 反向代理访问。镜像默认只监听容器回环地址 |
 | `SECURE_COOKIES` | Compose 中为 `true` |
 | `TRUST_PROXY_HEADERS` | `false` |
 | `RATE_LIMIT_ATTEMPTS` | `8`，账号与来源地址组合的登录次数 |
@@ -222,15 +222,16 @@ npm test
 
 测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。
 
-**`0.1.1-hardened.1` 于 2026-12-05 的验证结果：**
+**`0.1.1-hardened.2` 于 2026-12-05 的验证结果：**
 
 | 验证 | 结果与条件 |
 | --- | --- |
-| Node.js 回归测试 | **98 项通过，0 失败**；官方 Node 24 容器、网络禁用、源码只读、非 root 运行 |
-| 本地 Docker Compose 实测 | **12 项检查全部通过**；Linux/amd64，Docker Compose v5.8.1 |
+| Node.js 回归测试 | **103 项通过，0 失败**；官方 Node 24 容器、网络禁用、源码只读、非 root 运行 |
+| 本地 Docker Compose 实测 | **13 项检查全部通过**；Linux/amd64，Docker Compose v5.8.1 |
 | HTTPS 与会话 | 本地 CA 证书校验、HTTPS 初始化、Secure Cookie、错误 Origin 拒绝、CSRF 拒绝、未登录业务请求拒绝 |
 | 数据与重启 | 无邮箱 API Token 初始化、凭据加密与独立密钥卷、重启后管理员和 Token 可读 |
-| 部署入口 | 静态资源完整、容器限制与回环绑定；本地验证公网配置的白名单允许、非白名单拒绝及伪造转发头拒绝 |
+| 部署入口 | 静态资源完整、容器限制与回环绑定；公网配置白名单允许/拒绝与伪造转发头拒绝；非回环监听强制 HTTPS 来源和 Secure Cookie |
+| 语法与配置 | JavaScript 语法检查、HTTPS Compose 配置解析、补丁空白检查通过 |
 
 ## 许可与致谢
 

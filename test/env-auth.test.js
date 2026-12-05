@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -150,16 +151,17 @@ test("SetupGuardService persists generated setup token and removes it after setu
   }
 });
 
-test("PanelAuthService creates SQLite setup and verifies TOTP login", async () => {
+test("PanelAuthService consumes each TOTP counter only once and stores it in SQLite", async () => {
   await withStore((store) => {
+    const loginNow = Date.now();
     const secret = generateTotpSecret();
-    const service = new PanelAuthService({ store });
+    const service = new PanelAuthService({ now: () => loginNow, store });
     const result = service.createSetup({
       cfApiKey: "global-key-for-sqlite-storage",
       cfEmail: "first@example.com",
       cloudflareName: "主账号",
       password: "panel-password",
-      totpCode: makeTotp(secret),
+      totpCode: makeTotp(secret, loginNow),
       totpSecret: secret,
       username: "operator",
     });
@@ -182,17 +184,96 @@ test("PanelAuthService creates SQLite setup and verifies TOTP login", async () =
         password: "panel-password",
         user: "operator",
       }),
+      false
+    );
+    const nextTotpNow = loginNow + 30_000;
+    const nextTotpCode = makeTotp(secret, nextTotpNow);
+    assert.equal(service.verify({ auth: nextTotpCode, password: "wrong-password", user: "operator" }), false);
+    assert.equal(
+      service.verify({
+        auth: nextTotpCode,
+        password: "panel-password",
+        user: "operator",
+      }),
       true
     );
     assert.equal(
-      service.verify({
-        auth: makeTotp(secret),
-        password: "wrong-password",
+      store.database.prepare("SELECT last_totp_counter FROM panel_user WHERE id = 1").get().last_totp_counter,
+      Math.floor(nextTotpNow / 30_000)
+    );
+    assert.equal(service.verify({ auth: nextTotpCode, password: "panel-password", user: "operator" }), false);
+  });
+});
+
+test("SQLite adds a nullable TOTP replay counter when opening an existing administrator database", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cf-panel-totp-migration-"));
+  const databasePath = join(dir, "panel.sqlite");
+  let store;
+  const secret = generateTotpSecret();
+  const setupNow = Date.now();
+
+  try {
+    store = new SqliteStore({ databasePath });
+    const setupService = new PanelAuthService({ store });
+    const setup = setupService.createSetup({
+      cfApiKey: "legacy-global-key",
+      cfEmail: "legacy@example.com",
+      cloudflareName: "Legacy account",
+      password: "legacy-password",
+      totpCode: makeTotp(secret, setupNow),
+      totpSecret: secret,
+      username: "operator",
+    });
+
+    assert.equal(setup.statusCode, 201);
+    store.close();
+
+    const legacy = new DatabaseSync(databasePath);
+    legacy.exec(`
+      ALTER TABLE panel_user DROP COLUMN last_totp_counter;
+      ALTER TABLE cloudflare_accounts DROP COLUMN auth_type;
+    `);
+    legacy.close();
+
+    store = new SqliteStore({ databasePath });
+    const row = store.database.prepare("SELECT * FROM panel_user WHERE id = 1").get();
+
+    assert.equal(row.username, "operator");
+    assert.equal(row.password_hash, setup.user.passwordHash);
+    assert.equal(Number.isSafeInteger(row.last_totp_counter), true);
+    assert.deepEqual(store.listCloudflareAccounts().map(({ authType, email, globalApiKey }) => ({
+      authType,
+      email,
+      globalApiKey,
+    })), [{
+      authType: "global_api_key",
+      email: "legacy@example.com",
+      globalApiKey: "legacy-global-key",
+    }]);
+    const consumedAtUpgrade = row.last_totp_counter - 1;
+    const upgradedService = new PanelAuthService({
+      now: () => consumedAtUpgrade * 30_000,
+      store,
+    });
+    assert.equal(upgradedService.verify({
+      auth: makeTotp(secret, consumedAtUpgrade * 30_000),
+      password: "legacy-password",
+      user: "operator",
+    }), false);
+
+    const firstAllowedCounter = row.last_totp_counter + 1;
+    assert.equal(
+      new PanelAuthService({ now: () => firstAllowedCounter * 30_000, store }).verify({
+        auth: makeTotp(secret, firstAllowedCounter * 30_000),
+        password: "legacy-password",
         user: "operator",
       }),
-      false
+      true
     );
-  });
+  } finally {
+    store?.close();
+    await rm(dir, { force: true, recursive: true });
+  }
 });
 
 test("PanelAuthService ignores empty preset Cloudflare account rows during setup", async () => {

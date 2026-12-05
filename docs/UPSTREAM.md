@@ -8,7 +8,7 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.1` |
+| 当前版本 | `0.1.1-hardened.2` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
@@ -21,6 +21,9 @@
 - 优选域名改为显式填写，SaaS 回退源要求使用当前 Zone 中既有的已代理记录，并在写入前校验。
 - 增加回环 HTTPS、SSH 隧道与公网 IP 白名单部署配置，数据库和加密密钥分卷保存。
 - 固定基础镜像摘要与 Actions 提交，增加登录、凭据与部署相关验证。
+- 登录 TOTP 按时间计数器单次消费并原子记账；兼容已有 SQLite 管理员数据。
+- KV/R2 拒绝会改变 URL 路径的点段；R2 对象键保留斜杠作为路径分隔符。
+- Automation 页面转义 Cloudflare Zone 名称；非回环监听强制 HTTPS `PUBLIC_ORIGIN` 与 Secure Cookie。
 
 加固实现提交为 [`453645921b3629e6ad020922acc9d9c482c0ee06`](https://github.com/bobvhfhh/baize-network-hardened/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交记录文档与维护变更；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/baize-network-hardened/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
 

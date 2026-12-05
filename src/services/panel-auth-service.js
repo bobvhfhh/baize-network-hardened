@@ -155,7 +155,9 @@ function validatePanelUserSetupInput({
     };
   }
 
-  if (!verifyTotp(totpCode, normalizedTotpSecret)) {
+  const totpCounter = matchTotpCounter(totpCode, normalizedTotpSecret);
+
+  if (totpCounter === null) {
     return {
       error: "2FA 验证码错误，请确认已把登录密钥添加到身份验证器。",
       statusCode: 400,
@@ -166,6 +168,7 @@ function validatePanelUserSetupInput({
     normalizedPassword,
     normalizedTotpSecret,
     normalizedUsername,
+    totpCounter,
   };
 }
 
@@ -241,12 +244,12 @@ function validateCloudflareAccountsSetupInput(accounts = [], { maxAccounts = 10 
   return { normalizedAccounts };
 }
 
-export function verifyTotp(token, secret, { now = Date.now(), window = defaultTotpWindow } = {}) {
+export function matchTotpCounter(token, secret, { now = Date.now(), window = defaultTotpWindow } = {}) {
   const normalizedToken = normalizeString(token).replace(/\s+/g, "");
   const normalizedSecret = normalizeTotpSecret(secret);
 
   if (!/^\d{6}$/.test(normalizedToken) || !normalizedSecret) {
-    return false;
+    return null;
   }
 
   let secretBuffer;
@@ -254,18 +257,27 @@ export function verifyTotp(token, secret, { now = Date.now(), window = defaultTo
   try {
     secretBuffer = base32Decode(normalizedSecret);
   } catch {
-    return false;
+    return null;
   }
 
   const currentCounter = Math.floor(now / 1000 / totpStepSeconds);
 
+  let matchedCounter = null;
+
   for (let offset = -window; offset <= window; offset += 1) {
-    if (safeEqual(hotp(secretBuffer, currentCounter + offset), normalizedToken)) {
-      return true;
+    const counter = currentCounter + offset;
+
+    if (counter >= 0 && safeEqual(hotp(secretBuffer, counter), normalizedToken)) {
+      // Prefer the newest match if two adjacent counters collide at six digits.
+      matchedCounter = counter;
     }
   }
 
-  return false;
+  return matchedCounter;
+}
+
+export function verifyTotp(token, secret, options = {}) {
+  return matchTotpCounter(token, secret, options) !== null;
 }
 
 export function generateTotpSecret() {
@@ -287,8 +299,9 @@ export function createOtpAuthUrl({ issuer = "蜘蛛网络", label = "Cloudflare 
 }
 
 export class PanelAuthService {
-  constructor({ store } = {}) {
+  constructor({ now = () => Date.now(), store } = {}) {
     this.store = store;
+    this.now = now;
   }
 
   isConfigured() {
@@ -316,11 +329,16 @@ export class PanelAuthService {
 
     const { hash } = hashPassword(password, panelUser.passwordSalt);
 
-    return (
-      safeEqual(normalizeUsername(user), panelUser.username) &&
-      safeEqual(hash, panelUser.passwordHash) &&
-      verifyTotp(auth, panelUser.totpSecret)
-    );
+    if (
+      !safeEqual(normalizeUsername(user), panelUser.username) ||
+      !safeEqual(hash, panelUser.passwordHash)
+    ) {
+      return false;
+    }
+
+    const totpCounter = matchTotpCounter(auth, panelUser.totpSecret, { now: this.now() });
+
+    return totpCounter !== null && this.store.consumePanelTotpCounter(totpCounter);
   }
 
   createPanelUserSetup({
@@ -361,6 +379,7 @@ export class PanelAuthService {
 
         const { hash, salt } = hashPassword(validation.normalizedPassword);
         const userRecord = this.store.createPanelUser({
+          lastTotpCounter: validation.totpCounter,
           passwordHash: hash,
           passwordSalt: salt,
           totpSecret: validation.normalizedTotpSecret,
@@ -531,6 +550,7 @@ export class PanelAuthService {
 
         const { hash, salt } = hashPassword(userValidation.normalizedPassword);
         const userRecord = this.store.createPanelUser({
+          lastTotpCounter: userValidation.totpCounter,
           passwordHash: hash,
           passwordSalt: salt,
           totpSecret: userValidation.normalizedTotpSecret,

@@ -92,16 +92,18 @@ docker compose --env-file .env.image -f compose.yaml -f compose.https.yaml up -d
 | RATE_LIMIT_ADDRESS_ATTEMPTS | 30 | 同一来源地址在窗口内的登录总次数，成功也计数 |
 | RATE_LIMIT_WINDOW_MS | 900000 | 15 分钟窗口 |
 | RATE_LIMIT_MAX_BUCKETS | 10000 | 每个限流器的最大桶数；满额时拒绝新桶 |
-| HOST | 原生 Node 为 127.0.0.1，Docker 为 0.0.0.0 | 应用监听地址 |
-| PUBLIC_ORIGIN | Compose 自动设置 | 浏览器访问面板的完整来源 |
+| HOST | 原生 Node 与镜像默认 127.0.0.1；Compose 在容器私网中设为 0.0.0.0 | 应用监听地址 |
+| PUBLIC_ORIGIN | Compose 自动设置 | 浏览器访问面板的 HTTPS 完整来源 |
 | SECURE_COOKIES | Compose 为 true | 会话 Cookie 仅经 HTTPS 发送 |
 | TRUST_PROXY_HEADERS | false | 默认不从转发头推断来源 |
 
-Docker 中监听 0.0.0.0 用于接收同网络反向代理的请求，Compose 不发布应用端口。地址限流按 socket 来源计数，因此通过同一个反向代理访问的用户共享代理地址的登录预算。
+Compose 中 panel 监听 0.0.0.0 以接收同网络 Caddy 反向代理的请求，panel 端口不映射到宿主机；Caddy 是唯一 TLS 入口。直接运行镜像时默认只监听容器回环地址。若主动改为非回环监听，需配置 HTTPS `PUBLIC_ORIGIN`、启用 Secure Cookie，并将应用 HTTP 端口放在 TLS 反向代理后。地址限流按 socket 来源计数，因此经同一个反向代理访问的用户共享代理地址的登录预算。
 
 ## 数据迁移与密钥
 
 旧数据库会自动迁移新增的认证类型和 Token 字段，原有 Global API Key 账号及密文保持可读。数据库迁移前先备份。
+
+管理员表会新增 TOTP 已用计数器。为避免升级前仍有效的验证码被再次使用，迁移时将旧管理员的计数器推进到当前窗口之后；升级后的首次登录请等待新的 TOTP 验证码生效，等待时间少于约 60 秒。
 
 已有部署的加密密钥必须与原数据库一起保留。原默认密钥为 `/data/secret.key`，新 Compose 使用独立卷中的 `/run/panel-key/secret.key`。迁移时，在启动新容器前把原密钥复制到这个位置，文件所有者设置为 UID/GID 1000、权限 0600。不能为已有数据库生成新密钥。
 
