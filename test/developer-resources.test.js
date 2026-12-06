@@ -519,6 +519,25 @@ test("D1 SQL console defaults to read-only statements when enabled", async () =>
       ),
       false
     );
+    for (const [sql, expectedStatus] of [
+      ["WITH x AS (SELECT '--') DELETE FROM users RETURNING id", 403],
+      ["WITH x AS (SELECT '/*') UPDATE users SET name='changed' RETURNING '*/'", 403],
+      ["WITH x AS (SELECT '--') INSERT INTO users VALUES ('changed') RETURNING id", 403],
+      ["SELECT '--'; DELETE FROM users;", 400],
+    ]) {
+      const countBefore = requests.length;
+      const response = await fetch(
+        `http://127.0.0.1:${panelPort}/api/developer-resources/d1/d1-database-id/query`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sql }),
+        }
+      );
+      assert.equal(response.status, expectedStatus, sql);
+      await response.json();
+      assert.equal(requests.length, countBefore, "rejected SQL must not reach Cloudflare");
+    }
   } finally {
     await panel.stop();
     cloudflareMock.close();

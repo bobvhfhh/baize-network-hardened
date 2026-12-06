@@ -8,12 +8,16 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.9` |
+| 当前版本 | `0.1.1-hardened.10` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
 
 本复刻版在此基础上增加以下改动：
+
+- 安装器按物理目录登记 Docker 所有权，复核已有资源及旧卷挂载关系，阻止跨目录接管；固定镜像丢失时从同一提交重建。
+- 状态、日志和停止命令可在安装配置损坏时使用；`panel.sh apply` 重建代理并验证 HTTPS 配置。
+- D1 只读 SQL 校验区分字符串、引用标识符与真实注释，拒绝隐藏写操作、堆叠语句及未闭合输入。
 
 - 统一登录用户名与限流键的规范化，增加来源地址总预算与限流桶数上限。
 - 支持 Cloudflare API Token，并兼容旧 Global API Key；补充事务迁移、互斥凭据、跨来源和重定向拦截、错误信息脱敏。

@@ -4,7 +4,7 @@
 
 ## 安装前准备
 
-服务器需要 Bash、Git、curl、Docker Engine，以及 **Docker Compose 2.24.4 或更新版本**。需要能访问 GitHub 和基础镜像仓库；面板运行时需要能访问 Cloudflare API。
+服务器需要 Bash、Git、curl、`sha256sum`、Docker Engine，以及 **Docker Compose 2.24.4 或更新版本**。Ubuntu / Debian 的 `sha256sum` 随 coreutils 提供。需要能访问 GitHub 和基础镜像仓库；面板运行时需要能访问 Cloudflare API。
 
 Ubuntu / Debian 可先安装 Git 和 curl：
 
@@ -39,7 +39,7 @@ git clone --depth 1 --branch main https://github.com/bobvhfhh/baize-network-hard
 
 安装器依次构建固定提交镜像、启动服务并检查 HTTPS，成功后显示地址和一次性初始化口令。本地模式还会导出 `artifacts/panel-local-ca.crt` 并显示 SSH 隧道命令。将这个公共证书复制到访问电脑，导入浏览器或操作系统的受信任根证书，再打开面板。
 
-中断后，在项目目录直接运行 `bash scripts/install.sh`，会沿用原配置继续。已完成的部署使用 `bash scripts/panel.sh start` 启动，状态、日志、重启和口令分别用 `status`、`logs`、`restart`、`token`；`bash scripts/panel.sh --help` 显示全部命令。
+中断后，在项目目录直接运行 `bash scripts/install.sh`，会沿用原配置继续。Docker 中的安装所有权卷锁定此物理项目目录；不要从另一 checkout 启动同名项目。`.9` 旧安装只会在现存 Compose 容器明确指向当前目录时自动登记，并保留已有命名数据卷。旧资源只有卷或网络、已无容器证明来源时会停止，请先在原部署目录恢复容器。状态、日志和停止命令按固定项目标签工作，安装配置损坏时仍可使用。运行 `bash scripts/panel.sh --help` 显示全部命令。
 
 ### 无交互安装
 
@@ -69,7 +69,7 @@ bash scripts/install.sh --public --domain panel.example.com --allow '203.0.113.8
 | `PANEL_ALLOWED_CIDRS` | 公网模式的可信 IP / CIDR，以空格分隔；本地模式留空 |
 | `PANEL_INSTALL_REVISION` | 首次安装的完整提交 ID，用于核对同一次安装的中断恢复 |
 
-保留文件中的全部字段，值直接写在 `=` 后，不添加 shell 命令或引号。修改完成后运行 `bash scripts/panel.sh start`。切换到公网模式前完成 DNS 与端口准备；切换到本地模式后，运行 `bash scripts/panel.sh ca` 导出公共 CA，并按新端口建立 SSH 隧道。
+保留文件中的全部字段，值直接写在 `=` 后，不添加 shell 命令或引号。修改完成后运行 `bash scripts/panel.sh start`；若改动本地或公网 Caddyfile，接着运行 `bash scripts/panel.sh apply` 强制重建代理并检查 HTTPS 入口。切换到公网模式前完成 DNS 与端口准备；切换到本地模式后，运行 `bash scripts/panel.sh ca` 导出公共 CA，并按新端口建立 SSH 隧道。
 
 安装向导会检查已有的 `.env.image` 及同名项目资源。已有手动部署应继续使用原目录和原 Compose 参数，按后文管理、备份或迁移，避免新安装接管已有数据卷。
 
@@ -198,16 +198,17 @@ Compose 中 panel 监听 0.0.0.0 以接收同网络 Caddy 反向代理的请求�
 
 ### 安装向导部署
 
-在原项目目录保留镜像配置，再更新源码、构建并启动：
+在原项目目录保留镜像配置，再更新源码、构建并启动。首次从 `.9` 更新时，请在原安装目录运行，向导会校验 Compose 的工作目录标签后登记所有权；不要在另一目录重新 clone 后安装：
 
 ```bash
 cp .env.image .env.image.previous
 git pull --ff-only
 sh scripts/build-hardened.sh
 bash scripts/panel.sh start
+bash scripts/panel.sh apply
 ```
 
-`.env.install` 中的域名、白名单和端口继续生效；其中的 `PANEL_INSTALL_REVISION` 用于首次安装的中断恢复。升级后使用管理脚本启动，不再用 `install.sh` 恢复旧安装。
+`.env.install` 中的域名、白名单和端口继续生效；其中的 `PANEL_INSTALL_REVISION` 用于首次安装的中断恢复。`apply` 只重建代理服务，使 Caddyfile 的挂载内容更新实际生效，并检查 HTTPS 入口。升级后使用管理脚本启动，不再用 `install.sh` 恢复旧安装。
 
 回退镜像时：
 
@@ -226,6 +227,7 @@ cp .env.image .env.image.previous
 git pull --ff-only
 sh scripts/build-hardened.sh
 docker compose --env-file .env.image up -d --wait
+docker compose --env-file .env.image up -d --force-recreate --wait proxy
 ```
 
 回退时保存当前配置，再恢复上一版：
@@ -236,8 +238,8 @@ cp .env.image.previous .env.image
 docker compose --env-file .env.image up -d --wait
 ```
 
-公网手动部署的启动命令需同时带上 `-f compose.yaml -f compose.https.yaml`，并保留域名与白名单环境变量。涉及不兼容数据库格式的回退，需同时恢复迁移前的数据库和对应密钥。本版 Token 表迁移保留旧账号，但旧上游版本不具备 Token 认证能力。
+公网手动部署的启动命令需同时带上 `-f compose.yaml -f compose.https.yaml`，并保留域名与白名单环境变量；代理重建也必须使用这两个 Compose 文件和相同环境值。涉及不兼容数据库格式的回退，需同时恢复迁移前的数据库和对应密钥。本版 Token 表迁移保留旧账号，但旧上游版本不具备 Token 认证能力。
 
 ## 手写 D1 SQL
 
-`ENABLE_D1_SQL_CONSOLE=false` 默认禁止手写 SQL。使用本文 Compose 时，在 `services.panel.environment` 中将该字段改为 `"true"`，再运行 `docker compose --env-file .env.image up -d --wait`。开启后默认只允许单条 SELECT/WITH；同处的 `ENABLE_D1_SQL_MUTATIONS` 也改为 `"true"` 才允许写入和 DDL。维护结束后将相应字段恢复为 `"false"` 并重新启动。
+`ENABLE_D1_SQL_CONSOLE=false` 默认禁止手写 SQL。使用本文 Compose 时，在 `services.panel.environment` 中将该字段改为 `"true"`，再运行 `docker compose --env-file .env.image up -d --wait`。开启后默认只允许单条 SELECT/WITH，按 SQL 引号与注释语法校验；字符串中的注释符号不能隐藏写操作。同处的 `ENABLE_D1_SQL_MUTATIONS` 也改为 `"true"` 才允许写入和 DDL。维护结束后将相应字段恢复为 `"false"` 并重新启动。

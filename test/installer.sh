@@ -2,6 +2,7 @@
 set -euo pipefail
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 python3 - "$project_dir" <<'PY'
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 project = Path(sys.argv[1])
 image = 'sha256:' + '0123456789abcdef' * 4
@@ -52,17 +54,25 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
         shutil.copy2(helper, commands / tool)
         (commands / tool).chmod(0o700)
 
-    def fixture(name):
+    def fixture(name, daemon=None):
         directory = root / name
         shutil.copytree(template, directory)
         log = root / (name + '.jsonl')
         env = dict(base_env, PATH=str(commands) + os.pathsep + base_env['PATH'],
                    INSTALL_FIXTURE_ROOT=str(directory), INSTALL_FIXTURE_LOG=str(log),
+                   INSTALL_FIXTURE_STATE=str(daemon or root / (name + '.daemon.json')),
                    FIXTURE_REVISION=revision)
         return directory, log, env
 
     def records(log):
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def daemon_state(target):
+        path = Path(target[2]['INSTALL_FIXTURE_STATE'])
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def save_daemon_state(target, state):
+        Path(target[2]['INSTALL_FIXTURE_STATE']).write_text(json.dumps(state) + '\n')
 
     def mutation(record):
         if record['tool'] != 'docker':
@@ -96,11 +106,11 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
             assert '服务已就绪' not in output, output
         return output
 
-    def clean_failure(name, args=None, overrides=None):
+    def clean_failure(name, args=None, overrides=None, saved_choice=False):
         target = fixture(name)
         output = run(target, args, overrides=overrides, expected=1)
         directory, log, _ = target
-        assert not (directory / '.env.install').exists(), output
+        assert saved_choice or not (directory / '.env.install').exists(), output
         assert not (directory / '.env.image').exists(), output
         assert not (directory / '.install.lock').exists(), output
         assert not any(map(mutation, records(log))), records(log)
@@ -136,7 +146,7 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
         target = fixture('missing-' + tool)
         restricted = root / ('path-without-' + tool)
         restricted.mkdir()
-        for name in ['git', 'docker', 'curl', 'dirname', 'python3', 'bash']:
+        for name in ['git', 'docker', 'curl', 'dirname', 'python3', 'bash', 'sha256sum']:
             if name == tool:
                 continue
             source = (commands / name) if (commands / name).exists() else Path(shutil.which(name))
@@ -180,8 +190,21 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
     assert not any(map(mutation, records(target[1])))
     ok('existing manual deployment is preserved')
     for kind in ['CONTAINER', 'VOLUME', 'NETWORK']:
-        clean_failure('existing-' + kind.lower(), ['--local'], {'FIXTURE_EXISTING_' + kind: 'true'})
+        clean_failure('existing-' + kind.lower(), ['--local'], {'FIXTURE_EXISTING_' + kind: 'true'}, saved_choice=True)
         ok('existing project ' + kind.lower() + ' blocks a new installation')
+
+    for kind, logical in [('volume', 'panel-data'), ('network', 'default')]:
+        target = fixture('unlabelled-fixed-name-' + kind)
+        identifier = 'cloudflare-panel-hardened_' + logical
+        resource = {'Name': identifier, 'Id': identifier, 'Labels': {}}
+        save_daemon_state(target, {'containers': {}, 'volumes': {identifier: resource} if kind == 'volume' else {},
+                                   'networks': {identifier: resource} if kind == 'network' else {},
+                                   'images': {}, 'events': []})
+        before = json.dumps(daemon_state(target), sort_keys=True)
+        run(target, ['--local'], expected=1)
+        assert json.dumps(daemon_state(target), sort_keys=True) == before
+        assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] for row in records(target[1]))
+        ok('unlabelled fixed-name ' + kind + ' blocks installation without mutation')
     target = fixture('lock')
     (target[0] / '.install.lock').mkdir()
     run(target, ['--local'], expected=1)
@@ -275,15 +298,31 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
     for name, mode, domain, allowed in [('local', 'local', '', ''), ('public', 'public', 'panel.example.com', '203.0.113.7')]:
         for action in ['start', 'stop', 'restart', 'status', 'logs', 'token']:
             target = fixture('manage-' + name + '-' + action)
-            saved_config(target[0], mode=mode, port='9443', domain=domain, allowed=allowed)
+            args = ['--local', '--port', '9443'] if mode == 'local' else ['--public', '--domain', domain, '--allow', allowed, '--port', '9443']
+            run(target, args)
+            target[1].unlink()
             run(target, [action], script='panel.sh', overrides={
                 'PANEL_IMAGE': 'attacker.example/image:latest', 'PANEL_DOMAIN': 'evil.example.com',
                 'PANEL_HTTPS_PORT': '10443', 'PANEL_ALLOWED_CIDRS': '0.0.0.0/0',
                 'COMPOSE_FILE': 'evil.yaml', 'COMPOSE_PROJECT_NAME': 'evil', 'COMPOSE_PROFILES': 'evil',
                 'COMPOSE_ENV_FILES': 'evil.env',
+                'PANEL_INSTALL_OWNER': 'f' * 64,
             })
             commands_seen = [row for row in records(target[1]) if row['args'][:1] == ['compose'] and '--project-directory' in row['args']]
-            assert commands_seen, records(target[1])
+            assert commands_seen or action in ['status', 'logs', 'stop'], records(target[1])
+            expected_owner = hashlib.sha256(str(target[0].resolve()).encode()).hexdigest()
+            assert daemon_state(target)['volumes']['cloudflare-panel-hardened_installer-owner']['Labels']['io.baize.network.install-owner'] == expected_owner
+            if action in ['status', 'logs', 'stop']:
+                assert not commands_seen, commands_seen
+                rows = records(target[1])
+                assert any(row['tool'] == 'docker' and row['args'][:1] == ['ps'] and
+                           'label=com.docker.compose.project=cloudflare-panel-hardened' in row['args'] for row in rows)
+                assert any(row['tool'] == 'docker' and row['args'][:1] == ['inspect'] and
+                           any('io.baize.network.install-owner' in part for part in row['args']) for row in rows)
+                if action == 'logs':
+                    assert {row['args'][-1] for row in rows if row['tool'] == 'docker' and row['args'][:1] == ['logs']} == {'fixture-panel', 'fixture-proxy'}
+                if action == 'stop':
+                    assert {row['args'][-1] for row in rows if row['tool'] == 'docker' and row['args'][:1] == ['stop']} == {'fixture-panel', 'fixture-proxy'}
             for row in commands_seen:
                 assert row['env']['PANEL_IMAGE'] == image
                 assert row['env']['PANEL_HTTPS_PORT'] == '9443'
@@ -294,7 +333,10 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
                 assert row['env']['COMPOSE_PROFILES'] is None
                 assert row['env']['COMPOSE_ENV_FILES'] is None
                 assert (str(target[0] / 'compose.https.yaml') in row['args']) == (mode == 'public')
-            ok(f'{name} management {action} uses persisted values and fixed Compose arguments')
+            for row in records(target[1]):
+                assert 'evil.yaml' not in row['args'] and 'evil.env' not in row['args'], row
+                assert 'attacker.example/image:latest' not in row['args'], row
+            ok(f'{name} management {action} selects the installed resources and ignores ambient overrides')
 
     for index, change in enumerate([
         lambda s: s + 'PANEL_DOMAIN=evil.example.com\n',
@@ -345,6 +387,244 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
     assert not (target[0] / 'fixture-injected').exists()
     assert not any(map(mutation, records(target[1])))
     ok('image configuration is parsed without shell evaluation')
+
+    for kind in ['CONTAINER', 'VOLUME', 'NETWORK']:
+        target = fixture('resume-foreign-' + kind.lower())
+        run(target, ['--local'], overrides={'FIXTURE_BUILD_FAIL': 'true'}, expected=1)
+        before = (target[0] / '.env.install').read_bytes()
+        target[1].unlink()
+        run(target, overrides={'FIXTURE_EXISTING_' + kind: 'true'}, expected=1)
+        assert (target[0] / '.env.install').read_bytes() == before
+        assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] for row in records(target[1]))
+        ok('resumed install rejects a foreign project ' + kind.lower() + ' before build or coordination')
+
+    shared = root / 'concurrent.daemon.json'
+    first = fixture('concurrent-first', shared)
+    second = fixture('concurrent-second', shared)
+    entered, release = root / 'first-build-entered', root / 'first-build-release'
+    first_env = dict(first[2], FIXTURE_BUILD_ENTERED=str(entered), FIXTURE_BUILD_RELEASE=str(release))
+    process = subprocess.Popen(['bash', str(first[0] / 'scripts/install.sh'), '--local'],
+                               cwd=first[0], env=first_env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        deadline = time.monotonic() + 15
+        while not entered.exists():
+            if process.poll() is not None:
+                raise AssertionError(process.communicate()[0])
+            assert time.monotonic() < deadline, 'first installer did not enter the build barrier'
+            time.sleep(0.01)
+        run(second, ['--local'], expected=1)
+        assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] for row in records(second[1]))
+    finally:
+        release.write_text('yes')
+        output, _ = process.communicate(timeout=30)
+    assert process.returncode == 0, output
+    assert '服务已就绪' in output
+    assert {event['root'] for event in daemon_state(first)['events'] if event['operation'] == 'up'} == {str(first[0])}
+    assert not (first[0] / '.install.lock').exists() and not (second[0] / '.install.lock').exists()
+    ok('atomic daemon ownership lets only one fresh checkout coordinate the fixed project')
+
+    shared = root / 'failed-first.daemon.json'
+    first = fixture('failed-first', shared)
+    second = fixture('failed-first-other-checkout', shared)
+    run(first, ['--local'], overrides={'FIXTURE_BUILD_FAIL': 'true'}, expected=1)
+    run(second, ['--local'], expected=1)
+    assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] for row in records(second[1]))
+    assert '服务已就绪' in run(first)
+    ok('failed initial build retains daemon ownership for its original checkout to resume')
+
+    for damage in ['missing-image-pin', 'invalid-image-pin', 'missing-install-config', 'invalid-allowlist', 'invalid-revision']:
+        target = fixture('recovery-' + damage)
+        run(target, ['--public', '--domain', 'panel.example.com', '--allow', '203.0.113.7'])
+        directory = target[0]
+        if damage == 'missing-image-pin':
+            (directory / '.env.image').unlink()
+        elif damage == 'invalid-image-pin':
+            (directory / '.env.image').write_text('PANEL_IMAGE=$(touch fixture-injected)\n')
+        elif damage == 'missing-install-config':
+            (directory / '.env.install').unlink()
+        else:
+            path = directory / '.env.install'
+            text = path.read_text()
+            path.write_text(text.replace('203.0.113.7', '203.0.113.999') if damage == 'invalid-allowlist' else text.replace(revision, 'damaged'))
+        target[1].unlink()
+        for action in ['status', 'logs', 'stop']:
+            run(target, [action], script='panel.sh')
+        state = daemon_state(target)
+        assert state['containers'] and all(not resource['State']['Running'] for resource in state['containers'].values())
+        assert not (directory / 'fixture-injected').exists()
+        assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] for row in records(target[1]))
+        ok('status/logs/stop remain usable with ' + damage)
+
+    target = fixture('stop-already-stopped')
+    run(target, ['--local'])
+    run(target, ['stop'], script='panel.sh')
+    run(target, ['stop'], script='panel.sh')
+    assert all(not resource['State']['Running'] for resource in daemon_state(target)['containers'].values())
+    ok('stopping an already-stopped deployment succeeds without changing its resources')
+
+    for action in ['status', 'logs', 'stop']:
+        target = fixture('diagnostic-foreign-' + action)
+        run(target, ['--local'])
+        state = daemon_state(target)
+        state['containers']['fixture-proxy']['Config']['Labels']['io.baize.network.install-owner'] = 'f' * 64
+        save_daemon_state(target, state)
+        (target[0] / '.env.install').unlink()
+        target[1].unlink()
+        run(target, [action], script='panel.sh', expected=1)
+        assert not any(row['args'][:1] in [['logs'], ['stop'], ['build']] or 'up' in row['args'] for row in records(target[1]))
+        assert all(resource['State']['Running'] for resource in daemon_state(target)['containers'].values())
+        ok('diagnostic ' + action + ' validates every container owner before operating')
+
+    for kind, logical in [('volume', 'panel-data'), ('network', 'default')]:
+        target = fixture('ambiguous-orphan-' + kind)
+        owner = hashlib.sha256(str(target[0].resolve()).encode()).hexdigest()
+        identifier = 'cloudflare-panel-hardened_' + logical
+        state = {'containers': {}, 'volumes': {}, 'networks': {}, 'images': {}, 'events': []}
+        state['volumes']['cloudflare-panel-hardened_installer-owner'] = {
+            'Name': 'cloudflare-panel-hardened_installer-owner',
+            'Labels': {'io.baize.network.install-owner': owner},
+        }
+        state[kind + 's'][identifier] = {
+            'Name': identifier, 'Id': identifier,
+            'Labels': {'com.docker.compose.project': 'cloudflare-panel-hardened',
+                       'com.docker.compose.' + kind: logical},
+        }
+        save_daemon_state(target, state)
+        run(target, ['--local'], expected=1)
+        assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] for row in records(target[1]))
+        assert 'io.baize.network.install-owner' not in daemon_state(target)[kind + 's'][identifier]['Labels']
+        ok('ownerless orphan ' + kind + ' requires a container proving the installation directory')
+
+    target = fixture('legacy-same-directory')
+    saved_config(target[0])
+    before_config = (target[0] / '.env.install').read_bytes()
+    before_pin = (target[0] / '.env.image').read_bytes()
+    common = {'com.docker.compose.project': 'cloudflare-panel-hardened'}
+    state = {'containers': {}, 'volumes': {}, 'networks': {}, 'images': {}, 'events': []}
+    for service in ['panel', 'proxy']:
+        identifier = 'fixture-' + service
+        volume_names = ['panel-data', 'panel-key'] if service == 'panel' else ['proxy-data', 'proxy-config']
+        state['containers'][identifier] = {
+            'Id': identifier, 'ID': identifier, 'Name': identifier,
+            'Config': {'Labels': dict(common, **{'com.docker.compose.service': service,
+                                                 'com.docker.compose.project.working_dir': str(target[0].resolve())})},
+            'State': {'Status': 'running', 'Running': True},
+            'Mounts': [{'Type': 'volume', 'Name': 'cloudflare-panel-hardened_' + name} for name in volume_names],
+            'NetworkSettings': {'Networks': {'cloudflare-panel-hardened_default': {'NetworkID': 'fixture-network'}}},
+        }
+    for logical in ['panel-data', 'panel-key', 'proxy-data', 'proxy-config']:
+        identifier = 'cloudflare-panel-hardened_' + logical
+        state['volumes'][identifier] = {'Name': identifier, 'Labels': dict(common, **{'com.docker.compose.volume': logical})}
+    identifier = 'cloudflare-panel-hardened_default'
+    state['networks'][identifier] = {'Name': identifier, 'Id': 'fixture-network',
+                                    'Labels': dict(common, **{'com.docker.compose.network': 'default'})}
+    save_daemon_state(target, state)
+    run(target, ['start'], script='panel.sh')
+    after = daemon_state(target)
+    assert after['volumes']['cloudflare-panel-hardened_installer-owner']['Labels']['io.baize.network.install-owner'] == hashlib.sha256(str(target[0].resolve()).encode()).hexdigest()
+    assert all(resource['Config']['Labels'].get('io.baize.network.install-owner') for resource in after['containers'].values())
+    assert all('io.baize.network.install-owner' not in after['volumes']['cloudflare-panel-hardened_' + logical]['Labels']
+               for logical in ['panel-data', 'panel-key', 'proxy-data', 'proxy-config'])
+    assert 'io.baize.network.install-owner' not in after['networks'][identifier]['Labels']
+    assert (target[0] / '.env.install').read_bytes() == before_config
+    assert (target[0] / '.env.image').read_bytes() == before_pin
+    assert any('up' in row['args'] and '--force-recreate' in row['args'] for row in records(target[1]))
+    assert 'fixture application log' in run(target, ['logs'], script='panel.sh')
+    run(target, ['start'], script='panel.sh')
+    ok('same-directory .9 adoption recreates containers while preserving legacy volume labels and configuration')
+
+    for kind, logical in [('volume', 'panel-data'), ('network', 'default')]:
+        target = fixture('unreferenced-ownerless-' + kind)
+        run(target, ['--local'])
+        state = daemon_state(target)
+        identifier = 'cloudflare-panel-hardened_' + logical
+        del state[kind + 's'][identifier]['Labels']['io.baize.network.install-owner']
+        for resource in state['containers'].values():
+            if kind == 'volume':
+                resource['Mounts'] = [mount for mount in resource['Mounts'] if mount['Name'] != identifier]
+            else:
+                resource['NetworkSettings']['Networks'] = {}
+        save_daemon_state(target, state)
+        target[1].unlink()
+        run(target, expected=1)
+        assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] for row in records(target[1]))
+        ok('same-directory containers cannot adopt an unrelated ownerless ' + kind)
+
+    for foreign in [False, True]:
+        target = fixture('pruned-marker-' + ('foreign' if foreign else 'owned'))
+        run(target, ['--local'])
+        state = daemon_state(target)
+        del state['volumes']['cloudflare-panel-hardened_installer-owner']
+        if foreign:
+            state['containers']['fixture-panel']['Config']['Labels']['io.baize.network.install-owner'] = 'f' * 64
+        save_daemon_state(target, state)
+        target[1].unlink()
+        run(target, expected=1 if foreign else 0)
+        if foreign:
+            assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] for row in records(target[1]))
+        else:
+            assert 'cloudflare-panel-hardened_installer-owner' in daemon_state(target)['volumes']
+        ok('pruned marker ' + ('rejects foreign resource ownership' if foreign else 'recovers from matching resource ownership'))
+
+    target = fixture('missing-runtime-image')
+    run(target, ['--local'])
+    state = daemon_state(target)
+    state['images'] = {}
+    save_daemon_state(target, state)
+    target[1].unlink()
+    result = subprocess.run(['bash', str(target[0] / 'scripts/install.sh')], cwd=target[0],
+                            env=dict(target[2], FIXTURE_MISSING_IMAGE='true'), input='',
+                            capture_output=True, text=True, timeout=30)
+    output = result.stdout + result.stderr
+    if result.returncode == 0:
+        assert '服务已就绪' in output
+        assert sum(row['args'][:1] == ['build'] for row in records(target[1])) == 1
+        assert image in daemon_state(target)['images']
+    else:
+        assert 'sh scripts/build-hardened.sh' in output, output
+        assert '服务已就绪' not in output
+    ok('missing local image rebuilds from the saved source or gives the exact recovery command')
+
+    target = fixture('missing-image-build-failure')
+    run(target, ['--local'])
+    state = daemon_state(target)
+    state['images'] = {}
+    save_daemon_state(target, state)
+    before = (target[0] / '.env.image').read_bytes()
+    target[1].unlink()
+    run(target, overrides={'FIXTURE_MISSING_IMAGE': 'true', 'FIXTURE_BUILD_FAIL': 'true'}, expected=1)
+    assert (target[0] / '.env.image').read_bytes() == before
+    assert not any('up' in row['args'] for row in records(target[1]))
+    ok('failed missing-image recovery preserves the previous image pin and running deployment')
+
+    for mode in ['local', 'public']:
+        target = fixture('apply-proxy-' + mode)
+        args = ['--local'] if mode == 'local' else ['--public', '--domain', 'panel.example.com', '--allow', '203.0.113.7']
+        run(target, args)
+        before = daemon_state(target)['proxy_config']
+        path = target[0] / 'deploy' / ('Caddyfile.local' if mode == 'local' else 'Caddyfile.https')
+        path.write_text(path.read_text() + '\n# apply changed proxy settings\n')
+        target[1].unlink()
+        run(target, ['apply'], script='panel.sh')
+        assert daemon_state(target)['proxy_config'] != before
+        assert any(row['tool'] == 'docker' and 'up' in row['args'] and '--force-recreate' in row['args'] and row['args'][-1] == 'proxy' for row in records(target[1]))
+        assert any(row['tool'] == 'docker' and 'up' in row['args'] and '--wait' in row['args'] for row in records(target[1]))
+        ok(mode + ' apply recreates the proxy and waits after Caddyfile-only changes')
+
+    for mode, status, tls_failure, success in [
+        ('public', '403', False, True), ('public', '500', False, False),
+        ('public', '200', True, False), ('local', '403', False, False),
+        ('local', '200', True, False),
+    ]:
+        name = 'apply-probe-' + mode + '-' + status + ('-TLS' if tls_failure else '')
+        target = fixture(name)
+        args = ['--local'] if mode == 'local' else ['--public', '--domain', 'panel.example.com', '--allow', '203.0.113.7']
+        run(target, args)
+        output = run(target, ['apply'], script='panel.sh', expected=0 if success else 1,
+                     overrides={'FIXTURE_HTTP_STATUS': status, 'FIXTURE_CURL_FAIL': 'true' if tls_failure else 'false'})
+        assert ('代理配置已应用' in output) == success, output
+        ok(name + (' accepts the allowlist denial' if success else ' reports a failed HTTPS acceptance check'))
 
     print(f'1..{passed}\n# {passed} installer regression scenarios passed', flush=True)
 PY

@@ -4,6 +4,8 @@ services:
   panel:
     image: ${PANEL_IMAGE:?Run sh scripts/build-hardened.sh first}
     pull_policy: never
+    labels:
+      io.baize.network.install-owner: ${PANEL_INSTALL_OWNER:-manual}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -32,6 +34,8 @@ services:
 
   proxy:
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    labels:
+      io.baize.network.install-owner: ${PANEL_INSTALL_OWNER:-manual}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -52,6 +56,19 @@ services:
 
 volumes:
   panel-data:
+    labels:
+      io.baize.network.install-owner: ${PANEL_INSTALL_OWNER:-manual}
   panel-key:
+    labels:
+      io.baize.network.install-owner: ${PANEL_INSTALL_OWNER:-manual}
   proxy-data:
+    labels:
+      io.baize.network.install-owner: ${PANEL_INSTALL_OWNER:-manual}
   proxy-config:
+    labels:
+      io.baize.network.install-owner: ${PANEL_INSTALL_OWNER:-manual}
+
+networks:
+  default:
+    labels:
+      io.baize.network.install-owner: ${PANEL_INSTALL_OWNER:-manual}

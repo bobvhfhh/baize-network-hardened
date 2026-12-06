@@ -4,7 +4,7 @@
 
 本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。
 
-仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.9`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.10`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
 ## 一条命令安装
 
@@ -134,6 +134,7 @@ cd baize-network-hardened
 | 查看日志 | `bash scripts/panel.sh logs` |
 | 重启 | `bash scripts/panel.sh restart` |
 | 停止 / 启动 | `bash scripts/panel.sh stop` / `bash scripts/panel.sh start` |
+| 应用 Caddyfile 配置 | `bash scripts/panel.sh apply` |
 | 再次查看初始化口令 | `bash scripts/panel.sh token` |
 | 导出本地 HTTPS 公共 CA 证书 | `bash scripts/panel.sh ca` |
 

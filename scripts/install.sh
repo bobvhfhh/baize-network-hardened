@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$project_dir"
 # shellcheck source=scripts/deployment-common.sh
 source "$project_dir/scripts/deployment-common.sh"
@@ -35,7 +35,7 @@ while (( $# )); do
     *) fail "未知参数：$1；使用 --help 查看用法。" ;;
   esac
 done
-for tool in git curl; do command -v "$tool" >/dev/null 2>&1 || fail "缺少 $tool，请先安装，见 DEPLOYMENT.md 的安装前准备。"; done
+for tool in git curl sha256sum; do command -v "$tool" >/dev/null 2>&1 || fail "缺少 $tool，请先安装，见 DEPLOYMENT.md 的安装前准备。"; done
 check_docker
 export GIT_NO_REPLACE_OBJECTS=1
 revision=$(git rev-parse --verify HEAD^{commit}) || fail '请使用 README 中的 git clone 命令获取项目。'
@@ -54,10 +54,6 @@ if [[ -e .env.install || -L .env.install ]]; then
   printf '%s\n' '继续使用已保存的安装配置。'
 else
   [[ ! -e .env.image && ! -L .env.image ]] || fail '检测到已有手动部署的镜像配置，请按 DEPLOYMENT.md 管理或迁移已有部署。'
-  existing=$(docker ps -aq --filter label=com.docker.compose.project=cloudflare-panel-hardened)
-  existing+=$(docker volume ls -q --filter name=cloudflare-panel-hardened_)
-  existing+=$(docker network ls -q --filter name=cloudflare-panel-hardened_)
-  [[ -z $existing ]] || fail '检测到同名部署的容器、网络或数据卷，请到原安装目录管理，避免覆盖已有配置。'
   if [[ -z $mode ]]; then
     [[ -t 0 ]] || fail '非交互安装请加 --local，或 --public --domain 域名 --allow 公网IP。'
     printf '%s\n' '请选择访问方式：' '  1) 有域名：自动 HTTPS 证书 + 访问 IP 白名单（适合 VPS）' '  2) 没有域名：本地 HTTPS / SSH 隧道（默认）'
@@ -79,14 +75,23 @@ else
   load_install_config
 fi
 
+claim_install_owner
+
 printf '%s\n' '[1/3] 构建固定提交的镜像（首次需下载基础镜像）……'
 if [[ ! -e .env.image && ! -L .env.image ]]; then sh scripts/build-hardened.sh; fi
 prepare_compose
+if ! docker image inspect --format '{{.Id}}' "$PANEL_IMAGE" >/dev/null 2>&1; then
+  printf '%s\n' '本地固定镜像已清理，正在从当前已核验提交重新构建……'
+  sh scripts/build-hardened.sh
+  prepare_compose
+fi
 image_revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$PANEL_IMAGE")
 [[ $image_revision == "$PANEL_INSTALL_REVISION" ]] || fail '本地镜像与安装提交不一致，请按部署文档检查 .env.image。'
 compose config -q
 printf '%s\n' '[2/3] 启动服务，等待健康检查……'
-if ! compose up -d --wait --wait-timeout 180; then
+up_args=(-d --wait --wait-timeout 180)
+if [[ ${PANEL_INSTALL_LEGACY_ADOPTED:-false} == true ]]; then up_args+=(--force-recreate); fi
+if ! compose up "${up_args[@]}"; then
   printf '%s\n' '启动未完成，配置与数据已保留。查看日志：bash scripts/panel.sh logs' \
     '处理原因后继续：bash scripts/install.sh' >&2
   exit 1
