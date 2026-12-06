@@ -67,6 +67,7 @@ export const state = {
   cacheWarnings: [],
   firewallRules: [],
   firewallRulesets: null,
+  firewallLegacyAvailable: true,
   firewallWarnings: [],
   loadingZones: true,
   loadingAnalytics: false,
@@ -277,6 +278,7 @@ export function resetZoneData() {
   state.cacheWarnings = [];
   state.firewallRules = [];
   state.firewallRulesets = null;
+  state.firewallLegacyAvailable = true;
   state.firewallWarnings = [];
   for (const key of [
     "loadingAnalytics", "loadingPageRules", "loadingSslSettings", "loadingCertificates",

@@ -194,7 +194,7 @@ test("native fetch does not follow a redirect carrying either credential type", 
       { apiToken: firstToken, authType: "api_token" },
       { email: "legacy@example.com", globalApiKey: "legacy-global-api-key" },
     ]) {
-      const client = new CloudflareClient({ apiBaseUrl: sourceOrigin, requestTimeoutMs: 1000, ...credentials });
+      const client = new CloudflareClient({ apiBaseUrl: sourceOrigin, endpointMode: "loopback-http", requestTimeoutMs: 1000, ...credentials });
       await assert.rejects(client.get("/zones"), (error) => error.statusCode === 502);
     }
 

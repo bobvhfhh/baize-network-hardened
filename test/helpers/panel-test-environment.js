@@ -392,6 +392,7 @@ export function preparePanelTestEnvironment(env = {}) {
       return normalizedActualPort;
     },
     env: {
+      ...(env.CLOUDFLARE_API_BASE_URL ? { CLOUDFLARE_API_ENDPOINT_MODE: "loopback-http" } : {}),
       ...clearSensitiveEnv(env),
       CF_PANEL_SKIP_DOTENV: "true",
       SETUP_TOKEN: panel.setupToken,

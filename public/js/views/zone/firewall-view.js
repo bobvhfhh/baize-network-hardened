@@ -93,7 +93,7 @@ function renderExpressionExamples() {
       </div>
       <div class="firewall-rate-note">
         <strong>关于 CC 攻击防护（速率限制）：</strong>
-        <span>防止 CC 攻击需要使用 Cloudflare Rate Limiting Rules，可在后续功能中单独接入。</span>
+        <span>如需按访问频率限制请求，请在新版规则表单选择“Rate Limiting / 防 CC”。</span>
       </div>
     </div>
   `;
@@ -391,7 +391,7 @@ function renderRulesetForm() {
             </select>
           </label>
           <label class="firewall-field">
-            <span>缓解时长</span>
+            <span>缓解时长（秒）</span>
             <input name="mitigationTimeout" type="number" min="0" value="600" ${firewallBusy() ? "disabled" : ""} />
           </label>
         </div>
@@ -491,11 +491,11 @@ export function renderFirewallSettingsView() {
           ${renderRulesetForm()}
           ${renderRulesetList("自定义 WAF 规则", "http_request_firewall_custom", "暂无新版 WAF 规则")}
           ${renderRulesetList("Rate Limiting / 防 CC", "http_ratelimit", "暂无速率限制规则")}
-          ${renderFirewallForm()}
+          ${state.firewallLegacyAvailable ? renderFirewallForm() : ""}
 
           <section class="firewall-rules-section">
             <div class="firewall-rules-heading">
-              <h3>现有规则</h3>
+              <h3>旧版防火墙规则</h3>
               <button
                 class="secondary-button firewall-refresh-button"
                 type="button"
@@ -505,7 +505,7 @@ export function renderFirewallSettingsView() {
                 ${state.loadingFirewallRules ? "刷新中..." : "刷新列表"}
               </button>
             </div>
-            ${renderRulesList()}
+            ${state.firewallLegacyAvailable ? renderRulesList() : ""}
           </section>
         </div>
       </section>

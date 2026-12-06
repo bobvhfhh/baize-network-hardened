@@ -7,16 +7,21 @@ export class FirewallRulesController {
   }
 
   list = async ({ params }) => {
-    const [rules, rulesetState] = await Promise.all([
-      this.firewallRulesService.listRules(params.zoneId),
+    const [legacy, rulesetState] = await Promise.all([
+      this.firewallRulesService.listRules(params.zoneId).then((rules) => ({ rules })).catch((error) => {
+        if (error.statusCode === 410) return { warning: "Cloudflare 已停用旧版防火墙接口（410），请使用新版 WAF 或速率限制规则。" };
+        if (error.statusCode === 403) return { warning: "当前凭据没有读取旧版防火墙规则的权限（403）。" };
+        throw error;
+      }),
       this.firewallRulesService.getRulesetState(params.zoneId),
     ]);
     return {
       statusCode: 200,
       body: {
-        rules,
+        rules: legacy.rules || [],
+        legacyAvailable: !legacy.warning,
         rulesets: rulesetState.rulesets,
-        warnings: rulesetState.warnings,
+        warnings: legacy.warning ? [legacy.warning, ...rulesetState.warnings] : rulesetState.warnings,
       },
     };
   };

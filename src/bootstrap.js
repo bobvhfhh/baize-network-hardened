@@ -52,6 +52,7 @@ export function createContainer(config) {
   });
   const cloudflareClient = new CloudflareClient({
     apiBaseUrl: config.cloudflare.apiBaseUrl,
+    endpointMode: config.cloudflare.endpointMode,
     email: "",
     globalApiKey: "",
     requestTimeoutMs: config.cloudflare.requestTimeoutMs,

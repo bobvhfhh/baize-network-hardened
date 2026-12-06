@@ -7,9 +7,9 @@ ENV HOST=127.0.0.1
 ENV PORT=3000
 ENV DATA_DIR=/data
 
-COPY --chown=node:node package.json ./
-COPY --chown=node:node src ./src
-COPY --chown=node:node public ./public
+COPY --chown=0:0 package.json ./
+COPY --chown=0:0 src ./src
+COPY --chown=0:0 public ./public
 
 RUN mkdir -p /data /run/panel-key && chown node:node /data /run/panel-key
 

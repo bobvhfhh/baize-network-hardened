@@ -40,7 +40,7 @@ function mockApi({ existing = true, settingsError, settingsResult, scriptRespons
     ),
   });
   const client = new CloudflareClient({
-    apiBaseUrl: "https://cloudflare.test/", apiToken: "synthetic-worker-settings-token", authType: "api_token",
+    apiBaseUrl: "https://cloudflare.test/", endpointMode: "custom-https", apiToken: "synthetic-worker-settings-token", authType: "api_token",
     async fetchImpl(url, options) {
       const path = new URL(url).pathname.slice(1);
       requests.push({ method: options.method, path, headers: options.headers });

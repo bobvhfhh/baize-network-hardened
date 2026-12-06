@@ -332,15 +332,15 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
       [
         ["GET", `/zones/${zoneId}`],
         ["GET", `/zones/${zoneId}/dns_records`],
+        ["GET", `/zones/${zoneId}/custom_hostnames`],
         ["POST", `/zones/${zoneId}/dns_records`],
         ["PATCH", `/zones/${zoneId}/settings/ssl`],
         ["PUT", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
-        ["GET", `/zones/${zoneId}/custom_hostnames`],
         ["POST", `/zones/${zoneId}/custom_hostnames`],
       ]
     );
 
-    assert.deepEqual(cloudflareMock.requests[2].body, {
+    assert.deepEqual(cloudflareMock.requests[3].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "saas.sin.fan",
@@ -348,11 +348,11 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
       proxied: false,
       comment: "一键加速优选域名",
     });
-    assert.deepEqual(cloudflareMock.requests[3].body, { value: "strict" });
-    assert.deepEqual(cloudflareMock.requests[4].body, {
+    assert.deepEqual(cloudflareMock.requests[4].body, { value: "strict" });
+    assert.deepEqual(cloudflareMock.requests[5].body, {
       origin: "fallback.alpha.example",
     });
-    assert.equal(cloudflareMock.requests[5].query.hostname, "cdn.alpha.example");
+    assert.equal(cloudflareMock.requests[2].query.hostname, "cdn.alpha.example");
     assert.deepEqual(cloudflareMock.requests[6].body, {
       hostname: "cdn.alpha.example",
       custom_origin_server: "origin.alpha.example",
@@ -438,14 +438,14 @@ test("preserves user fallback DNS while updating an existing custom hostname", a
       [
         ["GET", `/zones/${zoneId}`],
         ["GET", `/zones/${zoneId}/dns_records`],
+        ["GET", `/zones/${zoneId}/custom_hostnames`],
         ["PATCH", `/zones/${zoneId}/dns_records/${"2".repeat(32)}`],
         ["PATCH", `/zones/${zoneId}/settings/ssl`],
         ["PUT", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
-        ["GET", `/zones/${zoneId}/custom_hostnames`],
         ["PATCH", `/zones/${zoneId}/custom_hostnames/${customHostnameId}`],
       ]
     );
-    assert.deepEqual(cloudflareMock.requests[2].body, {
+    assert.deepEqual(cloudflareMock.requests[3].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "saas.sin.fan",
@@ -512,7 +512,7 @@ test("uses an explicitly supplied optimized domain", async () => {
 
     assert.equal(response.status, 200);
     assert.equal(payload.deployment.optimizedDomain, "custom.optimized.example");
-    assert.deepEqual(cloudflareMock.requests[2].body, {
+    assert.deepEqual(cloudflareMock.requests[3].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "custom.optimized.example",
@@ -631,7 +631,7 @@ test("rejects one-click acceleration when the access domain is outside the zone"
   }
 });
 
-function createDeploymentFixture({ records = [makeDnsRecord()], zoneName = "alpha.example" } = {}) {
+function createDeploymentFixture({ records = [makeDnsRecord()], zoneName = "alpha.example", hostnameLookup = () => cloudflareSuccess([]) } = {}) {
   const writes = [];
   const cloudflareClient = {
     async get(path) {
@@ -639,7 +639,7 @@ function createDeploymentFixture({ records = [makeDnsRecord()], zoneName = "alph
         return cloudflareSuccess({ name: zoneName });
       }
       if (path.endsWith("/custom_hostnames")) {
-        return cloudflareSuccess([]);
+        return hostnameLookup();
       }
       throw new Error(`Unexpected read: ${path}`);
     },
@@ -684,6 +684,22 @@ const validDeployment = {
   zoneName: "alpha.example",
   cacheTtl: "0",
 };
+
+test("failed custom hostname preflight preserves DNS, SSL and the zone fallback", async () => {
+  const denied = Object.assign(new Error("permission denied"), { statusCode: 403 });
+  for (const [lookup, status] of [
+    [() => { throw denied; }, 403],
+    [() => cloudflareSuccess(null), 502],
+    [() => cloudflareSuccess([{ hostname: validDeployment.accessDomain }]), 502],
+  ]) {
+    const { service, writes } = createDeploymentFixture({
+      records: [makeDnsRecord(), makeDnsRecord({ name: validDeployment.accessDomain, id: "c".repeat(32) })],
+      hostnameLookup: lookup,
+    });
+    await assert.rejects(service.deploy("a".repeat(32), validDeployment), (error) => error.statusCode === status);
+    assert.deepEqual(writes, []);
+  }
+});
 
 test("rejects incomplete or invalid fallback configuration before any Cloudflare write", async (t) => {
   const cases = [

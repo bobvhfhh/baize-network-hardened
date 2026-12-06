@@ -1,6 +1,6 @@
 {
   "name": "cloudflare-preferred-panel",
-  "version": "0.1.1-hardened.8",
+  "version": "0.1.1-hardened.9",
   "description": "A hardened fork of baize-projects/network with Cloudflare API Token support, login rate limits, and restricted HTTPS deployment.",
   "homepage": "https://github.com/bobvhfhh/baize-network-hardened#readme",
   "repository": {

@@ -533,7 +533,9 @@ export class DeveloperResourcesService {
       typeof definition.createPath === "function"
         ? definition.createPath(resolved.accountId, input)
         : definition.createPath;
-    const payload = await this.cloudflareClient[definition.createMethod](path, body);
+    const payload = await this.cloudflareClient[definition.createMethod](path, body, {
+      sensitive: resourceType === "tunnels",
+    });
     const result = payload.result?.bucket || payload.result || { ...body, name: input.name };
     const normalized = definition.normalize(result);
 

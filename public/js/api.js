@@ -45,6 +45,8 @@ function apiFetch(url, options = {}) {
 
   return fetch(url, {
     ...options,
+    mode: "same-origin",
+    redirect: "error",
     headers: requestHeaders(options.headers, method, url),
   });
 }

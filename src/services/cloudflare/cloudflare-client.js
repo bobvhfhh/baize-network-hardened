@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { resolveCloudflareEndpoint } from "../../config/cloudflare-endpoint.js";
 import { HttpError } from "../../lib/http-error.js";
 import { hasCloudflareCredentials, normalizeCloudflareCredentials } from "../cloudflare-credentials.js";
 
@@ -25,6 +26,19 @@ function upstreamFailureStatus(response) {
   return response.ok ? 502 : response.status;
 }
 
+async function readWriteResponse(response, sensitive) {
+  const safeError = () => new HttpError(upstreamFailureStatus(response), "Cloudflare 拒绝了敏感数据写入或返回了异常响应。");
+  if (sensitive && !response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw safeError();
+  }
+  const result = await readJsonResponse(response);
+  if (sensitive && !(response.status === 204 && result.empty) && result.payload?.success !== true) {
+    throw safeError();
+  }
+  return result;
+}
+
 function payloadErrorMessage(payload) {
   return Array.isArray(payload?.errors)
     ? payload.errors
@@ -47,8 +61,8 @@ async function readResponseText(response) {
 }
 
 export class CloudflareClient {
-  constructor({ apiBaseUrl, apiToken = "", authType, email = "", globalApiKey = "", requestTimeoutMs = 15_000, fetchImpl = fetch }) {
-    this.apiBaseUrl = apiBaseUrl.replace(/\/+$/, "");
+  constructor({ apiBaseUrl, endpointMode, apiToken = "", authType, email = "", globalApiKey = "", requestTimeoutMs = 15_000, fetchImpl = fetch }) {
+    this.apiBaseUrl = resolveCloudflareEndpoint(apiBaseUrl, endpointMode);
     this.setCredentials({ apiToken, authType, email, globalApiKey });
     this.requestTimeoutMs = requestTimeoutMs;
     this.fetchImpl = fetchImpl;
@@ -96,16 +110,16 @@ export class CloudflareClient {
     return this.send("GET", path, { searchParams });
   }
 
-  async post(path, body = {}) {
-    return this.send("POST", path, { body });
+  async post(path, body = {}, { sensitive = false } = {}) {
+    return this.send("POST", path, { body, sensitive });
   }
 
   async patch(path, body = {}) {
     return this.send("PATCH", path, { body });
   }
 
-  async put(path, body = {}) {
-    return this.send("PUT", path, { body });
+  async put(path, body = {}, { sensitive = false } = {}) {
+    return this.send("PUT", path, { body, sensitive });
   }
 
   async delete(path) {
@@ -168,15 +182,15 @@ export class CloudflareClient {
     return readResponseText(response);
   }
 
-  async putMultipart(path, formData) {
-    return this.sendMultipart("PUT", path, formData);
+  async putMultipart(path, formData, { sensitive = false } = {}) {
+    return this.sendMultipart("PUT", path, formData, sensitive);
   }
 
-  async patchMultipart(path, formData) {
-    return this.sendMultipart("PATCH", path, formData);
+  async patchMultipart(path, formData, { sensitive = false } = {}) {
+    return this.sendMultipart("PATCH", path, formData, sensitive);
   }
 
-  async sendMultipart(method, path, formData) {
+  async sendMultipart(method, path, formData, sensitive = false) {
     if (!this.hasCredentials()) {
       throw new HttpError(412, missingCredentialMessage);
     }
@@ -186,7 +200,7 @@ export class CloudflareClient {
       body: formData,
       serializeJson: false,
     });
-    const { payload } = await readJsonResponse(response);
+    const { payload } = await readWriteResponse(response, sensitive);
 
     if (!response.ok || payload?.success !== true) {
       const cloudflareMessage =
@@ -256,7 +270,7 @@ export class CloudflareClient {
     return payload?.data || {};
   }
 
-  async send(method, path, { searchParams = {}, body } = {}) {
+  async send(method, path, { searchParams = {}, body, sensitive = false } = {}) {
     if (!this.hasCredentials()) {
       throw new HttpError(412, missingCredentialMessage);
     }
@@ -264,7 +278,7 @@ export class CloudflareClient {
     const url = this.makeUrl(path, searchParams);
 
     const response = await this.request(url, { method, body });
-    const { payload } = await readJsonResponse(response);
+    const { payload } = await readWriteResponse(response, sensitive);
 
     if (response.ok && response.status === 204 && !payload) {
       return { success: true, result: null };
@@ -281,7 +295,11 @@ export class CloudflareClient {
   }
 
   makeUrl(path, searchParams = {}) {
-    const url = new URL(path.replace(/^\/+/, ""), `${this.apiBaseUrl}/`);
+    if (typeof path !== "string" || /[\\?#\u0000-\u001f\u007f]|^\/\/|^\/?[a-z][\w+.-]*:/i.test(path) ||
+      path.split("/").some((part) => /^(?:\.|%2e){1,2}$/i.test(part))) {
+      throw new HttpError(400, "Cloudflare API 请求路径无效。");
+    }
+    const url = new URL(path.replace(/^\//, ""), `${this.apiBaseUrl}/`);
 
     for (const [key, value] of Object.entries(searchParams)) {
       if (value !== undefined && value !== null && value !== "") {
@@ -331,8 +349,11 @@ export class CloudflareClient {
       throw new HttpError(412, missingCredentialMessage);
     }
 
-    if (new URL(url).origin !== new URL(this.apiBaseUrl).origin) {
-      throw new HttpError(400, "Cloudflare API 请求地址超出配置的来源。");
+    const target = new URL(url);
+    const base = new URL(`${this.apiBaseUrl}/`);
+    if (target.origin !== base.origin || !target.pathname.startsWith(base.pathname) ||
+      target.username || target.password || target.hash) {
+      throw new HttpError(400, "Cloudflare API 请求地址超出配置的范围。");
     }
 
     const abortController = new AbortController();
@@ -376,7 +397,7 @@ export class CloudflareClient {
         requestOptions.body = serializeJson ? JSON.stringify(body) : body;
       }
 
-      const response = await this.fetchImpl(url, requestOptions);
+      const response = await this.fetchImpl(target, requestOptions);
 
       if (!response.body) {
         clearRequestTimeout();

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
@@ -85,6 +86,31 @@ function normalizeRulesetPhase(input = {}) {
   return phase;
 }
 
+function rateInteger(value, fallback) {
+  if (value === undefined) return fallback;
+  if (typeof value === "string" && /^\d+$/.test(value)) value = Number(value);
+  return Number.isSafeInteger(value) ? value : NaN;
+}
+
+function hasResourceId(value) {
+  if (typeof value !== "string") return false;
+  try {
+    assertCloudflareResourceId(value, "ID");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function writtenRulesetRule(result, phase, rulesetId, matches) {
+  const rules = Array.isArray(result?.rules) ? result.rules.filter(matches) : [];
+  if (!hasResourceId(result?.id) || (rulesetId && result.id !== rulesetId) ||
+      (result.phase && result.phase !== phase) || rules.length !== 1 || !hasResourceId(rules[0]?.id)) {
+    throw new HttpError(502, "Cloudflare 已接受写入，但无法核对返回的规则；请先刷新规则列表，再决定是否重试。");
+  }
+  return normalizeRulesetRule(rules[0], { id: result.id, phase });
+}
+
 function normalizeRulesetRuleInput(input = {}, phase = "http_request_firewall_custom") {
   const action = String(input.action || "block").trim();
   const expression = String(input.expression || input.target || "").trim();
@@ -105,9 +131,9 @@ function normalizeRulesetRuleInput(input = {}, phase = "http_request_firewall_cu
   }
 
   if (phase === "http_ratelimit") {
-    const requestsPerPeriod = Number(input.requestsPerPeriod || 60);
-    const period = Number(input.period || 60);
-    const mitigationTimeout = Number(input.mitigationTimeout || 600);
+    const requestsPerPeriod = rateInteger(input.requestsPerPeriod, 60);
+    const period = rateInteger(input.period, 60);
+    const mitigationTimeout = rateInteger(input.mitigationTimeout, 600);
 
     if (!Number.isInteger(requestsPerPeriod) || requestsPerPeriod < 1) {
       throw new HttpError(400, "速率限制请求数必须是正整数");
@@ -328,13 +354,17 @@ export class FirewallRulesService {
       `zones/${zoneId}/rulesets/phases/${normalizedPhase}/entrypoint`
     );
 
-    return normalizeRuleset(payload.result || {}, normalizedPhase);
+    const result = payload.result;
+    if (!hasResourceId(result?.id) || (result.phase && result.phase !== normalizedPhase) || !Array.isArray(result.rules)) {
+      throw new HttpError(502, "Cloudflare 阶段入口返回的规则集无效，请刷新后重试。");
+    }
+    return normalizeRuleset(result, normalizedPhase);
   }
 
   async createRulesetRule(zoneId, input = {}) {
     assertCloudflareId(zoneId, "区域 ID");
     const phase = normalizeRulesetPhase(input);
-    const rule = normalizeRulesetRuleInput(input, phase);
+    const rule = { ...normalizeRulesetRuleInput(input, phase), ref: randomUUID().replaceAll("-", "") };
     const entrypoint = await this.getRulesetEntrypoint(zoneId, phase).catch((error) => {
       if (error.statusCode === 404) {
         return null;
@@ -342,11 +372,8 @@ export class FirewallRulesService {
 
       throw error;
     });
-    const payload = entrypoint?.id
-      ? await this.cloudflareClient.post(
-          `zones/${zoneId}/rulesets/phases/${phase}/entrypoint/rules`,
-          rule
-        )
+    const payload = entrypoint
+      ? await this.cloudflareClient.post(`zones/${zoneId}/rulesets/${entrypoint.id}/rules`, rule)
       : await this.cloudflareClient.post(`zones/${zoneId}/rulesets`, {
           name: phase === "http_ratelimit" ? "Rate limiting rules" : "Custom WAF rules",
           description: "Managed by Cloudflare 优选面板",
@@ -354,12 +381,7 @@ export class FirewallRulesService {
           phase,
           rules: [rule],
         });
-    const resultRule = payload.result?.rules?.at?.(-1) || payload.result;
-
-    return normalizeRulesetRule(resultRule || rule, {
-      id: payload.result?.id || entrypoint?.id || "",
-      phase,
-    });
+    return writtenRulesetRule(payload.result, phase, entrypoint?.id, (item) => item?.ref === rule.ref);
   }
 
   async updateRulesetRule(zoneId, rulesetId, ruleId, input = {}) {
@@ -371,11 +393,7 @@ export class FirewallRulesService {
       `zones/${zoneId}/rulesets/${rulesetId}/rules/${ruleId}`,
       normalizeRulesetRuleInput(input, phase)
     );
-    const updatedRule = Array.isArray(payload.result?.rules)
-      ? payload.result.rules.find((rule) => rule.id === ruleId) || payload.result.rules.at(-1)
-      : payload.result;
-
-    return normalizeRulesetRule(updatedRule || {}, { id: rulesetId, phase });
+    return writtenRulesetRule(payload.result, phase, rulesetId, (item) => item?.id === ruleId);
   }
 
   async deleteRulesetRule(zoneId, rulesetId, ruleId) {

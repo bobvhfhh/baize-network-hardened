@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { projectRoot } from "./paths.js";
+import { resolveCloudflareEndpoint } from "./cloudflare-endpoint.js";
 
 function parsePositiveNumber(value, fallback) {
   const parsed = Number(value);
@@ -32,6 +33,7 @@ export function createConfig(env = process.env) {
   const port = parsePort(env.PORT, 3000);
   const originHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
   const configuredPublicOrigin = String(env.PUBLIC_ORIGIN || "").trim();
+  const endpointMode = env.CLOUDFLARE_API_ENDPOINT_MODE || "official";
 
   return {
     database: {
@@ -49,7 +51,8 @@ export function createConfig(env = process.env) {
       trustProxyHeaders: parseBoolean(env.TRUST_PROXY_HEADERS, false),
     },
     cloudflare: {
-      apiBaseUrl: env.CLOUDFLARE_API_BASE_URL || "https://api.cloudflare.com/client/v4",
+      apiBaseUrl: resolveCloudflareEndpoint(env.CLOUDFLARE_API_BASE_URL || undefined, endpointMode),
+      endpointMode,
       requestTimeoutMs: parsePositiveNumber(env.CLOUDFLARE_REQUEST_TIMEOUT_MS, 15_000),
       zonesPerPage: 50,
     },

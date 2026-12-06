@@ -740,7 +740,8 @@ export class WorkersService {
       });
       const payload = await this.cloudflareClient.putMultipart(
         `accounts/${resolved.accountId}/workers/scripts/${workerName}`,
-        formData
+        formData,
+        { sensitive: true }
       );
 
       return {
@@ -786,12 +787,14 @@ export class WorkersService {
     return this.withWorkerMutation(resolved.accountId, workerName, async () => {
       const currentSettings = await this.getSettings(resolved.accountId, workerName, { strict: true });
       const formData = new FormData();
-      formData.append("settings", new Blob([JSON.stringify(normalizeSettingsInput(input, currentSettings))], {
+      const settings = normalizeSettingsInput(input, currentSettings);
+      formData.append("settings", new Blob([JSON.stringify(settings)], {
         type: "application/json",
       }), "settings.json");
       const payload = await this.cloudflareClient.patchMultipart(
         `accounts/${resolved.accountId}/workers/scripts/${workerName}/settings`,
-        formData
+        formData,
+        { sensitive: settings.bindings?.some((binding) => binding.type === "secret_text") }
       );
 
       return {
@@ -828,7 +831,8 @@ export class WorkersService {
     return this.withWorkerMutation(resolved.accountId, workerName, async () => {
       const payload = await this.cloudflareClient.put(
         `accounts/${resolved.accountId}/workers/scripts/${workerName}/secrets`,
-        { name, text, type: "secret_text" }
+        { name, text, type: "secret_text" },
+        { sensitive: true }
       );
 
       return normalizeSecret(payload.result || { name });

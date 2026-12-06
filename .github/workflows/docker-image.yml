@@ -22,25 +22,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  docker:
-    name: Test, build, and push Docker image
+  test:
+    name: Test the source commit
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: "24"
+          node-version: "24.23.0"
+          package-manager-cache: false
 
       - name: Check JavaScript syntax
         run: npm run check
 
       - name: Run tests
         run: node --test test/*.test.js
+
+      - name: Test release build inputs
+        run: sh test/build-context.sh
+
+  docker:
+    name: Build the tested commit
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tested source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Prepare image inputs from Git
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/panel-image-context"
+          sh scripts/archive-build-context.sh "$GITHUB_SHA" > "$RUNNER_TEMP/panel-image.tar"
+          tar -xf "$RUNNER_TEMP/panel-image.tar" -C "$RUNNER_TEMP/panel-image-context"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -49,7 +72,7 @@ jobs:
         id: image
         env:
           DOCKERHUB_REPOSITORY: ${{ secrets.DOCKERHUB_REPOSITORY }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_TOKEN_CONFIGURED: ${{ secrets.DOCKERHUB_TOKEN != '' }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           case "${GITHUB_REF}" in
@@ -68,7 +91,7 @@ jobs:
             exit 0
           fi
 
-          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
+          if [ -z "${DOCKERHUB_USERNAME}" ] || [ "${DOCKERHUB_TOKEN_CONFIGURED}" != true ]; then
             echo "::warning::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets are not configured. The workflow will build the image but skip Docker Hub push."
             echo "push=false" >> "${GITHUB_OUTPUT}"
             echo "image=local/cloudflare-preferred-panel" >> "${GITHUB_OUTPUT}"
@@ -81,11 +104,15 @@ jobs:
           fi
 
           image="$(printf '%s' "${image}" | tr '[:upper:]' '[:lower:]')"
+          if ! [[ "$image" =~ ^[a-z0-9]+([._-][a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$ ]]; then
+            echo 'Invalid Docker Hub namespace/repository.' >&2
+            exit 1
+          fi
           echo "image=${image}" >> "${GITHUB_OUTPUT}"
           echo "push=true" >> "${GITHUB_OUTPUT}"
 
       - name: Login to Docker Hub
-        if: ${{ steps.image.outputs.push == 'true' }}
+        if: ${{ steps.image.outputs.push == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -104,7 +131,8 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: .
+          context: ${{ runner.temp }}/panel-image-context
+          network: none
           push: ${{ steps.image.outputs.push == 'true' }}
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}

@@ -203,11 +203,11 @@ function createAdvancedMock({ zoneId, requests }) {
 
     if (
       request.method === "POST" &&
-      url.pathname === `/zones/${zoneId}/rulesets/phases/http_request_firewall_custom/entrypoint/rules`
+      url.pathname === `/zones/${zoneId}/rulesets/ruleset-1/rules`
     ) {
       json(response, 200, cf({
-        id: "ruleset-rule-1",
-        ...body,
+        id: "ruleset-1",
+        rules: [{ id: "ruleset-rule-1", ...body }],
       }));
       return;
     }
@@ -333,6 +333,9 @@ test("manages SSL settings, certificates, rulesets, and accelerated domain inven
       }),
     });
     assert.equal(rulesResponse.status, 201);
+    const { rule } = await rulesResponse.json();
+    assert.equal(rule.id, "ruleset-rule-1");
+    assert.equal(rule.rulesetId, "ruleset-1");
 
     const speedListResponse = await fetch(`http://127.0.0.1:${panelPort}/api/zones/${zoneId}/speed-deploy`);
     const speedListPayload = await speedListResponse.json();
@@ -358,7 +361,7 @@ test("manages SSL settings, certificates, rulesets, and accelerated domain inven
       requests.some(
         (request) =>
           request.method === "POST" &&
-          request.path === `/zones/${zoneId}/rulesets/phases/http_request_firewall_custom/entrypoint/rules`
+          request.path === `/zones/${zoneId}/rulesets/ruleset-1/rules`
       )
     );
     assert.ok(

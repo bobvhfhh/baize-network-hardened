@@ -229,7 +229,8 @@ export class CertificatesService {
     assertCloudflareId(zoneId, "区域 ID");
     const payload = await this.cloudflareClient.post(
       `zones/${zoneId}/custom_certificates`,
-      normalizeCustomCertificateInput(input)
+      normalizeCustomCertificateInput(input),
+      { sensitive: true }
     );
 
     return normalizeCustomCertificate(payload.result || {});

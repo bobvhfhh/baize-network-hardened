@@ -159,10 +159,11 @@ export class SpeedDeployService {
 
     this.assertSourceDnsRecord(config, records);
     const fallbackRecord = this.assertFallbackDnsRecord(config, records);
+    const existingHostname = await this.findCustomHostname(config.zoneId, config.accessDomain);
     const accessRecord = await this.ensureAccessDnsRecord(config, records);
     const sslSetting = await this.setStrictSsl(config);
     const fallbackOrigin = await this.setFallbackOrigin(config);
-    const customHostname = await this.ensureCustomHostname(config);
+    const customHostname = await this.ensureCustomHostname(config, existingHostname);
 
     return {
       accessRecord,
@@ -393,11 +394,7 @@ export class SpeedDeployService {
     };
   }
 
-  async ensureCustomHostname(config) {
-    const existingHostname = await this.findCustomHostname(
-      config.zoneId,
-      config.accessDomain
-    );
+  async ensureCustomHostname(config, existingHostname) {
     const body = customHostnameBody(config);
 
     if (existingHostname?.id) {
@@ -424,11 +421,16 @@ export class SpeedDeployService {
       per_page: 50,
     });
 
-    if (!Array.isArray(payload.result)) {
+    if (!Array.isArray(payload.result) || payload.result.some((item) => !item || typeof item !== "object")) {
       throw new HttpError(502, "Cloudflare API 返回自定义主机名格式异常");
     }
 
-    return payload.result.find((item) => item.hostname === hostname) || null;
+    const matches = payload.result.filter((item) => item.hostname === hostname);
+    if (matches.length > 1 || (matches.length === 1 &&
+      (typeof matches[0].id !== "string" || !/^[a-z\d_-]{1,128}$/i.test(matches[0].id)))) {
+      throw new HttpError(502, "Cloudflare API 返回自定义主机名格式异常");
+    }
+    return matches[0] || null;
   }
 
   async listCustomHostnames(zoneId) {

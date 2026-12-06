@@ -212,6 +212,7 @@ function applyCertificatePayload(payload) {
 function applyFirewallPayload(payload) {
   state.firewallRules = Array.isArray(payload?.rules) ? payload.rules : [];
   state.firewallRulesets = payload?.rulesets || null;
+  state.firewallLegacyAvailable = payload?.legacyAvailable !== false;
   state.firewallWarnings = Array.isArray(payload?.warnings) ? payload.warnings : [];
 }
 
@@ -439,7 +440,7 @@ export function createZoneSettingsActions({ renderApp }) {
 
   async function saveFirewallRule(event) {
     event.preventDefault();
-    if (!readable("firewall")) return;
+    if (!readable("firewall") || !state.firewallLegacyAvailable) return;
     const form = readFirewallForm();
     const editingId = state.editingFirewallRuleId;
     const editingRule = state.firewallRules.find((rule) => rule.id === editingId);
