@@ -1,75 +1,37 @@
-# 0.1.1-hardened.9 安全复核与验证
+# 0.1.1-hardened.10 安全复核与验证
 
-复核日期：2026-12-06。起点为本仓库 `main` 的 [`f04de5a022f2da98febfd16e0a17e12b51bc2fef`](https://github.com/bobvhfhh/baize-network-hardened/commit/f04de5a022f2da98febfd16e0a17e12b51bc2fef)（`0.1.1-hardened.8`）。原始来源仍为 `baize-projects/network` 的 `main`，提交 `9ec46c492c9a6053019ad5529fa63b96d628b97d`，详见[来源说明](./UPSTREAM.md)。上一版记录原样保存于 [HARDENED8](./SECURITY-REVIEW-HARDENED8.md)。
+复核日期：2026-12-06。起点为本仓库 `main` 的 `5649d7ad4effced480b8a4278f512693fef0cdf2`；本轮产品提交为 `8a39167e4e8382f1ca0f05c05b79a71c968f2a6c`。上游为 `baize-projects/network` 的 `main`，基线提交 `9ec46c492c9a6053019ad5529fa63b96d628b97d`，详见[复刻来源](./UPSTREAM.md)。上一轮源码、镜像与供应链验证原样保存在 [HARDENED9](./SECURITY-REVIEW-HARDENED9.md)。
 
 ## 三轮复核
 
-1. **来源和契约检查**：沿凭据出口、Docker 构建输入及 Cloudflare 操作顺序检查。旧版本地镜像的 144 个应用文件与 `f04de5a` 逐一匹配，九层 DiffID 重算通过，前四层与固定基础镜像一致；项目新增层没有额外、隐藏或随后删除的文件。结合源码，未发现硬编码的第三方凭据接收地址或构建时下载执行远程脚本。
-2. **修复和独立交叉检查**：修复可确认的配置、构建边界和业务问题；交叉检查补出 Tunnel 创建密钥与 Worker 设置中 Secret 的错误回显路径，并纳入回归。独立 SaaS 预检探针 **13/13**、凭据相关测试 **54/54**、WAF 相关测试 **28/28** 通过；这些专项与全量回归有重合。
-3. **冻结代码并验收**：对冻结文件保存摘要，运行完整 Node 测试、真实 Chromium、构建 fixture、语法及配置检查。随后从 Git 提交构建镜像，核对镜像各层和应用文件，并运行隔离 HTTPS Compose。
+1. **复现与契约检查**：检查安装中断恢复、部署归属、配置更新和 D1 SQL 校验。临时 SQLite 实际复现旧只读门禁放行 DELETE、UPDATE、INSERT 和堆叠 DELETE，保留修复前记录。
+2. **独立交叉检查**：安装器复核补出重复停止返回失败、重新枚举后停止未经验证容器、无归属旧卷缺少实际挂载证明等问题；修复后逐项验证。SQL 校验改用识别引号与真实注释的扫描器，并验证默认只读与显式写入模式。
+3. **冻结代码并验收**：保存 203 个源码、测试和部署输入的摘要；禁网、只读源码、非 root 环境运行全量 Node 测试；再执行安装 fixture、构建上下文、语法、Compose 与实际安装检查。
 
 ## 修复与行为
 
 | 问题与触发条件 | 当前行为 | 主要回归 |
 | --- | --- | --- |
-| 管理员误配 API 地址时，任意接收方都会被当作可信地址；非回环 HTTP 会明文发送凭据 | 默认仅允许官方 HTTPS；自定义 HTTPS 与本机 HTTP 使用显式模式，校验地址原始拼写与请求路径范围，拒绝重定向 | `test/credential-destinations.test.js`、`test/api-token.test.js` |
-| 上游在错误里回显提交正文时，Worker、Tunnel 或证书中的敏感值会进入响应和操作历史 | Worker Secret、含 Secret 的设置、脚本上传、Tunnel 创建及证书私钥上传统一使用固定错误文案，保留实际失败状态；HTTP 2xx 失败 envelope 返回 502 | `test/credential-destinations.test.js` |
-| Git 显示干净时，工作目录里被忽略的文件仍可能被 Docker COPY 复制 | 本地和 CI 从完整 Git SHA 归档允许的运行文件，拒绝符号链接与未知文件类型，屏蔽 Git 导出属性；本地运行输入未提交时停止构建 | `test/build-context.sh` |
-| 测试与发布共享 runner，构建前的非登录步骤接触 Docker Hub Token | 两个 job 使用独立 runner，并 checkout 同一 SHA；实际 Token 仅传给受事件和 ref 限制的登录步骤；Dockerfile RUN 网络关闭 | `.github/workflows/docker-image.yml`、actionlint |
-| 直接运行镜像时，运行用户拥有自己的程序文件 | 应用文件及目录由 root 持有，数据与密钥目录归 `node` 所有，Compose 保留只读根文件系统 | 镜像文件所有者核对、HTTPS Compose |
-| 在既有 WAF 阶段入口追加规则时使用了无效的 API 路径，且按最后一条猜测新增结果 | 使用读到的 ruleset ID 新增规则，以唯一 ref 匹配创建结果，以规则 ID 匹配更新结果；返回内容无法核对时提示刷新 | `test/firewall-ruleset-contract.test.js` |
-| 速率限制的数字 `0` 被默认值覆盖成 600 秒；旧版防火墙 API 的 410 阻断现代规则列表 | 保留零秒并严格校验整数；旧接口 410/403 显示提示、隐藏旧表单，新版 WAF 与 Rate Limiting 可继续管理 | `test/firewall-ruleset-contract.test.js`、`test/advanced-cloudflare.test.js` |
-| SaaS 部署先修改 DNS、SSL、回退源，再查询自定义主机名 | 查询和结果校验移到第一次写入前，并复用该次读取；失败或结果损坏时三项配置均不写入 | `test/speed-deploy.test.js` |
+| 两个 checkout 安装固定 Compose 项目，或续装目录面对外来容器、卷、网络 | 物理项目路径的 SHA256 写入所有权卷；声明后重新核验资源，其他目录在构建及启动前拒绝；同名但缺少 Compose 标签的卷、网络也核验 | `test/installer.sh`、`scripts/deployment-common.sh` |
+| 同目录旧安装缺少 owner 标签 | 先核对 Compose 容器工作目录，再逐项核对卷的实际 Mounts 和网络的完整 NetworkID；缺少关联证明的孤立旧资源拒绝，已有命名数据卷保持 | 同上 |
+| 安装配置或镜像配置缺失、损坏后无法查看故障或停止 | `status`、`logs`、`stop` 直接按已验证的 Docker 项目资源工作；核对所有容器后操作同一组 ID；重复停止成功 | 同上 |
+| 固定镜像被清理、首次构建中断 | 安装器从已核实提交重建丢失镜像；构建失败保留旧 pin 和原目录归属；管理命令提供具体重建提示 | 同上 |
+| 修改 Caddyfile 后普通启动沿用旧容器配置 | `bash scripts/panel.sh apply` 以 `--no-deps --force-recreate` 更新代理，验证 CA/域名 TLS 与实际状态接口 | `test/installer.sh`、`scripts/panel.sh` |
+| 已开启 D1 控制台时，字符串内的注释符号隐藏后续写操作 | 按单引号、双引号、反引号、方括号标识符和真实注释扫描；默认拒绝写操作；仅允许一条语句，拒绝 NUL 和未闭合输入 | `test/sql-safety.test.js`、`test/developer-resources.test.js` |
 
-浏览器到面板的 API 请求也使用 `mode: same-origin` 与 `redirect: error`，避免携带凭据的提交被重定向。
+D1 控制台默认关闭。启用 `ENABLE_D1_SQL_CONSOLE=true` 后仍保持只读；写入须再显式启用 `ENABLE_D1_SQL_MUTATIONS=true`。HTTP 回归核对隐藏写操作及堆叠语句在请求 Cloudflare 之前被拒绝，字符串内的普通注释符号、分号及写关键词仍可查询。
 
-## 可复现检查
+## 验证结果
 
-使用 Node.js 24 和 Git，在项目根目录运行：
+| 检查 | 结果 |
+| --- | --- |
+| 全量 Node.js 回归 | **544/544 通过，0 失败**；固定摘要 Node 24.23.0 容器，网络禁用、源码只读、非 root |
+| D1 专项 | **59/59 通过**，计入全量；合法查询在内存 SQLite 执行，合成写操作验证显式开启时确实修改数据、默认模式阻止执行 |
+| 安装器回归 | **123/123 场景通过**；含 PTY 交互、共享 daemon 并发、旧部署采纳、外来资源拒绝、坏配置管理、缺镜像恢复、代理 HTTPS 成功与失败路径 |
+| 实际安装 | **45/45 检查通过**；全新 checkout 的本地 HTTPS、跨目录拒绝、坏配置恢复、代理更新、重复运行及数据/密钥卷保留，临时资源已清理 |
+| 本地镜像 | `sha256:eacb5b41a05c3dedce18f4f79824b1536181fadc3203b422ba147c02b7b08613`；145 个应用文件及 Git blob 与产品提交匹配，9 层 DiffID 重算通过、前 4 层匹配固定 Node 基础镜像；应用 root 所有，运行用户 node |
+| 构建与配置 | 提交归档 fixture、7 个 shell 文件语法、Python fixture 语法、JavaScript 逐文件语法、actionlint、本地/公网 Compose 配置、补丁空白检查通过 |
 
-```bash
-npm run check
-npm test
-sh test/build-context.sh
-```
+真实安装使用 Linux/amd64、Compose v5.8.1 和上述产品提交，镜像 revision 精确匹配。HTTPS 就绪探测最长 30 秒，全程校验原 CA 并要求状态接口实际返回 200。前两次验收分别遇到完整 inspect 中健康检查时间变化、启动后立即请求的瞬时 TLS EOF；保留原失败记录后，仅调整验收脚本为稳定字段比较和有界就绪等待，同一产品提交完成全部检查。两次失败及最终成功的临时容器、卷、网络和所有权卷均已清理。
 
-全量 Node 回归 **485 项通过，0 失败**。测试使用固定摘要的官方 Node 24.23.0 容器，网络禁用、源码只读、用户为 `node`。临时 SQLite、本地 HTTP 与合成 Cloudflare 响应用于认证、凭据、操作历史及资源契约测试。
-
-Chromium 140 的 **3/3 场景通过**：旧接口停用提示与表单隐藏、速率限制原生表单提交零秒、账号凭据请求的同源及重定向限制。执行 1 次原生表单提交、1 次 select 变更；全部 **55 个前端 JavaScript 摘要**与冻结代码一致，真实 API 网络请求为 0，浏览器错误为 0。
-
-构建 fixture 在临时 Git checkout 中运行，核对归档与 Git blob 逐字节一致、忽略文件不进入归档、未提交及忽略的运行代码阻止构建、不同提交内容、导出属性隔离、符号链接及未知类型拒绝、构建失败后原 `.env.image` 保留。逐文件 JavaScript 语法、四个 shell 脚本语法、actionlint、本地和公网两套 Compose 配置以及补丁空白检查通过。
-
-## 镜像与部署验收
-
-本轮产品提交为 [`43d22923727a8fe6ca767b40a14badfb2c4eed8f`](https://github.com/bobvhfhh/baize-network-hardened/commit/43d22923727a8fe6ca767b40a14badfb2c4eed8f)。使用 `sh scripts/build-hardened.sh` 从该提交构建的本地实测镜像为：
-
-```text
-sha256:6d50276af88a379adc84dc99f90770438175aa8a70d6747c4491cbc35964c561
-```
-
-镜像 revision 与上述完整提交 SHA 一致。通过 `docker image save` 检查全部九层，重算每层 DiffID，核对前四层与固定 Node 基础镜像一致；项目新增层的 **145 个应用文件**与 Git 提交逐字节匹配，没有额外文件或 whiteout 删除记录。应用文件摘要按路径排序后形成的清单 SHA256 为 `8ad47a2d44003cd841882077b03ecb29be06f6654b887667da6fe244ac5309b5`。
-
-应用文件及目录为 root 所有、组和其他用户不可写。非 root 实测核对 `/app`、`package.json`、`src`、`server.js`、`public` 和 `index.html` 六处写权限均被拒绝，`/data` 与 `/run/panel-key` 可写。新增层中的 `/etc` 只有 root 所有、0755 的目录元数据。
-
-该镜像在 Linux/amd64、Docker Compose v5.8.1 的隔离 HTTPS 部署中 **13/13 通过**，运行包版本为 `0.1.1-hardened.9`。覆盖受信任本地 CA、静态资源、HTTPS 初始化和 Secure Cookie、错误 Origin、CSRF、TOTP 重放及未登录请求拒绝、无邮箱 API Token 初始化、加密存储与独立密钥卷、重启恢复、容器限制及回环入口，以及公网白名单允许/拒绝与伪造转发头拒绝。临时容器、卷、网络清理后均为空。
-
-前两次部署验收在本机内存与 I/O 压力下等待容器健康状态超时，失败记录已保留。串行执行并将 Compose 就绪等待延长到 180 秒后完成；镜像内 5 秒健康检查及全部验证断言保持不变。
-
-## 安装向导补充复核
-
-同日新增的安装向导与统一管理命令来自提交 [`08b8abfb9a3feab4d62fb72715c65bf96fe7173d`](https://github.com/bobvhfhh/baize-network-hardened/commit/08b8abfb9a3feab4d62fb72715c65bf96fe7173d)。面板运行代码与上述 `.9` 验证版本相同，新增入口复用原有固定提交构建和两套 Compose 配置。
-
-1. **安装入口与输入检查**：Git clone 后执行本地脚本；先检查工具、Compose 版本、干净的安装文件与已有部署。逐字段解析 `.env.install`，不执行配置内容；校验域名、IP/CIDR、端口、完整镜像 ID 与安装提交。管理命令固定项目及 Compose 文件，采用保存的域名、白名单和端口。
-2. **独立交叉复核**：修复首次启动过早读取 CA 的竞态、公网 HTTP 错误误报成功，以及读取初始化口令失败后仍显示完成的问题。本地入口须返回 200；公网入口须验证本机域名 TLS，且仅接受健康面板的 200 或白名单拒绝的 403。
-3. **回归与真实安装**：`bash test/installer.sh` 的 **91/91 场景通过**，覆盖本地/公网选择、配置注入拒绝、已有部署保护、失败恢复、HTTPS 状态与固定配置管理。Linux/amd64、Compose v5.8.1 的全新临时 checkout 完成真实本地 HTTPS **18/18 检查**，包括初始化口令、受信任 CA、镜像 revision、重复运行、日志、重启、停止再启动、数据/密钥卷保留及回环监听。临时容器、网络和卷均清理成功。
-
-本轮安装实测镜像为 `sha256:c849811b1a05f6860ce94c5854e95ce107f85ea590f224a69ac6643515812c3b`，revision 与安装提交一致。公网向导的输入、配置、TLS 失败及 200/403/404/500/502 响应路径由 fixture 覆盖。八个 shell 文件语法、Python fixture 语法、actionlint 和补丁空白检查通过；安装回归已接入 GitHub Actions。
-
-## 契约与来源
-
-- [Cloudflare Ruleset 追加规则](https://developers.cloudflare.com/ruleset-engine/rulesets-api/add-rule/)：使用实际规则集 ID 的 `/rulesets/{ruleset_id}/rules` 接口。
-- [Cloudflare 官方 Ruleset SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/rulesets/rules.ts)：规则集响应、规则 ref 与缓解时长字段。
-- [Cloudflare 官方旧防火墙 SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/firewall/rules.ts)：旧版端点停用及 410 返回说明。
-- [Docker 构建上下文](https://docs.docker.com/build/concepts/context/)：本地目录及 tar 归档上下文的处理方式。
-
-Cloudflare 写操作使用合成响应；HTTPS 部署验收使用临时管理员和合成 API Token。
+复现：`npm run check`、`npm test`、`bash test/installer.sh`、`sh test/build-context.sh`；实际安装入口与管理命令见 [README](../README.md#一条命令安装) 和 [部署文档](../DEPLOYMENT.md)。Cloudflare 操作使用本地模拟 API；实际安装验收使用临时本地 HTTPS 部署。
