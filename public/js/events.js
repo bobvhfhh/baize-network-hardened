@@ -217,6 +217,7 @@ export function bindEvents(actions) {
   document.querySelector("#d1-query-form")?.addEventListener("submit", actions.submitD1Query);
   document.querySelector("#r2-object-form")?.addEventListener("submit", actions.submitR2Object);
   document.querySelector("#kv-value-form")?.addEventListener("submit", actions.submitKvValue);
+  document.querySelector("#kv-keys-load-more")?.addEventListener("click", actions.loadMoreKvKeys);
   document
     .querySelector("#tunnel-config-form")
     ?.addEventListener("submit", actions.submitTunnelConfiguration);

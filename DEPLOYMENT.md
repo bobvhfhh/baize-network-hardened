@@ -107,6 +107,8 @@ Compose 中 panel 监听 0.0.0.0 以接收同网络 Caddy 反向代理的请求�
 
 已有部署的加密密钥必须与原数据库一起保留。原默认密钥为 `/data/secret.key`，新 Compose 使用独立卷中的 `/run/panel-key/secret.key`。迁移时，在启动新容器前把原密钥复制到这个位置，文件所有者设置为 UID/GID 1000、权限 0600。不能为已有数据库生成新密钥。
 
+启动时会在数据库迁移前校验已有管理员 TOTP、API Token 和 Global API Key 的密文。密钥缺失、长度不足或与数据不匹配时，面板拒绝启动，并提示恢复原密钥。恢复对应密钥后，重新执行 `docker compose --env-file .env.image up -d --wait`。
+
 也可使用原密钥的只读挂载：在 `compose.yaml` 的 `services.panel.volumes` 增加密钥文件挂载，并在同一服务的 `environment` 中显式添加 `PANEL_SECRET_KEY_FILE`，值为容器内挂载路径。文件需可由 UID/GID 1000 读取。Compose 只向容器传入配置中声明的变量，因此在宿主机单独 `export PANEL_SECRET_KEY_FILE` 不会改变容器配置。修改后运行 `docker compose --env-file .env.image config -q` 和 `up -d --wait` 使配置生效。
 
 备份时先停止 panel，让 SQLite 完成关闭，再复制数据目录和密钥。密钥备份应单独存放并限制访问；恢复必须使用对应密钥。默认卷名以 Compose 项目名为前缀，可通过 `docker volume ls` 核对。容器重建保留命名卷；`docker compose down -v` 会删除它们。
@@ -121,7 +123,15 @@ sh scripts/build-hardened.sh
 docker compose --env-file .env.image up -d --wait
 ```
 
-需要回退镜像时使用 `.env.image.previous`；涉及不兼容数据库格式的回退需同时恢复迁移前的数据库和对应密钥。本版 Token 表迁移保留旧账号，但旧上游版本不具备 Token 认证能力。
+需要回退时，将上一版镜像配置恢复为默认的 `.env.image`，使后续日常启动继续使用回退版本：
+
+```bash
+cp .env.image .env.image.before-rollback
+cp .env.image.previous .env.image
+docker compose --env-file .env.image up -d --wait
+```
+
+涉及不兼容数据库格式的回退需同时恢复迁移前的数据库和对应密钥。本版 Token 表迁移保留旧账号，但旧上游版本不具备 Token 认证能力。
 
 ## 手写 D1 SQL
 

@@ -765,8 +765,8 @@ test("keeps legacy accelerated domains visible and removable when fallback looku
   assert.equal(inventory.domains[0].fallbackOriginStatus, "unknown");
   await service.deleteManagedDomain(zoneId, accessRecord.name);
   assert.deepEqual(deleted, [
-    `zones/${zoneId}/dns_records/${accessRecord.id}`,
     `zones/${zoneId}/custom_hostnames/custom-hostname-01`,
+    `zones/${zoneId}/dns_records/${accessRecord.id}`,
   ]);
 });
 

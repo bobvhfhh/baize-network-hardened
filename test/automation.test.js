@@ -531,16 +531,6 @@ test("toggles automation firewall, page rule, DNS proxy, and tiered caching endp
         [
           `/zones/${zoneId}/pagerules/${"f".repeat(32)}`,
           {
-            targets: [
-              {
-                target: "url",
-                constraint: {
-                  operator: "matches",
-                  value: "alpha.example/*",
-                },
-              },
-            ],
-            actions: [{ id: "cache_level", value: "cache_everything" }],
             status: "disabled",
           },
         ],

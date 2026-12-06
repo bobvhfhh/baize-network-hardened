@@ -408,13 +408,16 @@ function renderKvDetail(detail) {
     </form>
     <section>
       <h3>Key 列表</h3>
-      ${renderSimpleList(keys, "暂无 Key", (item) => `
+      ${renderSimpleList(keys, detail.extras?.keysCursor ? "本页暂无 Key，可继续加载" : "暂无 Key", (item) => `
         <div class="devres-detail-row">
           <span>${escapeHtml(formatResourceKey(item.name))}</span>
           <button class="devres-outline-button kv-key-read" type="button" data-kv-key="${escapeHtml(encodeURIComponent(item.name))}">读取</button>
           <button class="devres-icon-danger kv-key-delete" type="button" data-kv-key="${escapeHtml(encodeURIComponent(item.name))}">${icon("trash")}</button>
         </div>
       `)}
+      ${detail.extras?.keysCursor && !detail.extras.keysPaginationStopped ? `
+        <button class="devres-outline-button" id="kv-keys-load-more" type="button" ${detail.extras.keysLoading ? "disabled" : ""}>${detail.extras.keysLoading ? "加载中..." : "加载更多"}</button>
+      ` : ""}
     </section>
   `;
 }

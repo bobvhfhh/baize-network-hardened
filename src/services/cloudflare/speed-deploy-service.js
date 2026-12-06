@@ -245,9 +245,22 @@ export class SpeedDeployService {
     const hostname = speedDomainIdentity(accessDomain);
     const [records, customHostname] = await Promise.all([
       this.dnsRecordsService.listRecords(zoneId),
-      this.findCustomHostname(zoneId, hostname).catch(() => null),
+      this.findCustomHostname(zoneId, hostname).catch((error) => {
+        if (error.statusCode === 404) {
+          return null;
+        }
+
+        throw error;
+      }),
     ]);
     const deleted = [];
+
+    if (customHostname?.id) {
+      await this.cloudflareClient.deleteAny(
+        `zones/${zoneId}/custom_hostnames/${customHostname.id}`
+      );
+      deleted.push({ type: "custom_hostname", id: customHostname.id, name: hostname });
+    }
 
     for (const record of records) {
       if (record.name !== hostname || record.comment !== accessDomainComment) {
@@ -256,13 +269,6 @@ export class SpeedDeployService {
 
       await this.dnsRecordsService.deleteRecord(zoneId, record.id);
       deleted.push({ type: "dns", id: record.id, name: record.name });
-    }
-
-    if (customHostname?.id) {
-      await this.cloudflareClient.deleteAny(
-        `zones/${zoneId}/custom_hostnames/${customHostname.id}`
-      );
-      deleted.push({ type: "custom_hostname", id: customHostname.id, name: hostname });
     }
 
     if (deleted.length === 0) {

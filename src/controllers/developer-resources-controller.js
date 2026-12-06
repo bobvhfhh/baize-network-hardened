@@ -49,7 +49,8 @@ export class DeveloperResourcesController {
     const resource = await this.developerResourcesService.getDetail(
       params.type,
       url.searchParams.get("accountId"),
-      params.resourceId
+      params.resourceId,
+      { cursor: url.searchParams.get("cursor") ?? undefined }
     );
     return { statusCode: 200, body: { resource } };
   };

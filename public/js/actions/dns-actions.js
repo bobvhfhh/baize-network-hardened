@@ -148,7 +148,9 @@ export function parseDnsBulkText(text) {
         type,
       };
 
-      if (proxiedValue !== undefined && proxiedValue !== "" && isBulkBoolean(proxiedValue)) {
+      if (type === "MX" && priorityValue === undefined && /^\d+$/.test(proxiedValue)) {
+        record.priority = proxiedValue;
+      } else if (proxiedValue !== undefined && proxiedValue !== "" && isBulkBoolean(proxiedValue)) {
         record.proxied = readBulkBoolean(proxiedValue);
       } else if (type === "MX" && proxiedValue !== undefined && priorityValue === undefined) {
         record.priority = proxiedValue;

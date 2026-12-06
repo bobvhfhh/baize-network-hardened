@@ -28,14 +28,11 @@ export class CredentialsController {
     const authenticated = setupState.panelUserRequired
       ? false
       : Boolean(sessionCredentials?.authenticated);
-    const activeCloudflareAccountId = this.cloudflareAccountService.resolveSelectedAccountId(
-      sessionCredentials?.activeCloudflareAccountId
-    );
     const activeCloudflareAccount = authenticated
-      ? this.cloudflareAccountService.getSafeAccount(activeCloudflareAccountId)
+      ? this.cloudflareAccountService.getSafeAccount(sessionCredentials?.activeCloudflareAccountId)
       : null;
     const accounts = authenticated
-      ? this.cloudflareAccountService.listSafe(activeCloudflareAccountId)
+      ? this.cloudflareAccountService.listSafe(activeCloudflareAccount?.id || "")
       : [];
 
     return {
@@ -47,7 +44,7 @@ export class CredentialsController {
         csrfToken: sessionCredentials?.csrfToken || "",
         email: authenticated ? activeCloudflareAccount?.email || "" : "",
         expiresAt: sessionCredentials?.expiresAt || "",
-        hasCredentials: authenticated && hasCloudflareAccounts,
+        hasCredentials: authenticated && hasCloudflareAccounts && Boolean(activeCloudflareAccount),
         loginRequired: panelLoginConfigured,
         setupRequired: setupState.setupRequired,
         setupState,

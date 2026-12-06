@@ -4,7 +4,7 @@
 
 本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。
 
-仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.4`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.5`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
 ## 功能
 
@@ -22,14 +22,18 @@
 | --- | --- |
 | 登录限流 | 统一用户名规范化；每个账号与来源地址组合默认 15 分钟 8 次，同一来源地址共 30 次，成功登录也计入地址预算 |
 | 限流存储 | 过期清理，每个限流器最多 10,000 个桶；满额时拒绝新桶，保留已有计数 |
-| Cloudflare 凭据 | 默认使用 API Token；单次请求只采用一种认证方式，拒绝 API 重定向，响应与错误信息过滤凭据 |
+| Cloudflare 凭据 | 默认使用 API Token；单次请求只采用一种认证方式，拒绝 API 重定向，响应与错误信息过滤凭据；已删除的账号选择可通过退出、重新登录或明确切换恢复 |
 | 加速配置 | 优选域名由用户填写；SaaS 回退源需属于当前 Zone，并已有开启代理的 A、AAAA 或 CNAME 记录 |
 | 默认入口 | 宿主机仅开放 `127.0.0.1:8443` 的 HTTPS 入口，远程管理通过 SSH 隧道 |
 | 公网入口 | 可选域名 HTTPS 配置，必须填写可信 IP/CIDR 白名单；未命中返回 403 |
-| 容器与密钥 | 应用以非 root 用户运行，根文件系统只读、移除 capabilities，数据库与加密密钥分卷保存 |
+| 容器与密钥 | 应用以非 root 用户运行，根文件系统只读、移除 capabilities，数据库与加密密钥分卷保存；启动前校验已有密文，密钥缺失或错误时拒绝启动 |
 | 来源与 Cookie | 本地来源固定到配置的 `HOST:PORT`，动态端口在监听后同步到路由校验；无效 `PUBLIC_ORIGIN` 拒绝启动；非回环监听强制 HTTPS 来源和 Secure Cookie |
 | Cloudflare 请求 | 请求超时覆盖响应头及完整响应体读取；到期立即使响应流失败并取消上游读取；流错误按上游网关错误处理 |
 | KV/R2 资源键 | 读取、保存与删除保留原始键名；控制字符键以 JSON 字符串显示和编辑，避免浏览器规范化后操作其他键 |
+| KV 列表 | 支持游标分页、空页后继续加载与失败重试；精确键名去重，切换资源后丢弃旧响应 |
+| Worker 绑定 | 名称区分大小写，变量与 Secret 值保留空白；代码上传保留已有绑定类型、兼容日期和标志，读取配置失败时停止上传 |
+| DNS 批量添加 | 先校验整批记录格式，再逐条提交 Cloudflare；MX 简写保留优先级 `0`、`1` |
+| 自动优化与删除 | 切换页面规则仅修改状态，防火墙仅管理面板标识规则；加速域名查询发生非 404 错误或主机名删除失败时保留 DNS |
 | 构建与运行 | Node、Caddy 镜像及 GitHub Actions 固定摘要或提交；本地构建、PR 与非发布 ref 的手动运行不推送镜像；`main` 与 `v*` 标签的 push 或手动运行可发布 |
 
 ## 界面预览
@@ -172,7 +176,15 @@ sh scripts/build-hardened.sh
 docker compose --env-file .env.image up -d --wait
 ```
 
-回退镜像时使用 `.env.image.previous`；涉及数据库格式变化时，同时恢复对应版本的数据和密钥。数据库备份、旧部署迁移及密钥权限要求见 [数据迁移与密钥](./DEPLOYMENT.md#数据迁移与密钥)。
+回退时先保存当前镜像配置，再将上一版恢复到日常使用的 `.env.image`：
+
+```bash
+cp .env.image .env.image.before-rollback
+cp .env.image.previous .env.image
+docker compose --env-file .env.image up -d --wait
+```
+
+涉及数据库格式变化时，同时恢复对应版本的数据和密钥。数据库备份、旧部署迁移及密钥权限要求见 [数据迁移与密钥](./DEPLOYMENT.md#数据迁移与密钥)。
 
 ### 数据卷与备份
 
@@ -228,11 +240,11 @@ npm test
 
 测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。`npm run check` 逐文件检查 `src`、`public`、`test` 和 `scripts` 中的 JavaScript，发现语法错误即以非零状态退出。
 
-**`0.1.1-hardened.4` 于 2026-12-06 的验证结果：**
+**`0.1.1-hardened.5` 于 2026-12-06 的验证结果：**
 
 | 验证 | 结果与条件 |
 | --- | --- |
-| Node.js 回归测试 | **115 项通过，0 失败**；官方 Node 24 容器、网络禁用、源码只读、非 root 运行 |
+| Node.js 回归测试 | **169 项通过，0 失败**（含子测试）；官方 Node 24.23.0 容器、网络禁用、源码只读、非 root 运行 |
 | 本地 Docker Compose 实测 | **13 项检查全部通过**；Linux/amd64、Docker Compose v5.8.1，核对运行包版本为本版，临时容器与卷已清理 |
 | HTTPS 与会话 | 本地 CA 证书校验、HTTPS 初始化、Secure Cookie、错误 Origin 拒绝、CSRF 拒绝、未登录业务请求拒绝 |
 | 数据与重启 | 无邮箱 API Token 初始化、凭据加密与独立密钥卷、重启后管理员和 Token 可读 |
@@ -241,6 +253,8 @@ npm test
 | 前端资源键 | Chromium 140 验证 **36 种键、108 次点击**保持原键，CR/NUL/LF 混合键通过表单往返；Node 测试覆盖读取、编辑与再次保存 |
 | 上游请求与发布 | Cloudflare 挂起响应体超时、未消费预取块到期失败、流错误和未使用响应清理有测试；PR CI 运行，只有 `main` 与 `v*` 标签可发布镜像 |
 | 语法与配置 | 逐文件语法检查、actionlint、两套 Compose 原生配置解析、补丁空白检查通过；隔离错误文件验证语法检查返回非零状态 |
+
+本轮三次复核的修复内容、来源核对与重现方法见[安全复核与验证记录](./docs/SECURITY-REVIEW.md)。Cloudflare 写操作通过本地模拟 API 回归，部署检查使用合成管理员和 API Token。
 
 ## 许可与致谢
 

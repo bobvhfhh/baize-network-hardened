@@ -686,9 +686,24 @@ export async function removeDeveloperResource(type, resourceId, accountId = "") 
   return readJson(response, "删除资源失败");
 }
 
-export async function fetchDeveloperResourceDetail(type, resourceId, accountId = "") {
+export async function fetchDeveloperResourceDetail(type, resourceId, accountId = "", options = {}) {
+  const params = new URLSearchParams();
+
+  if (accountId) {
+    params.set("accountId", accountId);
+  }
+
+  if (options.cursor !== undefined) {
+    if (typeof options.cursor !== "string") {
+      throw new Error("KV 分页 cursor 必须是字符串");
+    }
+
+    params.set("cursor", options.cursor);
+  }
+
+  const query = params.toString();
   const response = await apiFetch(
-    `/api/developer-resources/${encodeURIComponent(type)}/${encodeURIComponent(resourceId)}/detail${accountQuery(accountId)}`
+    `/api/developer-resources/${encodeURIComponent(type)}/${encodeURIComponent(resourceId)}/detail${query ? `?${query}` : ""}`
   );
   const payload = await readJson(response, "读取资源详情失败");
 

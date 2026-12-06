@@ -106,7 +106,6 @@ function findAutomationFirewallRule(rules, definition) {
   return (
     rules.find((rule) => rule.description === definition.description) ||
     rules.find((rule) => rule.filterDescription === definition.description) ||
-    rules.find((rule) => rule.expression === definition.expression) ||
     null
   );
 }
@@ -318,7 +317,7 @@ export class AutomationService {
     if (rule) {
       await this.cloudflareClient.patch(
         `zones/${zoneId}/pagerules/${rule.id}`,
-        makePageRulePayload(pattern, input.enabled ? "active" : "disabled")
+        { status: input.enabled ? "active" : "disabled" }
       );
     } else if (input.enabled) {
       await this.cloudflareClient.post(

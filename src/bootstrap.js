@@ -43,7 +43,9 @@ export function createContainer(config) {
   });
   const sqliteStore = new SqliteStore({
     databasePath: config.database.path,
-    secretKey: persistentSecretService.readOrCreate(),
+    secretKey: persistentSecretService.readOrCreate({
+      allowCreate: !SqliteStore.hasEncryptedData(config.database.path),
+    }),
   });
   const cloudflareAccountService = new CloudflareAccountService({
     store: sqliteStore,

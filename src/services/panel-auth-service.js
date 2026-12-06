@@ -173,7 +173,16 @@ function validatePanelUserSetupInput({
 }
 
 function validateCloudflareAccountsSetupInput(accounts = [], { maxAccounts = 10 } = {}) {
-  const normalizedAccounts = (Array.isArray(accounts) ? accounts : [])
+  const accountInputs = Array.isArray(accounts) ? accounts : [];
+
+  if (accountInputs.some((account) => !account || typeof account !== "object" || Array.isArray(account))) {
+    return {
+      error: "Cloudflare 账号条目必须是有效的账号对象。",
+      statusCode: 400,
+    };
+  }
+
+  const normalizedAccounts = accountInputs
     .map(normalizeCloudflareAccount)
     .filter((account) => account.apiToken || account.email || account.globalApiKey);
 

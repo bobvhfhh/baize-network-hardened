@@ -206,6 +206,7 @@ function createWorkersMock({ accountId, dnsRecords = [], zoneId, requests }) {
         result: {
           bindings: [{ name: "KV_CACHE", type: "kv_namespace" }],
           compatibility_date: "2026-01-01",
+          compatibility_flags: ["nodejs_compat"],
         },
       });
       return;
@@ -264,6 +265,9 @@ function createWorkersMock({ accountId, dnsRecords = [], zoneId, requests }) {
       assert.match(request.headers["content-type"] || "", /multipart\/form-data/);
       assert.match(body.text, /name="metadata"/);
       assert.match(body.text, /body_part|main_module/);
+      assert.match(body.text, /"keep_bindings":\["kv_namespace"\]/);
+      assert.match(body.text, /"compatibility_date":"2026-01-01"/);
+      assert.match(body.text, /"compatibility_flags":\["nodejs_compat"\]/);
       assert.match(body.text, /Hello from upload/);
       makeJsonResponse(response, 200, {
         success: true,
@@ -581,6 +585,7 @@ test("manages Workers scripts, subdomain, routes, and custom domains through Clo
         ["GET", `/accounts/${accountId}/workers/scripts/hello-worker/deployments`],
         ["GET", `/accounts/${accountId}/workers/scripts/hello-worker/secrets`],
         ["GET", `/accounts/${accountId}/queues`],
+        ["GET", `/accounts/${accountId}/workers/scripts/hello-worker/settings`],
         ["PUT", `/accounts/${accountId}/workers/scripts/hello-worker`],
         ["GET", `/zones/${zoneId}/workers/routes`],
         ["POST", `/zones/${zoneId}/workers/routes`],

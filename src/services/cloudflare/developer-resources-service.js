@@ -506,7 +506,7 @@ export class DeveloperResourcesService {
     return { accountId: resolved.accountId, type: resourceType, id: normalizedId };
   }
 
-  async getDetail(type, accountId = "", resourceId = "") {
+  async getDetail(type, accountId = "", resourceId = "", options = {}) {
     const resourceType = assertResourceType(type);
     const definition = definitions[resourceType];
     const resolved = await this.resolveAccountId(accountId);
@@ -559,10 +559,9 @@ export class DeveloperResourcesService {
 
     if (resourceType === "kv") {
       detail.item = await this.getKvNamespace(resolved.accountId, id);
-      detail.extras.keys = await this.listKvKeys(resolved.accountId, id).catch((error) => {
-        warnings.push(`Key 列表读取失败：${error.message}`);
-        return [];
-      });
+      const page = await this.listKvKeysPage(resolved.accountId, id, options);
+      detail.extras.keys = page.keys;
+      detail.extras.keysCursor = page.cursor;
       return detail;
     }
 
@@ -757,18 +756,37 @@ export class DeveloperResourcesService {
   }
 
   async listKvKeys(accountId, namespaceId, options = {}) {
+    const page = await this.listKvKeysPage(accountId, namespaceId, options);
+    return page.keys;
+  }
+
+  async listKvKeysPage(accountId, namespaceId, options = {}) {
     assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
+
+    if (options.cursor !== undefined && typeof options.cursor !== "string") {
+      throw new HttpError(400, "KV 分页 cursor 必须是字符串");
+    }
+
     const payload = await this.cloudflareClient.get(
       `accounts/${accountId}/storage/kv/namespaces/${namespaceId}/keys`,
       {
         prefix: options.prefix,
         cursor: options.cursor,
-        limit: options.limit || 50,
+        limit: Math.min(options.limit || 50, 50),
       }
     );
-    const keys = listFromPayload(payload, ["keys"]) || [];
+    const keys = listFromPayload(payload, ["keys"]);
+    const cursor = payload.result_info?.cursor;
 
-    return keys.map(normalizeKvKey);
+    if (!keys || (cursor !== undefined && typeof cursor !== "string")) {
+      throw new HttpError(502, "Cloudflare KV Key 分页返回格式异常");
+    }
+
+    if (cursor && cursor === options.cursor) {
+      throw new HttpError(502, "Cloudflare KV 返回重复 cursor，已停止加载");
+    }
+
+    return { keys: keys.map(normalizeKvKey), cursor: cursor || "" };
   }
 
   async getKvValue(accountId = "", namespaceId = "", key = "") {

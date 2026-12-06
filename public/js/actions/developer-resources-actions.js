@@ -107,6 +107,14 @@ function allTemplates() {
 }
 
 export function createDeveloperResourcesActions({ renderApp }) {
+  let detailRequestId = 0;
+  const kvCursorHistory = new WeakMap();
+
+  function isCurrentDetail(requestId, type, resourceId, accountId) {
+    return requestId === detailRequestId && activeType() === type &&
+      state.developerResourceActiveId === resourceId && activeAccountId() === accountId;
+  }
+
   async function ensureDeveloperResourcesLoaded() {
     const type = activeType();
 
@@ -136,6 +144,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
       return;
     }
 
+    detailRequestId += 1;
     state.developerResourceType = type;
     state.developerResourceLoading = true;
     state.developerResourceNotice = "";
@@ -177,6 +186,8 @@ export function createDeveloperResourcesActions({ renderApp }) {
       return;
     }
 
+    const requestId = ++detailRequestId;
+    const accountId = activeAccountId();
     state.developerResourceActiveId = resourceId;
     state.developerResourceDetail = null;
     state.developerResourceDetailLoading = true;
@@ -185,22 +196,94 @@ export function createDeveloperResourcesActions({ renderApp }) {
     renderApp();
 
     try {
-      state.developerResourceDetail = await fetchDeveloperResourceDetail(
+      const detail = await fetchDeveloperResourceDetail(
         type,
         resourceId,
-        activeAccountId()
+        accountId
       );
+
+      if (isCurrentDetail(requestId, type, resourceId, accountId)) {
+        state.developerResourceDetail = detail;
+        kvCursorHistory.set(detail, new Set());
+      }
     } catch (error) {
-      state.developerResourceDetailNotice = error.message;
+      if (isCurrentDetail(requestId, type, resourceId, accountId)) {
+        state.developerResourceDetailNotice = error.message;
+      }
     } finally {
-      state.developerResourceDetailLoading = false;
-      renderApp();
+      if (isCurrentDetail(requestId, type, resourceId, accountId)) {
+        state.developerResourceDetailLoading = false;
+        renderApp();
+      }
     }
   }
 
   function closeDeveloperResourceDetail() {
+    detailRequestId += 1;
     clearResourceDetail();
     renderApp();
+  }
+
+  async function loadMoreKvKeys() {
+    const detail = state.developerResourceDetail;
+    const cursor = detail?.extras?.keysCursor;
+
+    if (activeType() !== "kv" || !cursor || detail.extras.keysLoading ||
+        detail.extras.keysPaginationStopped || state.developerResourceDetailLoading) {
+      return;
+    }
+
+    const requestId = detailRequestId;
+    const resourceId = state.developerResourceActiveId;
+    const accountId = activeAccountId();
+    const current = () => isCurrentDetail(requestId, "kv", resourceId, accountId) &&
+      state.developerResourceDetail === detail;
+    const seen = kvCursorHistory.get(detail) || new Set();
+    kvCursorHistory.set(detail, seen);
+    detail.extras.keysLoading = true;
+    state.developerResourceDetailNotice = "";
+    renderApp();
+
+    try {
+      const page = await fetchDeveloperResourceDetail("kv", resourceId, accountId, { cursor });
+
+      if (!current()) {
+        return;
+      }
+
+      const nextCursor = page.extras?.keysCursor ?? "";
+      const keys = page.extras?.keys;
+
+      if (typeof nextCursor !== "string" || !Array.isArray(keys)) {
+        throw new Error("Cloudflare KV Key 分页返回格式异常");
+      }
+
+      if (nextCursor && (nextCursor === cursor || seen.has(nextCursor))) {
+        detail.extras.keysPaginationStopped = true;
+        throw new Error("Cloudflare KV 返回重复 cursor，已停止加载");
+      }
+
+      const combined = new Map((detail.extras.keys || []).map((key) => [key.name, key]));
+
+      for (const key of keys) {
+        if (!combined.has(key.name)) {
+          combined.set(key.name, key);
+        }
+      }
+
+      seen.add(cursor);
+      detail.extras.keys = [...combined.values()];
+      detail.extras.keysCursor = nextCursor;
+    } catch (error) {
+      if (current()) {
+        state.developerResourceDetailNotice = error.message;
+      }
+    } finally {
+      if (current()) {
+        detail.extras.keysLoading = false;
+        renderApp();
+      }
+    }
   }
 
   async function submitPagesBuildConfig(event) {
@@ -590,6 +673,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
     deleteWorkerTemplate,
     ensureDeveloperResourcesLoaded,
     loadDeveloperResources,
+    loadMoreKvKeys,
     openDeveloperResourceCreateModal,
     openDeveloperResourceDetail,
     openWorkerTemplateModal,

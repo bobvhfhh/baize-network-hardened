@@ -1,4 +1,4 @@
-export const githubIssueUrl = "https://github.com/baize-projects/network/issues/new";
+export const githubIssueUrl = "https://github.com/bobvhfhh/baize-network-hardened/issues/new";
 
 export const navItems = [
   ["domain", "globe", "域名管理"],

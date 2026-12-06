@@ -354,18 +354,19 @@ export function createWorkersActions({ renderApp }) {
     event.preventDefault();
     const formData = readForm("#worker-binding-form");
     const type = String(formData.get("type") || "plain_text");
-    const name = String(formData.get("name") || "").trim().toUpperCase();
-    const value = String(formData.get("value") || "").trim();
+    const name = String(formData.get("name") ?? "");
+    const value = String(formData.get("value") ?? "");
+    const resourceValue = value.trim();
     const currentBindings = state.workersActiveDetail?.settings?.bindings || [];
     const binding = {
       type,
       name,
       text: value,
-      namespaceId: value,
-      databaseId: value,
-      bucketName: value,
-      queueName: value,
-      service: value,
+      namespaceId: resourceValue,
+      databaseId: resourceValue,
+      bucketName: resourceValue,
+      queueName: resourceValue,
+      service: resourceValue,
     };
 
     state.workersPendingKey = "binding";
@@ -392,7 +393,7 @@ export function createWorkersActions({ renderApp }) {
   async function submitWorkerSecret(event) {
     event.preventDefault();
     const formData = readForm("#worker-secret-form");
-    const name = String(formData.get("name") || "").trim().toUpperCase();
+    const name = String(formData.get("name") ?? "");
     const value = String(formData.get("value") || "");
 
     state.workersPendingKey = "secret";

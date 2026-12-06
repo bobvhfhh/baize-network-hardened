@@ -149,10 +149,12 @@ export class DnsRecordsService {
       throw new HttpError(400, `单次最多批量添加 ${maxBulkRecords} 条 DNS 记录`);
     }
 
+    const normalizedInputs = inputs.map((input) => normalizeRecordInput(input));
     const records = [];
 
-    for (const input of inputs) {
-      records.push(await this.createRecord(zoneId, input));
+    for (const input of normalizedInputs) {
+      const payload = await this.cloudflareClient.post(`zones/${zoneId}/dns_records`, input);
+      records.push(normalizeDnsRecord(payload.result));
     }
 
     return records;

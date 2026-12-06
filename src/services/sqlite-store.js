@@ -1,9 +1,35 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { SecretBox } from "./secret-box.js";
 import { hasCloudflareCredentials, normalizeCloudflareCredentials } from "./cloudflare-credentials.js";
+import { encryptionKeyRecoveryMessage } from "./persistent-secret-service.js";
+
+const encryptedColumns = {
+  panel_user: ["totp_secret"],
+  cloudflare_accounts: ["global_api_key", "api_token"],
+};
+
+function* encryptedValues(database) {
+  for (const [table, candidates] of Object.entries(encryptedColumns)) {
+    const columns = database.prepare(`PRAGMA table_info(${table})`).all();
+
+    for (const column of candidates) {
+      if (!columns.some((entry) => entry.name === column)) {
+        continue;
+      }
+
+      const rows = database.prepare(
+        `SELECT ${column} AS value FROM ${table} WHERE substr(${column}, 1, 7) = 'enc:v1:'`
+      );
+
+      for (const row of rows.iterate()) {
+        yield row.value;
+      }
+    }
+  }
+}
 
 function nowIso() {
   return new Date().toISOString();
@@ -51,6 +77,24 @@ function rowToCloudflareAccount(row, secretBox) {
 }
 
 export class SqliteStore {
+  static hasEncryptedData(databasePath) {
+    if (!existsSync(databasePath)) {
+      return false;
+    }
+
+    const database = new DatabaseSync(databasePath, { readOnly: true });
+
+    try {
+      for (const value of encryptedValues(database)) {
+        return true;
+      }
+
+      return false;
+    } finally {
+      database.close();
+    }
+  }
+
   constructor({ databasePath, secretKey = "" }) {
     this.databasePath = databasePath;
     this.secretBox = new SecretBox({
@@ -58,9 +102,26 @@ export class SqliteStore {
     });
     mkdirSync(dirname(databasePath), { recursive: true });
     this.database = new DatabaseSync(databasePath);
-    this.database.exec("PRAGMA journal_mode = WAL");
-    this.database.exec("PRAGMA foreign_keys = ON");
-    this.migrate();
+
+    try {
+      this.validateEncryptionKey();
+      this.database.exec("PRAGMA journal_mode = WAL");
+      this.database.exec("PRAGMA foreign_keys = ON");
+      this.migrate();
+    } catch (error) {
+      this.database.close();
+      throw error;
+    }
+  }
+
+  validateEncryptionKey() {
+    for (const value of encryptedValues(this.database)) {
+      try {
+        this.secretBox.decrypt(value);
+      } catch {
+        throw new Error(encryptionKeyRecoveryMessage);
+      }
+    }
   }
 
   migrate() {

@@ -212,8 +212,8 @@ function renderBindingsPanel() {
           </select>
         </label>
         <label class="workers-field">
-          <span>绑定名</span>
-          <input name="name" placeholder="APP_CONFIG" />
+          <span>绑定名（区分大小写）</span>
+          <input name="name" placeholder="APP_CONFIG" autocapitalize="none" spellcheck="false" />
         </label>
         <label class="workers-field">
           <span>值 / 资源 ID</span>
@@ -252,8 +252,8 @@ function renderSecretsPanel() {
       </div>
       <form class="workers-inline-form" id="worker-secret-form">
         <label class="workers-field">
-          <span>名称</span>
-          <input name="name" placeholder="API_TOKEN" />
+          <span>名称（区分大小写）</span>
+          <input name="name" placeholder="API_TOKEN" autocapitalize="none" spellcheck="false" />
         </label>
         <label class="workers-field">
           <span>Secret 值</span>

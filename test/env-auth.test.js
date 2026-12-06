@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -146,6 +146,28 @@ test("SetupGuardService persists generated setup token and removes it after setu
     assert.equal((await stat(tokenPath)).mode & 0o777, 0o600);
     assert.equal(service.cleanupInitialSetupToken(), true);
     await assert.rejects(readFile(tokenPath, "utf8"), /ENOENT/);
+  } finally {
+    await rm(dir, { force: true, recursive: true });
+  }
+});
+
+test("SetupGuardService restricts existing token files before replacing their contents", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "cf-panel-setup-permissions-"));
+  const tokenPath = join(dir, "setup-token.txt");
+  const service = new SetupGuardService({ tokenPath });
+
+  try {
+    await writeFile(tokenPath, "previous-setup-token\n");
+    await chmod(tokenPath, 0o644);
+    assert.equal((await stat(tokenPath)).mode & 0o777, 0o644);
+
+    assert.equal(service.persistForInitialSetup(), true);
+    assert.equal((await stat(tokenPath)).mode & 0o777, 0o600);
+    assert.equal((await readFile(tokenPath, "utf8")).trim(), service.token);
+
+    const configured = new SetupGuardService({ token: "configured-setup-token", tokenPath });
+    assert.equal(configured.persistForInitialSetup(), false);
+    assert.equal((await readFile(tokenPath, "utf8")).trim(), service.token);
   } finally {
     await rm(dir, { force: true, recursive: true });
   }
@@ -306,6 +328,38 @@ test("PanelAuthService ignores empty preset Cloudflare account rows during setup
     assert.equal(accountResult.accounts.length, 1);
     assert.equal(store.listCloudflareAccounts().length, 1);
     assert.equal(store.getCloudflareAccount().email, "first@example.com");
+  });
+});
+
+test("PanelAuthService rejects malformed account entries before inserting any setup accounts", async () => {
+  await withStore((store) => {
+    const secret = generateTotpSecret();
+    const service = new PanelAuthService({ store });
+    const userResult = service.createPanelUserSetup({
+      password: "panel-password",
+      totpCode: makeTotp(secret),
+      totpSecret: secret,
+      username: "operator",
+    });
+    const account = { apiToken: "synthetic-setup-api-token", authType: "api_token" };
+    assert.equal(userResult.statusCode, 201);
+
+    for (const malformedEntry of [null, [], "invalid", 1, true]) {
+      const result = service.createCloudflareAccountsSetup({ accounts: [account, malformedEntry] });
+      assert.equal(result.statusCode, 400);
+      assert.equal(store.hasCloudflareAccounts(), false);
+      assert.deepEqual(store.listCloudflareAccounts(), []);
+      assert.equal(store.hasPanelUser(), true);
+    }
+
+    const result = service.createCloudflareAccountsSetup({
+      accounts: [account, {}, { apiToken: " ", cfApiKey: " ", cfEmail: " " }],
+    });
+    assert.equal(result.statusCode, 201);
+    assert.equal(result.accounts.length, 1);
+    assert.equal(store.listCloudflareAccounts().length, 1);
+    assert.equal(store.getCloudflareAccount().apiToken, account.apiToken);
+    assert.equal(service.getSetupState().setupRequired, false);
   });
 });
 

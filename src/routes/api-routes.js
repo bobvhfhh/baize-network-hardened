@@ -746,17 +746,22 @@ export function createApiRouter({
         const isSetupRoute = context.url.pathname.startsWith("/api/setup/");
         const setupRequired = Boolean(panelAuthService?.getSetupState?.().setupRequired);
         const requiresPanelLogin = !setupRequired && panelAuthService?.isConfigured() && !isSessionRoute && !isSetupRoute;
-        const selectedAccountId = cloudflareAccountService?.resolveSelectedAccountId(
-          sessionCredentials?.activeCloudflareAccountId
-        );
-        const cloudflareCredentials =
-          sessionCredentials && hasCloudflareCredentials(sessionCredentials)
-            ? sessionCredentials
-            : cloudflareAccountService?.getCredentials(selectedAccountId);
-        const credentials =
-          requiresPanelLogin && !sessionCredentials?.authenticated
-            ? null
-            : cloudflareCredentials;
+        let credentials = null;
+
+        if (!isSessionRoute && !isSetupRoute) {
+          const selectedAccountId = cloudflareAccountService?.resolveSelectedAccountId(
+            sessionCredentials?.activeCloudflareAccountId
+          );
+          const cloudflareCredentials =
+            sessionCredentials && hasCloudflareCredentials(sessionCredentials)
+              ? sessionCredentials
+              : cloudflareAccountService?.getCredentials(selectedAccountId);
+          credentials =
+            requiresPanelLogin && !sessionCredentials?.authenticated
+              ? null
+              : cloudflareCredentials;
+        }
+
         const executeHandler = () => handler({ ...context, credentials, params: match.params });
 
         try {

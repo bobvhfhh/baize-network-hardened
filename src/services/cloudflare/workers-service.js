@@ -2,7 +2,7 @@ import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
 
 const workerNamePattern = /^[a-z0-9-]+$/;
-const bindingNamePattern = /^[A-Z][A-Z0-9_]{0,63}$/;
+const bindingNamePattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const maxWorkerScriptBytes = 1024 * 1024;
 const preferredRouteComment = "Worker 优选域名";
 
@@ -104,6 +104,30 @@ function normalizeSettings(settings = {}) {
   };
 }
 
+function assertUploadSettings(settings) {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+    throw new HttpError(502, "Cloudflare Worker settings 返回格式异常，已停止上传");
+  }
+
+  if (settings.bindings !== undefined && !Array.isArray(settings.bindings)) {
+    throw new HttpError(502, "Cloudflare Worker bindings 返回格式异常，已停止上传");
+  }
+
+  if (settings.compatibility_flags !== undefined && (
+    !Array.isArray(settings.compatibility_flags) ||
+    settings.compatibility_flags.some((flag) => typeof flag !== "string")
+  )) {
+    throw new HttpError(502, "Cloudflare Worker 兼容 flags 返回格式异常，已停止上传");
+  }
+
+  if (settings.compatibility_date !== undefined && (
+    typeof settings.compatibility_date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(settings.compatibility_date)
+  )) {
+    throw new HttpError(502, "Cloudflare Worker 兼容日期返回格式异常，已停止上传");
+  }
+}
+
 function normalizeSecret(secret = {}) {
   return {
     name: secret.name || "",
@@ -141,10 +165,10 @@ function normalizeQueue(queue = {}) {
 }
 
 function assertBindingName(value) {
-  const name = String(value || "").trim().toUpperCase();
+  const name = String(value ?? "");
 
   if (!bindingNamePattern.test(name)) {
-    throw new HttpError(400, "绑定名称只能包含大写字母、数字和下划线，且必须以字母开头");
+    throw new HttpError(400, "绑定名称区分大小写，只能包含字母、数字和下划线，且必须以字母开头，长度不能超过 64");
   }
 
   return name;
@@ -178,14 +202,16 @@ function normalizeBinding(input = {}) {
   }
 
   if (type === "kv_namespace") {
-    assertCloudflareResourceId(input.namespaceId || input.namespace_id, "KV 命名空间 ID");
-    binding.namespace_id = input.namespaceId || input.namespace_id;
+    const namespaceId = String(input.namespaceId ?? input.namespace_id ?? "").trim();
+    assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
+    binding.namespace_id = namespaceId;
     return binding;
   }
 
   if (type === "d1") {
-    assertCloudflareResourceId(input.databaseId || input.id, "D1 数据库 ID");
-    binding.id = input.databaseId || input.id;
+    const databaseId = String(input.databaseId ?? input.id ?? "").trim();
+    assertCloudflareResourceId(databaseId, "D1 数据库 ID");
+    binding.id = databaseId;
     return binding;
   }
 
@@ -301,16 +327,16 @@ function currentCompatibilityDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function buildWorkerUploadForm(script, compatibilityDate) {
+function buildWorkerUploadForm(script, { compatibilityDate, compatibilityFlags, keepBindings }) {
   const formData = new FormData();
   const isModule = hasModuleSyntax(script);
   const scriptPartName = isModule ? "worker.js" : "script";
-  const metadata = isModule
-    ? {
-        main_module: scriptPartName,
-        compatibility_date: compatibilityDate || currentCompatibilityDate(),
-      }
-    : { body_part: scriptPartName };
+  const metadata = {
+    ...(isModule ? { main_module: scriptPartName } : { body_part: scriptPartName }),
+    ...(compatibilityDate ? { compatibility_date: compatibilityDate } : {}),
+    compatibility_flags: compatibilityFlags,
+    keep_bindings: keepBindings,
+  };
 
   formData.append(
     "metadata",
@@ -567,7 +593,32 @@ export class WorkersService {
     const resolved = await this.resolveAccountId(accountId);
     const workerName = assertWorkerName(scriptName);
     const script = assertScriptContent(input.script ?? defaultWorkerScript);
-    const formData = buildWorkerUploadForm(script, input.compatibilityDate);
+    const currentSettings = await this.getSettings(resolved.accountId, workerName, { strict: true }).catch((error) => {
+      if (error.statusCode === 404) {
+        return null;
+      }
+
+      throw error;
+    });
+    const requestedCompatibilityDate = String(input.compatibilityDate ?? "").trim();
+
+    if (requestedCompatibilityDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedCompatibilityDate)) {
+      throw new HttpError(400, "兼容日期格式应为 YYYY-MM-DD");
+    }
+
+    const keepBindings = [...new Set((currentSettings?.bindings || []).map((binding) => {
+      if (!binding || typeof binding.type !== "string" || !binding.type) {
+        throw new HttpError(502, "Cloudflare Worker 绑定类型返回格式异常，已停止上传");
+      }
+
+      return binding.type;
+    }))];
+    const formData = buildWorkerUploadForm(script, {
+      compatibilityDate: requestedCompatibilityDate || currentSettings?.compatibilityDate ||
+        (currentSettings ? "" : currentCompatibilityDate()),
+      compatibilityFlags: currentSettings?.compatibilityFlags || [],
+      keepBindings,
+    });
     const payload = await this.cloudflareClient.putMultipart(
       `accounts/${resolved.accountId}/workers/scripts/${workerName}`,
       formData
@@ -590,12 +641,16 @@ export class WorkersService {
     return { accountId: resolved.accountId, id: workerName };
   }
 
-  async getSettings(accountId, scriptName) {
+  async getSettings(accountId, scriptName, { strict = false } = {}) {
     assertCloudflareId(accountId, "账号 ID");
     const workerName = assertWorkerName(scriptName);
     const payload = await this.cloudflareClient.get(
       `accounts/${accountId}/workers/scripts/${workerName}/settings`
     );
+
+    if (strict) {
+      assertUploadSettings(payload?.result);
+    }
 
     return normalizeSettings(payload.result || {});
   }
@@ -633,7 +688,7 @@ export class WorkersService {
     const resolved = await this.resolveAccountId(accountId);
     const workerName = assertWorkerName(scriptName);
     const name = assertBindingName(input.name);
-    const text = String(input.text || input.value || "");
+    const text = String(input.text ?? input.value ?? "");
 
     if (!text) {
       throw new HttpError(400, "Secret 值不能为空");

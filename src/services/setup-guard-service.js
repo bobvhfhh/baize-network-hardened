@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fchmodSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 function normalize(value) {
@@ -41,7 +41,14 @@ export class SetupGuardService {
     }
 
     mkdirSync(dirname(this.tokenPath), { recursive: true });
-    writeFileSync(this.tokenPath, `${this.token}\n`, { encoding: "utf8", mode: 0o600 });
+    const tokenFd = openSync(this.tokenPath, "w", 0o600);
+
+    try {
+      fchmodSync(tokenFd, 0o600);
+      writeFileSync(tokenFd, `${this.token}\n`, { encoding: "utf8" });
+    } finally {
+      closeSync(tokenFd);
+    }
 
     return true;
   }
