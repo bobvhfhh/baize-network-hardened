@@ -8,7 +8,7 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.5` |
+| 当前版本 | `0.1.1-hardened.6` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
@@ -36,6 +36,10 @@
 - 自动优化仅更新已有页面规则状态，不按相同表达式接管用户防火墙规则；加速域名查询发生非 404 错误或主机名删除失败时停止删除 DNS。
 - 初始化口令写入前收紧旧文件权限，账号批次拒绝无效条目并保留空白表单草稿行为。
 - KV 详情支持游标分页，空页仍可继续加载；按精确键名去重，拒绝游标循环，并丢弃关闭详情或切换资源后的旧响应。
+- Worker 列表、编辑器、路由和异步写入核对会话、账号、资源及请求序号，旧响应不再污染当前页面或释放新操作的锁。
+- KV、R2、D1、Pages、Tunnel 的读取和保存绑定原资源，关闭或切换时清空 KV 草稿与 Tunnel Token，切账号时先移除旧列表。
+- Cloudflare JSON 错误或损坏响应返回失败；KV 写入读取 JSON 确认，异常资源分页循环及时停止，每次列表请求最多 1000 页。
+- 普通 JSON 请求要求顶层对象；DNS 批量格式保持兼容，嵌套记录、字段与删除 ID 在整批写入前校验。
 
 首批加固实现提交为 [`453645921b3629e6ad020922acc9d9c482c0ee06`](https://github.com/bobvhfhh/baize-network-hardened/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交继续修复问题并完善测试、部署与文档；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/baize-network-hardened/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
 

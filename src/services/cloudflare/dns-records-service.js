@@ -14,6 +14,20 @@ function assertCloudflareId(value, label, pattern = zoneIdPattern) {
 }
 
 function normalizeRecordInput(input, { partial = false } = {}) {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "DNS 记录必须是有效的记录对象");
+  }
+
+  for (const field of ["type", "currentType", "name", "content", "comment", "ttl", "priority"]) {
+    if (input[field] !== null && typeof input[field] === "object") {
+      throw new HttpError(400, `DNS 记录字段 ${field} 不能是对象或数组`);
+    }
+  }
+
+  if (input.proxied !== undefined && typeof input.proxied !== "boolean") {
+    throw new HttpError(400, "DNS 记录字段 proxied 必须是布尔值");
+  }
+
   const record = {};
   const type = String(input.type || "").trim().toUpperCase();
 
@@ -70,7 +84,7 @@ function normalizeRecordInput(input, { partial = false } = {}) {
   }
 
   if (input.proxied !== undefined && proxiableRecordTypes.has(effectiveType)) {
-    record.proxied = Boolean(input.proxied);
+    record.proxied = input.proxied;
   }
 
   if (input.comment !== undefined) {
@@ -239,7 +253,11 @@ export class DnsRecordsService {
       throw new HttpError(400, `单次最多批量删除 ${maxBulkRecords} 条 DNS 记录`);
     }
 
-    const uniqueRecordIds = [...new Set(recordIds.map((recordId) => String(recordId || "").trim()))];
+    if (recordIds.some((recordId) => typeof recordId !== "string")) {
+      throw new HttpError(400, "DNS 记录 ID 必须是字符串");
+    }
+
+    const uniqueRecordIds = [...new Set(recordIds.map((recordId) => recordId.trim()))];
 
     for (const recordId of uniqueRecordIds) {
       assertCloudflareId(recordId, "DNS 记录 ID", recordIdPattern);

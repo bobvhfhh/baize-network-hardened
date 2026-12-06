@@ -6,6 +6,7 @@ import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.
 const resourceTypes = new Set(["pages", "d1", "r2", "kv", "tunnels"]);
 const resourceNamePattern = /^[a-z0-9][a-z0-9._-]{0,62}$/i;
 const r2BucketNamePattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+const maxResourceListPages = 1000;
 
 function assertResourceType(type) {
   const normalizedType = String(type || "").trim().toLowerCase();
@@ -117,6 +118,22 @@ function encodeR2ObjectKey(key) {
 
 async function discardResponseBody(response) {
   await response?.body?.cancel().catch(() => {});
+}
+
+async function assertKvWriteResponse(response) {
+  try {
+    const payload = await response.json();
+
+    if (payload?.success !== true) {
+      throw new HttpError(502, "Cloudflare KV 写入响应异常或操作失败。");
+    }
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+
+    throw new HttpError(502, "Cloudflare KV 写入响应异常或操作失败。");
+  }
 }
 
 function normalizePagesDeployment(deployment = {}) {
@@ -432,8 +449,13 @@ export class DeveloperResourcesService {
     let page = 1;
     let totalPages = 1;
     let cursor = "";
+    const seenCursors = new Set();
 
     do {
+      if (page > maxResourceListPages) {
+        throw new HttpError(502, `Cloudflare 资源列表超过 ${maxResourceListPages} 页，已停止加载。`);
+      }
+
       const payload = await this.cloudflareClient.get(definition.listPath(accountId), {
         page,
         per_page: definition.perPage || this.perPage,
@@ -454,7 +476,12 @@ export class DeveloperResourcesService {
         payload.result_info?.cursors?.after ||
         "";
 
-      if (nextCursor && nextCursor !== cursor) {
+      if (nextCursor) {
+        if (typeof nextCursor !== "string" || seenCursors.has(nextCursor)) {
+          throw new HttpError(502, "Cloudflare 资源列表返回无效或重复 cursor，已停止加载。");
+        }
+
+        seenCursors.add(nextCursor);
         cursor = nextCursor;
         page += 1;
         totalPages = page;
@@ -818,7 +845,7 @@ export class DeveloperResourcesService {
       value,
       { "Content-Type": "text/plain; charset=utf-8" }
     );
-    await discardResponseBody(response);
+    await assertKvWriteResponse(response);
 
     return { accountId: resolved.accountId, namespaceId, key };
   }

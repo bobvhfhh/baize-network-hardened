@@ -101,6 +101,7 @@ function resetModalState() {
   state.workersPendingKey = "";
   state.workersRoutes = [];
   state.workersRoutesLoading = false;
+  state.workersTailInfo = null;
   state.workersDeleteName = "";
   state.workersDeleteConfirm = "";
   state.workersPreferredZoneId = "";
@@ -121,6 +122,91 @@ function validateWorkerName(name) {
 }
 
 export function createWorkersActions({ renderApp }) {
+  let listGeneration = 0;
+  let modalGeneration = 0;
+  let routesGeneration = 0;
+  let savingOwner = null;
+  let pendingOwner = null;
+  const operationOwners = new Map();
+
+  function captureAccountIdentity() {
+    return {
+      accountId: activeAccountId(),
+      cloudflareDataGeneration: state.cloudflareDataGeneration,
+      activeCloudflareAccountId: state.activeCloudflareAccountId,
+      csrfToken: state.csrfToken,
+    };
+  }
+
+  function isSessionCurrent(identity) {
+    return identity.cloudflareDataGeneration === state.cloudflareDataGeneration &&
+      identity.activeCloudflareAccountId === state.activeCloudflareAccountId &&
+      identity.csrfToken === state.csrfToken;
+  }
+
+  function captureModalIdentity() {
+    return {
+      ...captureAccountIdentity(),
+      modalGeneration,
+      modal: state.workersModal,
+      workerName: state.workersModal === "delete" ? state.workersDeleteName : activeWorkerName(),
+    };
+  }
+
+  function isModalCurrent(identity) {
+    const workerName = state.workersModal === "delete" ? state.workersDeleteName : activeWorkerName();
+    return isSessionCurrent(identity) && identity.accountId === activeAccountId() &&
+      identity.modalGeneration === modalGeneration && identity.modal === state.workersModal &&
+      identity.workerName === workerName;
+  }
+
+  function resetWorkerModal() {
+    modalGeneration += 1;
+    routesGeneration += 1;
+    savingOwner = null;
+    pendingOwner = null;
+    operationOwners.clear();
+    resetModalState();
+  }
+
+  async function updateWorker({ key, saving = false, requestKey = key || "script", perform, apply, selectionCurrent = () => true }) {
+    const identity = captureModalIdentity();
+    const owner = Symbol("worker operation");
+    operationOwners.set(requestKey, owner);
+    const isOperationCurrent = () => isModalCurrent(identity) && operationOwners.get(requestKey) === owner;
+    const isCurrent = () => isOperationCurrent() && selectionCurrent();
+    if (saving) {
+      savingOwner = owner;
+      state.workersSaving = true;
+    } else {
+      pendingOwner = owner;
+      state.workersPendingKey = key;
+    }
+    renderApp();
+
+    try {
+      const payload = await perform(identity);
+      if (isCurrent()) {
+        await apply(payload, identity, isCurrent);
+      }
+    } catch (error) {
+      if (isCurrent()) {
+        setNotice(error.message);
+      }
+    } finally {
+      if (isOperationCurrent()) {
+        if (saving && savingOwner === owner) {
+          savingOwner = null;
+          state.workersSaving = false;
+        } else if (!saving && pendingOwner === owner) {
+          pendingOwner = null;
+          state.workersPendingKey = "";
+        }
+        renderApp();
+      }
+    }
+  }
+
   async function ensureWorkersLoaded() {
     if (state.mainSection !== "workers" || state.view !== "domains") {
       return;
@@ -131,29 +217,50 @@ export function createWorkersActions({ renderApp }) {
     }
   }
 
-  async function loadWorkers() {
+  async function loadWorkers({ noticeIdentity = null, noticeCurrent = () => true } = {}) {
+    const identity = captureAccountIdentity();
+    const noticeOwner = noticeIdentity || captureModalIdentity();
+    const generation = ++listGeneration;
+    let selectionAccountId = identity.accountId;
+    const isCurrent = () => generation === listGeneration && isSessionCurrent(identity) &&
+      selectionAccountId === activeAccountId();
+    const canSetNotice = () => isModalCurrent(noticeOwner) && noticeCurrent();
     state.workersLoading = true;
-    state.workersNotice = "";
+    if (canSetNotice()) {
+      state.workersNotice = "";
+    }
     renderApp();
 
     try {
-      applyWorkersPayload(await fetchWorkers(activeAccountId()));
+      const payload = await fetchWorkers(identity.accountId);
+      if (isCurrent()) {
+        applyWorkersPayload(payload);
+        selectionAccountId = activeAccountId();
+      }
     } catch (error) {
-      setNotice(error.message);
+      if (isCurrent() && canSetNotice()) {
+        setNotice(error.message);
+      }
     } finally {
-      state.workersLoading = false;
-      renderApp();
+      if (isCurrent()) {
+        state.workersLoading = false;
+        renderApp();
+      }
     }
   }
 
   async function changeWorkersAccount(event) {
     state.workersAccountId = String(event.target.value || "");
+    state.workersList = [];
+    state.workersDomains = [];
+    state.workersWarnings = [];
     state.workersLoaded = false;
-    resetModalState();
+    resetWorkerModal();
     await loadWorkers();
   }
 
   function openCreateWorkerModal() {
+    resetWorkerModal();
     state.workersModal = "create";
     state.workersActiveName = "";
     state.workersActiveDetail = null;
@@ -163,7 +270,7 @@ export function createWorkersActions({ renderApp }) {
   }
 
   function closeWorkersModal() {
-    resetModalState();
+    resetWorkerModal();
     renderApp();
   }
 
@@ -186,19 +293,35 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
+    let identity = captureModalIdentity();
+    const owner = Symbol("create worker");
+    savingOwner = owner;
     state.workersSaving = true;
     renderApp();
 
     try {
-      await createWorker({ accountId: activeAccountId(), name, script });
-      resetModalState();
-      await loadWorkers();
-      setNotice(`Worker "${name}" 创建成功。若 Cloudflare 显示“非活动”，表示未绑定到域，但已可通过 workers.dev 访问。`);
+      await createWorker({ accountId: identity.accountId, name, script });
+      if (!isModalCurrent(identity)) {
+        return;
+      }
+      resetWorkerModal();
+      identity = captureModalIdentity();
+      await loadWorkers({ noticeIdentity: identity });
+      if (isModalCurrent(identity)) {
+        setNotice(`Worker "${name}" 创建成功。若 Cloudflare 显示“非活动”，表示未绑定到域，但已可通过 workers.dev 访问。`);
+      }
     } catch (error) {
-      setNotice(error.message);
+      if (isModalCurrent(identity)) {
+        setNotice(error.message);
+      }
     } finally {
-      state.workersSaving = false;
-      renderApp();
+      if (isModalCurrent(identity)) {
+        if (savingOwner === owner) {
+          savingOwner = null;
+          state.workersSaving = false;
+        }
+        renderApp();
+      }
     }
   }
 
@@ -207,6 +330,7 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
+    resetWorkerModal();
     state.workersModal = "edit";
     state.workersActiveName = workerName;
     state.workersActiveTab = tab;
@@ -218,19 +342,28 @@ export function createWorkersActions({ renderApp }) {
     state.workersDomainZoneId = state.workersDomainZoneId || firstZoneId();
     state.workersPreferredZoneId = state.workersPreferredZoneId || state.workersRouteZoneId;
     state.workersNotice = "";
+    const identity = captureModalIdentity();
     renderApp();
 
     try {
-      state.workersActiveDetail = await fetchWorker(workerName, activeAccountId());
-      state.workersScript = state.workersActiveDetail.script || "";
+      const detail = await fetchWorker(identity.workerName, identity.accountId);
+      if (!isModalCurrent(identity)) {
+        return;
+      }
+      state.workersActiveDetail = detail;
+      state.workersScript = detail.script || "";
       if (state.workersActiveTab === "domain") {
         await loadWorkerRoutes({ render: false });
       }
     } catch (error) {
-      setNotice(error.message);
+      if (isModalCurrent(identity)) {
+        setNotice(error.message);
+      }
     } finally {
-      state.workersLoadingDetail = false;
-      renderApp();
+      if (isModalCurrent(identity)) {
+        state.workersLoadingDetail = false;
+        renderApp();
+      }
     }
   }
 
@@ -254,71 +387,76 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
-    state.workersSaving = true;
-    renderApp();
-
-    try {
-      const payload = await saveWorkerScript(activeWorkerName(), {
-        accountId: activeAccountId(),
+    await updateWorker({
+      saving: true,
+      perform: (identity) => saveWorkerScript(identity.workerName, {
+        accountId: identity.accountId,
         script,
-      });
-      state.workersScript = script;
-      await loadWorkers();
-      setNotice(`Worker "${payload.worker?.name || activeWorkerName()}" 已保存并部署`);
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersSaving = false;
-      renderApp();
-    }
+      }),
+      async apply(payload, identity, isCurrent) {
+        state.workersScript = script;
+        await loadWorkers({ noticeIdentity: identity, noticeCurrent: isCurrent });
+        if (isCurrent()) {
+          setNotice(`Worker "${payload.worker?.name || identity.workerName}" 已保存并部署`);
+        }
+      },
+    });
   }
 
   async function toggleWorkerSubdomain(event) {
     const enabled = event.currentTarget.checked;
 
-    state.workersPendingKey = "subdomain";
-    renderApp();
-
-    try {
-      const payload = await saveWorkerSubdomain(activeWorkerName(), {
-        accountId: activeAccountId(),
+    await updateWorker({
+      key: "subdomain",
+      perform: (identity) => saveWorkerSubdomain(identity.workerName, {
+        accountId: identity.accountId,
         enabled,
         previewsEnabled: enabled,
-      });
-      state.workersActiveDetail = {
-        ...state.workersActiveDetail,
-        subdomain: payload.subdomain,
-      };
-      setNotice(enabled ? "workers.dev 子域已启用" : "workers.dev 子域已禁用");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+      }),
+      apply(payload) {
+        state.workersActiveDetail = {
+          ...state.workersActiveDetail,
+          subdomain: payload.subdomain,
+        };
+        setNotice(enabled ? "workers.dev 子域已启用" : "workers.dev 子域已禁用");
+      },
+    });
   }
 
   async function loadWorkerRoutes({ render = true } = {}) {
+    const identity = captureModalIdentity();
+    const generation = ++routesGeneration;
     const zoneId = selectedRouteZoneId();
+    const isCurrent = () => generation === routesGeneration && isModalCurrent(identity) &&
+      zoneId === selectedRouteZoneId();
 
-    if (!activeWorkerName() || !zoneId) {
+    if (!identity.workerName || !zoneId) {
       state.workersRoutes = [];
+      state.workersRoutesLoading = false;
       return;
     }
 
+    state.workersRoutes = [];
     state.workersRoutesLoading = true;
     if (render) {
       renderApp();
     }
 
     try {
-      state.workersRoutes = await fetchWorkerRoutes(activeWorkerName(), zoneId);
+      const routes = await fetchWorkerRoutes(identity.workerName, zoneId);
+      if (isCurrent()) {
+        state.workersRoutes = routes;
+      }
     } catch (error) {
-      setNotice(error.message);
+      if (isCurrent()) {
+        setNotice(error.message);
+      }
     } finally {
-      state.workersRoutesLoading = false;
-      if (render) {
-        renderApp();
+      if (isCurrent()) {
+        state.workersRoutesLoading = false;
+        if (render) {
+          renderApp();
+        }
       }
     }
   }
@@ -333,11 +471,11 @@ export function createWorkersActions({ renderApp }) {
     renderApp();
   }
 
-  function changeWorkerPreferredZone(event) {
+  async function changeWorkerPreferredZone(event) {
     const zoneId = String(event.target.value || "");
     state.workersPreferredZoneId = zoneId;
     state.workersRouteZoneId = zoneId || state.workersRouteZoneId;
-    renderApp();
+    await loadWorkerRoutes();
   }
 
   function changeWorkerPreferredDraft(event) {
@@ -369,25 +507,20 @@ export function createWorkersActions({ renderApp }) {
       service: resourceValue,
     };
 
-    state.workersPendingKey = "binding";
-    renderApp();
-
-    try {
-      const payload = await saveWorkerSettings(activeWorkerName(), {
-        accountId: activeAccountId(),
+    await updateWorker({
+      key: "binding",
+      perform: (identity) => saveWorkerSettings(identity.workerName, {
+        accountId: identity.accountId,
         bindings: [binding, ...currentBindings.filter((item) => item.name !== name)],
-      });
-      state.workersActiveDetail = {
-        ...state.workersActiveDetail,
-        settings: payload.settings,
-      };
-      setNotice("Worker 绑定已保存");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+      }),
+      apply(payload) {
+        state.workersActiveDetail = {
+          ...state.workersActiveDetail,
+          settings: payload.settings,
+        };
+        setNotice("Worker 绑定已保存");
+      },
+    });
   }
 
   async function submitWorkerSecret(event) {
@@ -396,26 +529,22 @@ export function createWorkersActions({ renderApp }) {
     const name = String(formData.get("name") ?? "");
     const value = String(formData.get("value") || "");
 
-    state.workersPendingKey = "secret";
-    renderApp();
-
-    try {
-      const secret = await saveWorkerSecret(activeWorkerName(), {
-        accountId: activeAccountId(),
+    await updateWorker({
+      key: "secret",
+      requestKey: `secret:${name}`,
+      perform: (identity) => saveWorkerSecret(identity.workerName, {
+        accountId: identity.accountId,
         name,
         value,
-      });
-      state.workersActiveDetail = {
-        ...state.workersActiveDetail,
-        secrets: [secret, ...(state.workersActiveDetail?.secrets || []).filter((item) => item.name !== name)],
-      };
-      setNotice("Worker Secret 已保存");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+      }),
+      apply(secret) {
+        state.workersActiveDetail = {
+          ...state.workersActiveDetail,
+          secrets: [secret, ...(state.workersActiveDetail?.secrets || []).filter((item) => item.name !== name)],
+        };
+        setNotice("Worker Secret 已保存");
+      },
+    });
   }
 
   async function deleteWorkerSecret(secretName) {
@@ -423,24 +552,20 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
-    state.workersPendingKey = "secret";
-    renderApp();
-
-    try {
-      await removeWorkerSecret(activeWorkerName(), secretName, activeAccountId());
-      state.workersActiveDetail = {
-        ...state.workersActiveDetail,
-        secrets: (state.workersActiveDetail?.secrets || []).filter(
-          (secret) => secret.name !== secretName
-        ),
-      };
-      setNotice("Worker Secret 已删除");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+    await updateWorker({
+      key: "secret",
+      requestKey: `secret:${secretName}`,
+      perform: (identity) => removeWorkerSecret(identity.workerName, secretName, identity.accountId),
+      apply() {
+        state.workersActiveDetail = {
+          ...state.workersActiveDetail,
+          secrets: (state.workersActiveDetail?.secrets || []).filter(
+            (secret) => secret.name !== secretName
+          ),
+        };
+        setNotice("Worker Secret 已删除");
+      },
+    });
   }
 
   async function submitWorkerSchedules(event) {
@@ -451,40 +576,31 @@ export function createWorkersActions({ renderApp }) {
       .map((cron) => cron.trim())
       .filter(Boolean);
 
-    state.workersPendingKey = "cron";
-    renderApp();
-
-    try {
-      const payload = await saveWorkerSchedules(activeWorkerName(), {
-        accountId: activeAccountId(),
+    await updateWorker({
+      key: "cron",
+      perform: (identity) => saveWorkerSchedules(identity.workerName, {
+        accountId: identity.accountId,
         schedules,
-      });
-      state.workersActiveDetail = {
-        ...state.workersActiveDetail,
-        schedules: payload.schedules,
-      };
-      setNotice("Cron Triggers 已保存");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+      }),
+      apply(payload) {
+        state.workersActiveDetail = {
+          ...state.workersActiveDetail,
+          schedules: payload.schedules,
+        };
+        setNotice("Cron Triggers 已保存");
+      },
+    });
   }
 
   async function openWorkerTail() {
-    state.workersPendingKey = "tail";
-    renderApp();
-
-    try {
-      state.workersTailInfo = await createWorkerTail(activeWorkerName(), activeAccountId());
-      setNotice("Worker Tail 会话已创建");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+    await updateWorker({
+      key: "tail",
+      perform: (identity) => createWorkerTail(identity.workerName, identity.accountId),
+      apply(payload) {
+        state.workersTailInfo = payload;
+        setNotice("Worker Tail 会话已创建");
+      },
+    });
   }
 
   async function submitWorkerRoute(event) {
@@ -499,23 +615,19 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
-    state.workersPendingKey = "route";
-    renderApp();
-
-    try {
-      await createWorkerRoute(activeWorkerName(), {
+    await updateWorker({
+      key: "route",
+      selectionCurrent: () => selectedRouteZoneId() === zoneId,
+      perform: (identity) => createWorkerRoute(identity.workerName, {
         zoneId,
         zoneName: zoneName(zoneId),
         pattern,
-      });
-      setNotice("路由已添加");
-      await loadWorkerRoutes({ render: false });
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+      }),
+      async apply() {
+        setNotice("路由已添加");
+        await loadWorkerRoutes({ render: false });
+      },
+    });
   }
 
   async function submitWorkerPreferredRoute(event) {
@@ -542,28 +654,25 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
-    state.workersPendingKey = "preferred-route";
-    renderApp();
-
-    try {
-      const deployment = await createWorkerPreferredRoute(activeWorkerName(), {
+    const routeZoneId = selectedRouteZoneId();
+    await updateWorker({
+      key: "preferred-route",
+      selectionCurrent: () => selectedPreferredZoneId() === zoneId && selectedRouteZoneId() === routeZoneId,
+      perform: (identity) => createWorkerPreferredRoute(identity.workerName, {
         zoneId,
         zoneName: zoneName(zoneId),
         pattern,
         preferredHostname,
-      });
-      state.workersRouteZoneId = zoneId;
-      state.workersPreferredZoneId = zoneId;
-      state.workersPreferredPattern = "";
-      state.workersPreferredHostname = deployment.preferredHostname || preferredHostname;
-      setNotice(`Worker 优选已添加：${deployment.routePattern}，CNAME 指向 ${deployment.preferredHostname}`);
-      await loadWorkerRoutes({ render: false });
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+      }),
+      async apply(deployment) {
+        state.workersRouteZoneId = zoneId;
+        state.workersPreferredZoneId = zoneId;
+        state.workersPreferredPattern = "";
+        state.workersPreferredHostname = deployment.preferredHostname || preferredHostname;
+        setNotice(`Worker 优选已添加：${deployment.routePattern}，CNAME 指向 ${deployment.preferredHostname}`);
+        await loadWorkerRoutes({ render: false });
+      },
+    });
   }
 
   async function deleteWorkerRoute(routeId) {
@@ -571,19 +680,17 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
-    state.workersPendingKey = "route";
-    renderApp();
-
-    try {
-      await removeWorkerRoute(activeWorkerName(), routeId, selectedRouteZoneId());
-      state.workersRoutes = state.workersRoutes.filter((route) => route.id !== routeId);
-      setNotice("路由已删除");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+    const zoneId = selectedRouteZoneId();
+    await updateWorker({
+      key: "route",
+      requestKey: `route:${zoneId}:${routeId}`,
+      selectionCurrent: () => selectedRouteZoneId() === zoneId,
+      perform: (identity) => removeWorkerRoute(identity.workerName, routeId, zoneId),
+      apply() {
+        state.workersRoutes = state.workersRoutes.filter((route) => route.id !== routeId);
+        setNotice("路由已删除");
+      },
+    });
   }
 
   async function submitWorkerDomain(event) {
@@ -598,28 +705,27 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
-    state.workersPendingKey = "domain";
-    renderApp();
-
-    try {
-      const domain = await createWorkerDomain(activeWorkerName(), {
-        accountId: activeAccountId(),
+    await updateWorker({
+      key: "domain",
+      requestKey: `domain:${hostname}`,
+      selectionCurrent: () => selectedDomainZoneId() === zoneId,
+      perform: (identity) => createWorkerDomain(identity.workerName, {
+        accountId: identity.accountId,
         zoneId,
         zoneName: zoneName(zoneId),
         hostname,
-      });
-      state.workersActiveDetail = {
-        ...state.workersActiveDetail,
-        domains: [domain, ...(state.workersActiveDetail?.domains || [])],
-      };
-      await loadWorkers();
-      setNotice("自定义域已添加");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+      }),
+      async apply(domain, identity, isCurrent) {
+        state.workersActiveDetail = {
+          ...state.workersActiveDetail,
+          domains: [domain, ...(state.workersActiveDetail?.domains || [])],
+        };
+        await loadWorkers({ noticeIdentity: identity, noticeCurrent: isCurrent });
+        if (isCurrent()) {
+          setNotice("自定义域已添加");
+        }
+      },
+    });
   }
 
   async function deleteWorkerDomain(domainId) {
@@ -627,28 +733,27 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
-    state.workersPendingKey = "domain";
-    renderApp();
-
-    try {
-      await removeWorkerDomain(activeWorkerName(), domainId, activeAccountId());
-      state.workersActiveDetail = {
-        ...state.workersActiveDetail,
-        domains: (state.workersActiveDetail?.domains || []).filter(
-          (domain) => domain.id !== domainId
-        ),
-      };
-      await loadWorkers();
-      setNotice("自定义域已删除");
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
-      state.workersPendingKey = "";
-      renderApp();
-    }
+    await updateWorker({
+      key: "domain",
+      requestKey: `domain:${domainId}`,
+      perform: (identity) => removeWorkerDomain(identity.workerName, domainId, identity.accountId),
+      async apply(_payload, identity, isCurrent) {
+        state.workersActiveDetail = {
+          ...state.workersActiveDetail,
+          domains: (state.workersActiveDetail?.domains || []).filter(
+            (domain) => domain.id !== domainId
+          ),
+        };
+        await loadWorkers({ noticeIdentity: identity, noticeCurrent: isCurrent });
+        if (isCurrent()) {
+          setNotice("自定义域已删除");
+        }
+      },
+    });
   }
 
   function requestDeleteWorker(workerName) {
+    resetWorkerModal();
     state.workersModal = "delete";
     state.workersDeleteName = workerName;
     state.workersDeleteConfirm = "";
@@ -671,20 +776,36 @@ export function createWorkersActions({ renderApp }) {
       return;
     }
 
+    let identity = captureModalIdentity();
+    const deletedName = identity.workerName;
+    const owner = Symbol("delete worker");
+    savingOwner = owner;
     state.workersSaving = true;
     renderApp();
 
     try {
-      await removeWorker(state.workersDeleteName, activeAccountId());
-      const deletedName = state.workersDeleteName;
-      resetModalState();
-      await loadWorkers();
-      setNotice(`Worker "${deletedName}" 已删除`);
+      await removeWorker(deletedName, identity.accountId);
+      if (!isModalCurrent(identity)) {
+        return;
+      }
+      resetWorkerModal();
+      identity = captureModalIdentity();
+      await loadWorkers({ noticeIdentity: identity });
+      if (isModalCurrent(identity)) {
+        setNotice(`Worker "${deletedName}" 已删除`);
+      }
     } catch (error) {
-      setNotice(error.message);
+      if (isModalCurrent(identity)) {
+        setNotice(error.message);
+      }
     } finally {
-      state.workersSaving = false;
-      renderApp();
+      if (isModalCurrent(identity)) {
+        if (savingOwner === owner) {
+          savingOwner = null;
+          state.workersSaving = false;
+        }
+        renderApp();
+      }
     }
   }
 

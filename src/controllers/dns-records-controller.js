@@ -18,7 +18,7 @@ export class DnsRecordsController {
   };
 
   createBulk = async ({ request, params }) => {
-    const body = await readJsonBody(request);
+    const body = await readJsonBody(request, { allowArray: true });
     const records = await this.dnsRecordsService.createRecords(
       params.zoneId,
       Array.isArray(body) ? body : body.records
@@ -50,7 +50,7 @@ export class DnsRecordsController {
   };
 
   deleteBulk = async ({ request, params }) => {
-    const body = await readJsonBody(request);
+    const body = await readJsonBody(request, { allowArray: true });
     const deleted = await this.dnsRecordsService.deleteRecords(
       params.zoneId,
       Array.isArray(body) ? body : body.recordIds

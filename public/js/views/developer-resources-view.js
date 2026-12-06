@@ -302,7 +302,7 @@ function renderPagesDetail(detail) {
         <span>根目录</span>
         <input name="rootDir" placeholder="/" />
       </label>
-      <button class="devres-primary-button" type="submit">保存构建配置</button>
+      <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>保存构建配置</button>
     </form>
     <div class="devres-detail-grid">
       <section>
@@ -340,7 +340,7 @@ function renderD1Detail(detail) {
         <span>SQL 查询</span>
         <textarea name="sql">${escapeHtml(state.developerResourceSqlDraft)}</textarea>
       </label>
-      <button class="devres-primary-button" type="submit">执行查询</button>
+      <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>执行查询</button>
     </form>
     <div class="devres-detail-grid">
       <section>
@@ -374,7 +374,7 @@ function renderR2Detail(detail) {
         <span>对象内容</span>
         <textarea name="content" placeholder="文本内容"></textarea>
       </label>
-      <button class="devres-primary-button" type="submit">上传对象</button>
+      <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>上传对象</button>
     </form>
     <section>
       <h3>对象列表</h3>
@@ -404,7 +404,7 @@ function renderKvDetail(detail) {
         <span>Value</span>
         <textarea name="value">${escapeHtml(state.developerResourceKvValue)}</textarea>
       </label>
-      <button class="devres-primary-button" type="submit">保存 Value</button>
+      <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>保存 Value</button>
     </form>
     <section>
       <h3>Key 列表</h3>
@@ -431,7 +431,7 @@ function renderTunnelDetail(detail) {
         <span>Ingress 配置 JSON</span>
         <textarea name="config">${escapeHtml(JSON.stringify(config.config || config, null, 2))}</textarea>
       </label>
-      <button class="devres-primary-button" type="submit">保存配置</button>
+      <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>保存配置</button>
     </form>
     <section class="devres-token-box">
       <div>

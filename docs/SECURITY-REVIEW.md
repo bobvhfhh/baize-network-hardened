@@ -1,66 +1,50 @@
-# 安全复核与验证记录
+# 0.1.1-hardened.6 安全复核与验证
 
-日期：2026-12-06。版本：`0.1.1-hardened.5`。
-
-上游基线为 [`baize-projects/network` 的 `main@9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d)。本轮从已发布的加固版提交 `aa0d34a4c61781a4e76bf986364e2a03b29dfd87` 继续复核，变更发布到本仓库 `main`。
+复核日期：2026-12-06。复核起点为本仓库 `main` 的 `9617d56652f34ec3c3c2be7cf31ce1e81a27fd30`（`0.1.1-hardened.5`）。原始来源仍为 `baize-projects/network` 的 `main`，见[来源与维护说明](./UPSTREAM.md)。
 
 ## 三轮复核
 
-1. **定位与复现**：分别检查身份认证、Cloudflare 写入、密钥恢复与部署流程。为确认的问题建立本地模拟 API、临时 SQLite 或 HTTP 回归用例，核对修复前的错误行为。
-2. **修复与交叉检查**：对每项问题做局部修复，再由另一位审阅者检查数据保留、错误处理及权限边界。Worker 上传设置的异常结构是在这一轮发现并补充校验的。
-3. **集成验证**：运行完整测试集、逐文件语法检查、Actions 与 Compose 配置检查，并在独立 Compose 项目中通过 HTTPS 验证初始化、认证、重启和访问限制。
+1. **复现和修复**：并行检查 Workers 编辑器、开发资源、Cloudflare 响应和 HTTP/DNS 输入。先用延迟响应和真实 HTTP 请求复现，再补请求身份和结构校验。
+2. **交叉检查**：不同复核者检查账号切换、关闭后重开、同名资源、嵌套记录和正常创建/保存流程。补齐加载新账号时移除旧行、同类操作身份及不同资源并发删除的回归。
+3. **交付验证**：运行完整 Node 测试、语法与配置检查、真实 Chromium 表单场景及隔离 HTTPS Compose 部署；推送后核对同一提交的 GitHub Actions。
 
-## 本轮修复
+## 修复与回归对应
 
-| 问题 | 变更后的行为 | 主要回归文件 |
+| 问题及实际影响 | 当前行为 | 回归文件 |
 | --- | --- | --- |
-| 所选 Cloudflare 账号被删除后，会话管理也返回 404 | 可退出、重新认证或明确选择有效账号；业务请求继续拒绝失效选择 | `session-recovery.test.js` |
-| Worker Secret 名称被转成大写，可能操作另一个 Secret | 新增、编辑、删除均保留精确大小写；变量文本保留空白 | `worker-secret-identity.test.js` |
-| 只保存代码时没有保留原绑定、兼容日期与 flags | 读取原设置，以 `keep_bindings` 保留全部既有绑定类型；继承兼容设置 | `worker-upload-settings.test.js` |
-| 上传前把异常设置响应归一化为空配置 | 对原始结果与显式字段类型做校验，异常返回 502 并停止上传；仅查询 404 允许走新建流程 | `worker-upload-settings.test.js` |
-| 旧数据库缺少密钥时生成替代密钥，错误密钥可能到登录时才失败 | 在迁移和监听前校验全部已有密文；拒绝生成替代密钥；恢复原密钥后可重新启动 | `encryption-key-recovery.test.js` |
-| 已存在的初始化口令文件保留 0644 权限 | 写入新口令前将文件描述符权限设为 0600 | `env-auth.test.js` |
-| 初始化账号数组含 `null` 等条目时抛出 500 | 整批输入先检查，返回 400，不插入部分账号 | `env-auth.test.js` |
-| MX 简写优先级 0、1 被识别为布尔值 | 保留原优先级；所有记录先通过本地校验，再开始批量写入 | `dns-write-validation.test.js` |
-| 页面规则开关重建原规则；相同表达式可能接管用户防火墙规则 | 页面规则仅修改状态；防火墙只管理带面板描述标识的规则 | `automation-rule-preservation.test.js` |
-| 加速域名查询错误被吞掉，或主机名删除失败前 DNS 已被删除 | 非 404 查询错误中止操作；主机名删除成功后才删除匹配的面板 DNS | `speed-delete-safety.test.js` |
-| KV 只显示首批键，丢弃后续游标 | 支持加载后页及空页后的键，保留精确键名；错误可重试，重复游标停止，切换资源后的旧响应不再写入当前详情 | `kv-pagination.test.js` |
+| 先前 Worker 的详情迟到，能覆盖当前 Worker 的脚本；旧操作还会释放新弹窗的加载锁 | 列表、弹窗、路由与写入分别核对会话、账号、资源和请求序号；写入使用发起时的账号和名称 | `test/worker-request-identity.test.js` |
+| 关闭后重开同名资源仍可能接收旧响应 | 每次打开/关闭增加身份代次；旧成功、错误及 finally 均不修改新页面 | `test/worker-request-identity.test.js`、`test/resource-request-identity.test.js` |
+| KV、R2、D1、Pages、Tunnel 的旧操作可能刷新新资源；KV 旧值与 Tunnel Token 仍留在状态 | 请求捕获原资源及账号；切换清空旧 KV 键值、结果及 Token；读取期间禁用保存；读取只可替换当前读取，写入期间保持保存锁 | `test/resource-request-identity.test.js` |
+| 切账号后旧列表行仍能使用新账号执行同名删除 | 请求新列表前清空旧行，开发资源加载期间拒绝详情和删除入口 | `test/resource-request-identity.test.js`、`test/worker-request-identity.test.js` |
+| 同窗同类旧请求回包覆盖新结果，或独立资源的并发删除结果丢失 | 相同操作按请求 owner 核对，独立 Secret/路由/域名按名称或 ID 分开；提示与锁只由当前请求更新 | `test/worker-request-identity.test.js` |
+| Cloudflare 2xx 包含失败 JSON 或损坏正文时被误报成功 | REST 与 multipart 核对布尔值 `success:true`；GraphQL 使用独立 data/errors 契约；删除空响应兼容保留 | `test/cloudflare-response-contract.test.js` |
+| KV 写入仅看 HTTP 状态便报告成功，未消费上游失败或挂起正文 | 完整读取 JSON 确认成功；损坏/失败返回 502，挂起返回 504 并取消上游流 | `test/developer-resource-response-contract.test.js` |
+| 资源分页出现重复 cursor 或异常总页数时持续请求 | 记录全部历史 cursor，重复即停止；每次列表最多请求 1000 页 | `test/developer-resource-response-contract.test.js` |
+| 普通接口接受 null/数组/标量，错误结构可能返回 500 | 普通 JSON 接口要求顶层对象；DNS 批量接口显式兼容数组及对象内数组 | `test/request-body.test.js` |
+| DNS 批量后续非法记录、嵌套 ID 和字段对象被强转，可能错误写入或返回 500 | 整批规范化后才开始写入；ID 要求字符串，字段拒绝对象/数组，proxied 要求 boolean | `test/request-body.test.js`、`test/dns-write-validation.test.js` |
 
-Cloudflare 写入行为通过本地模拟 API 验证，测试中使用合成账号与凭据。完整测试、镜像和部署记录见下方结果。
+DNS 字段测试保留 `ttl`、`priority` 字符串数字的既有兼容，前端表单与批量文本均发送布尔 `proxied`。测试逐项核对错误批次的 Cloudflare 写入次数为 0。
 
-## 来源与构建核对
+## Cloudflare 契约依据
 
-`package.json` 没有第三方运行依赖或安装脚本。应用与浏览器源码中未发现 `eval`、`new Function` 或创建系统进程的调用。源码中的 HTTP(S) 地址用于 Cloudflare、配置的本地来源、示例与问题反馈；本版反馈入口指向本仓库。
+- [KV value update API](https://developers.cloudflare.com/api/resources/kv/subresources/namespaces/subresources/values/methods/update/) 的成功 JSON envelope 要求 `success: true`，result 可以为 null。
+- [Cloudflare 官方 TypeScript SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/kv/namespaces/values.ts) 的 `update()` 解包 JSON result；KV 写入不能沿用 R2 对象上传的原始响应处理方式。
 
-基础镜像继续固定 index 摘要 `sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54`。对 Docker 官方 Registry 的 index、linux/amd64 manifest、config 逐层计算摘要，并与本机 config、RootFS diff IDs 和实际运行版本对照一致；实际内容为 Node.js `24.23.0`、Alpine `3.25.0`。Dockerfile 的可读版本标签已同步，固定摘要保持不变。
+## 重现与验证
 
-Worker 配置保留及字段类型依据：
-
-- [Cloudflare Worker 脚本上传 API](https://developers.cloudflare.com/api/python/resources/workers/subresources/scripts/methods/update/)
-- [Cloudflare 官方 SDK 的 settings 响应定义](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/workers/scripts/script-and-version-settings.ts)
-- [Wrangler 构建上传表单的实现](https://github.com/cloudflare/workers-sdk/blob/main/packages/deploy-helpers/src/deploy/helpers/create-worker-upload-form.ts)
-
-## 重现方法
-
-在 Node.js 24 环境运行：
+使用 Node.js 24，在仓库根目录运行：
 
 ```bash
 npm run check
 npm test
 ```
 
-部署验证使用 Linux/amd64、Docker Compose v5.8.1、随机项目名与回环端口、合成管理员和 API Token、本地 CA 证书校验。验证结束后按项目标签删除并核对临时容器、卷和网络。日常部署、数据备份及回退步骤见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
+测试用临时 SQLite、合成账号、本地 HTTP 模拟 API 和可控延迟响应，覆盖正常成功、失败、响应顺序反转、账号/会话切换、同名资源重开及表单实际发送的目标。
 
-## 验证结果
+真实 Chromium 验证通过 5 个场景，包含 12 次 DOM 点击、2 次原生 `requestSubmit`/`FormData` 和 2 次账号下拉切换：Worker 脚本迟到后保存目标、Workers 旧行清除、KV 旧值隔离与实际保存、新账号资源旧行清除、Tunnel Token 同名重开。浏览器仅访问本地测试页，Cloudflare 请求由合成响应替代。
 
-2026-12-06 的最终候选版本完成以下验证：
+完整 Node 回归 **296 项通过，0 失败**（含子测试，246 个顶级测试）；运行于固定摘要的 Node 24.23.0 镜像，网络禁用、源码只读、非 root 用户。
 
-| 验证 | 结果 |
-| --- | --- |
-| 全量 Node.js 回归 | 169 项通过，0 失败，含子测试；Node.js 24.23.0，容器禁网、源码只读、非 root |
-| JavaScript 与配置 | 逐文件语法检查、actionlint、本地及公网两套 Compose 原生解析、补丁空白检查通过 |
-| 实际 HTTPS Compose | 13 项全部通过；包版本核对为 `0.1.1-hardened.5`；未允许来源及伪造转发头返回 403，允许来源返回 200 |
-| 浏览器资源键 | Chromium 140.0.7339.16 下，36 种键、108 次真实点击保持原键；混合 CR/NUL/LF 键通过 FormData JSON 往返 |
-| 清理 | 本次随机 Compose 项目的容器、卷和网络均已删除，并按项目标签复核 |
+本版隔离 HTTPS Compose 实测 **13 项全部通过**，包含本地 CA 校验、初始化、会话保护、加密持久化、重启恢复、回环入口和公网白名单允许/拒绝。临时容器、卷与网络均已清理。
 
-本地测试镜像 ID 为 `sha256:e18385b7195330ff7b323db47712c93efd0db8c3cb10fc363686c657e69ea3c7`。该镜像构建自提交前的本轮源码，其 revision 标签为 `aa0d34a4c61781a4e76bf986364e2a03b29dfd87-modified`。
+实测镜像为 `sha256:17e0fbf4618fb746062e2c9ade6c95933c51c1d7b053aa8ad5b9303674edaa9c`，包含本轮最终代码，在提交前构建，revision 标签为 `9617d56652f34ec3c3c2be7cf31ce1e81a27fd30-modified`。验证汇总见 [README 验证表](../README.md#开发与验证)。上一版的加密恢复、绑定保留和部署测试记录保存在 [0.1.1-hardened.5 复核记录](./SECURITY-REVIEW-HARDENED5.md)。

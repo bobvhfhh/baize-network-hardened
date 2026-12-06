@@ -7,18 +7,31 @@ const missingCredentialMessage =
   "缺少 Cloudflare 凭据。请在面板中保存限定权限的 API Token，或兼容的 Global API Key 账号。";
 const requestTimeoutMessage = "Cloudflare API 请求超时，请稍后重试。";
 
-async function readJsonOrNull(response) {
+async function readJsonResponse(response) {
   const text = await readResponseText(response);
 
-  if (!text) {
-    return null;
+  if (!text.trim()) {
+    return { payload: null, empty: true };
   }
 
   try {
-    return JSON.parse(text);
+    return { payload: JSON.parse(text), empty: false };
   } catch {
-    return null;
+    return { payload: null, empty: false };
   }
+}
+
+function upstreamFailureStatus(response) {
+  return response.ok ? 502 : response.status;
+}
+
+function payloadErrorMessage(payload) {
+  return Array.isArray(payload?.errors)
+    ? payload.errors
+      .map((item) => typeof item?.message === "string" ? item.message : "")
+      .filter(Boolean)
+      .join("；")
+    : "";
 }
 
 async function readResponseText(response) {
@@ -116,16 +129,13 @@ export class CloudflareClient {
       );
     }
 
-    const payload = await readJsonOrNull(response);
+    const { payload, empty } = await readJsonResponse(response);
 
-    if (payload && payload.success === false) {
+    if (!empty && payload?.success !== true) {
       const cloudflareMessage =
-        payload.errors
-          ?.map((item) => item.message)
-          .filter(Boolean)
-          .join("；") || `Cloudflare API 请求失败 (${response.status})`;
+        payloadErrorMessage(payload) || "Cloudflare API 删除响应格式异常或操作失败。";
 
-      throw new HttpError(response.status, this.credentialSafeMessage(cloudflareMessage));
+      throw new HttpError(upstreamFailureStatus(response), this.credentialSafeMessage(cloudflareMessage));
     }
 
     return payload || { success: true };
@@ -163,16 +173,13 @@ export class CloudflareClient {
       body: formData,
       serializeJson: false,
     });
-    const payload = await readJsonOrNull(response);
+    const { payload } = await readJsonResponse(response);
 
-    if (!response.ok || !payload?.success) {
+    if (!response.ok || payload?.success !== true) {
       const cloudflareMessage =
-        payload?.errors
-          ?.map((item) => item.message)
-          .filter(Boolean)
-          .join("；") || `Cloudflare API 请求失败 (${response.status})`;
+        payloadErrorMessage(payload) || `Cloudflare API 请求失败 (${response.status})`;
 
-      throw new HttpError(response.status, this.credentialSafeMessage(cloudflareMessage));
+      throw new HttpError(upstreamFailureStatus(response), this.credentialSafeMessage(cloudflareMessage));
     }
 
     return payload;
@@ -222,16 +229,15 @@ export class CloudflareClient {
       method: "POST",
       body: { query, variables },
     });
-    const payload = await readJsonOrNull(response);
+    const { payload } = await readJsonResponse(response);
 
-    if (!response.ok || payload?.errors?.length) {
+    if (!response.ok || !payload?.data || typeof payload.data !== "object" ||
+      Array.isArray(payload.data) || (payload.errors != null &&
+        (!Array.isArray(payload.errors) || payload.errors.length > 0))) {
       const cloudflareMessage =
-        payload?.errors
-          ?.map((item) => item.message)
-          .filter(Boolean)
-          .join("；") || `Cloudflare GraphQL 请求失败 (${response.status})`;
+        payloadErrorMessage(payload) || `Cloudflare GraphQL 请求失败 (${response.status})`;
 
-      throw new HttpError(response.ok ? 502 : response.status, this.credentialSafeMessage(cloudflareMessage));
+      throw new HttpError(upstreamFailureStatus(response), this.credentialSafeMessage(cloudflareMessage));
     }
 
     return payload?.data || {};
@@ -245,20 +251,17 @@ export class CloudflareClient {
     const url = this.makeUrl(path, searchParams);
 
     const response = await this.request(url, { method, body });
-    const payload = await readJsonOrNull(response);
+    const { payload } = await readJsonResponse(response);
 
     if (response.ok && response.status === 204 && !payload) {
       return { success: true, result: null };
     }
 
-    if (!response.ok || !payload?.success) {
+    if (!response.ok || payload?.success !== true) {
       const cloudflareMessage =
-        payload?.errors
-          ?.map((item) => item.message)
-          .filter(Boolean)
-          .join("；") || `Cloudflare API 请求失败 (${response.status})`;
+        payloadErrorMessage(payload) || `Cloudflare API 请求失败 (${response.status})`;
 
-      throw new HttpError(response.status, this.credentialSafeMessage(cloudflareMessage));
+      throw new HttpError(upstreamFailureStatus(response), this.credentialSafeMessage(cloudflareMessage));
     }
 
     return payload;
@@ -286,11 +289,8 @@ export class CloudflareClient {
       // Some Cloudflare errors are plain text rather than JSON.
     }
 
-    if (payload?.errors?.length) {
-      const cloudflareMessage = payload.errors
-        .map((item) => item.message)
-        .filter(Boolean)
-        .join("；");
+    if (payload) {
+      const cloudflareMessage = payloadErrorMessage(payload);
 
       if (cloudflareMessage) {
         return this.credentialSafeMessage(cloudflareMessage);

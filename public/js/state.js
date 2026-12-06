@@ -41,6 +41,7 @@ export const state = {
   cloudflareAccountError: "",
   activeCloudflareAccount: null,
   activeCloudflareAccountId: "",
+  cloudflareDataGeneration: 0,
   mainSection: "domain",
   view: "domains",
   zoneSection: "dns",
@@ -226,6 +227,7 @@ export function resetSessionState() {
 }
 
 export function resetCloudflareAccountData() {
+  state.cloudflareDataGeneration += 1;
   state.mainSection = "domain";
   state.view = "domains";
   state.zoneSection = "dns";

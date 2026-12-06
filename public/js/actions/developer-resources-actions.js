@@ -57,6 +57,8 @@ function clearResourceDetail() {
   state.developerResourceDetailLoading = false;
   state.developerResourceDetailNotice = "";
   state.developerResourceTunnelToken = null;
+  state.developerResourceKvKey = "";
+  state.developerResourceKvValue = "";
 }
 
 function loadTemplatesFromStorage() {
@@ -107,12 +109,94 @@ function allTemplates() {
 }
 
 export function createDeveloperResourcesActions({ renderApp }) {
+  let listRequestId = 0;
   let detailRequestId = 0;
+  let detailActionId = 0;
+  let pendingDetailRead = null;
+  let modalRequestId = 0;
   const kvCursorHistory = new WeakMap();
 
-  function isCurrentDetail(requestId, type, resourceId, accountId) {
-    return requestId === detailRequestId && activeType() === type &&
-      state.developerResourceActiveId === resourceId && activeAccountId() === accountId;
+  function captureScope() {
+    return {
+      type: activeType(),
+      accountId: activeAccountId(),
+      panelAccountId: state.activeCloudflareAccountId,
+      sessionToken: state.csrfToken,
+      generation: state.cloudflareDataGeneration,
+    };
+  }
+
+  function isCurrentScope(scope) {
+    return activeType() === scope.type && activeAccountId() === scope.accountId &&
+      state.activeCloudflareAccountId === scope.panelAccountId &&
+      state.csrfToken === scope.sessionToken && state.cloudflareDataGeneration === scope.generation;
+  }
+
+  function captureDetail() {
+    return { ...captureScope(), requestId: detailRequestId, resourceId: state.developerResourceActiveId };
+  }
+
+  function isCurrentDetail(context) {
+    return context.requestId === detailRequestId && isCurrentScope(context) &&
+      state.developerResourceActiveId === context.resourceId &&
+      (context.actionId === undefined || context.actionId === detailActionId);
+  }
+
+  function captureModal() {
+    return { ...captureScope(), requestId: modalRequestId, modal: state.developerResourceModal };
+  }
+
+  function isCurrentModal(context) {
+    return context.requestId === modalRequestId && isCurrentScope(context) &&
+      state.developerResourceModal === context.modal;
+  }
+
+  function canStartDetailOperation(type, readOnly) {
+    if (activeType() !== type || !state.developerResourceActiveId || state.developerResourceLoading ||
+        (state.developerResourceDetailLoading && !(readOnly && pendingDetailRead &&
+          isCurrentDetail(pendingDetailRead)))) {
+      return false;
+    }
+
+    return true;
+  }
+
+  async function runDetailOperation(type, invoke, { apply, notice, refresh = false, readOnly = false } = {}) {
+    if (!canStartDetailOperation(type, readOnly)) {
+      return;
+    }
+
+    const context = { ...captureDetail(), actionId: ++detailActionId };
+    pendingDetailRead = readOnly ? context : null;
+    state.developerResourceDetailLoading = true;
+    state.developerResourceDetailNotice = "";
+    renderApp();
+
+    try {
+      const result = await invoke(context);
+
+      if (!isCurrentDetail(context)) {
+        return;
+      }
+
+      apply?.(result);
+
+      if (refresh) {
+        await openDeveloperResourceDetail(context.resourceId, { preserveDraft: true, notice });
+      } else {
+        state.developerResourceDetailNotice = notice || "";
+      }
+    } catch (error) {
+      if (isCurrentDetail(context)) {
+        state.developerResourceDetailNotice = error.message;
+      }
+    } finally {
+      if (isCurrentDetail(context)) {
+        pendingDetailRead = null;
+        state.developerResourceDetailLoading = false;
+        renderApp();
+      }
+    }
   }
 
   async function ensureDeveloperResourcesLoaded() {
@@ -137,27 +221,45 @@ export function createDeveloperResourcesActions({ renderApp }) {
     }
   }
 
-  async function loadDeveloperResources() {
+  async function loadDeveloperResources({ preserveModal = false } = {}) {
     const type = activeType();
 
     if (!cloudflareResourceTypes.has(type)) {
       return;
     }
 
+    const requestId = ++listRequestId;
+    const scope = captureScope();
+    const current = () => requestId === listRequestId && isCurrentScope(scope);
     detailRequestId += 1;
+    clearResourceDetail();
+    if (!preserveModal) {
+      modalRequestId += 1;
+      resetResourceModal();
+    }
     state.developerResourceType = type;
+    state.developerResourceItems = [];
+    state.developerResourceLoadedType = "";
     state.developerResourceLoading = true;
     state.developerResourceNotice = "";
     renderApp();
 
     try {
-      applyResourcePayload(await fetchDeveloperResources(type, activeAccountId()));
-      clearResourceDetail();
+      const payload = await fetchDeveloperResources(type, scope.accountId);
+
+      if (current()) {
+        applyResourcePayload(payload);
+        scope.accountId = activeAccountId();
+      }
     } catch (error) {
-      state.developerResourceNotice = error.message;
+      if (current()) {
+        state.developerResourceNotice = error.message;
+      }
     } finally {
-      state.developerResourceLoading = false;
-      renderApp();
+      if (current()) {
+        state.developerResourceLoading = false;
+        renderApp();
+      }
     }
   }
 
@@ -169,29 +271,39 @@ export function createDeveloperResourcesActions({ renderApp }) {
   }
 
   function openDeveloperResourceCreateModal() {
+    if (state.developerResourceLoading) {
+      return;
+    }
+
+    modalRequestId += 1;
+    resetResourceModal();
     state.developerResourceModal = "create";
     state.developerResourceNotice = "";
     renderApp();
   }
 
   function closeDeveloperResourceModal() {
+    modalRequestId += 1;
     resetResourceModal();
     renderApp();
   }
 
-  async function openDeveloperResourceDetail(resourceId) {
+  async function openDeveloperResourceDetail(resourceId, { preserveDraft = false, notice = "" } = {}) {
     const type = activeType();
 
-    if (!resourceId || !cloudflareResourceTypes.has(type)) {
+    if (!resourceId || !cloudflareResourceTypes.has(type) || state.developerResourceLoading) {
       return;
     }
 
-    const requestId = ++detailRequestId;
-    const accountId = activeAccountId();
+    detailRequestId += 1;
+    if (!preserveDraft) {
+      clearResourceDetail();
+    }
     state.developerResourceActiveId = resourceId;
+    const context = captureDetail();
     state.developerResourceDetail = null;
     state.developerResourceDetailLoading = true;
-    state.developerResourceDetailNotice = "";
+    state.developerResourceDetailNotice = notice;
     state.developerResourceTunnelToken = null;
     renderApp();
 
@@ -199,19 +311,19 @@ export function createDeveloperResourcesActions({ renderApp }) {
       const detail = await fetchDeveloperResourceDetail(
         type,
         resourceId,
-        accountId
+        context.accountId
       );
 
-      if (isCurrentDetail(requestId, type, resourceId, accountId)) {
+      if (isCurrentDetail(context)) {
         state.developerResourceDetail = detail;
         kvCursorHistory.set(detail, new Set());
       }
     } catch (error) {
-      if (isCurrentDetail(requestId, type, resourceId, accountId)) {
+      if (isCurrentDetail(context)) {
         state.developerResourceDetailNotice = error.message;
       }
     } finally {
-      if (isCurrentDetail(requestId, type, resourceId, accountId)) {
+      if (isCurrentDetail(context)) {
         state.developerResourceDetailLoading = false;
         renderApp();
       }
@@ -233,10 +345,8 @@ export function createDeveloperResourcesActions({ renderApp }) {
       return;
     }
 
-    const requestId = detailRequestId;
-    const resourceId = state.developerResourceActiveId;
-    const accountId = activeAccountId();
-    const current = () => isCurrentDetail(requestId, "kv", resourceId, accountId) &&
+    const context = captureDetail();
+    const current = () => isCurrentDetail(context) &&
       state.developerResourceDetail === detail;
     const seen = kvCursorHistory.get(detail) || new Set();
     kvCursorHistory.set(detail, seen);
@@ -245,7 +355,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
     renderApp();
 
     try {
-      const page = await fetchDeveloperResourceDetail("kv", resourceId, accountId, { cursor });
+      const page = await fetchDeveloperResourceDetail("kv", context.resourceId, context.accountId, { cursor });
 
       if (!current()) {
         return;
@@ -289,54 +399,31 @@ export function createDeveloperResourcesActions({ renderApp }) {
   async function submitPagesBuildConfig(event) {
     event.preventDefault();
     const formData = readForm("#pages-build-form");
-
-    state.developerResourceDetailLoading = true;
-    renderApp();
-
-    try {
-      await savePagesBuildConfig(state.developerResourceActiveId, {
-        accountId: activeAccountId(),
+    await runDetailOperation("pages", ({ resourceId, accountId }) =>
+      savePagesBuildConfig(resourceId, {
+        accountId,
         productionBranch: String(formData.get("productionBranch") || "").trim(),
         buildCommand: String(formData.get("buildCommand") || "").trim(),
         destinationDir: String(formData.get("destinationDir") || "").trim(),
         rootDir: String(formData.get("rootDir") || "").trim(),
-      });
-      state.developerResourceDetailNotice = "Pages 构建配置已保存";
-      await openDeveloperResourceDetail(state.developerResourceActiveId);
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-    } finally {
-      state.developerResourceDetailLoading = false;
-      renderApp();
-    }
+      }), { notice: "Pages 构建配置已保存", refresh: true });
   }
 
   async function submitD1Query(event) {
     event.preventDefault();
     const formData = readForm("#d1-query-form");
     state.developerResourceSqlDraft = String(formData.get("sql") || "").trim();
-    state.developerResourceDetailLoading = true;
-    renderApp();
-
-    try {
-      const result = await queryD1Database(state.developerResourceActiveId, {
-        accountId: activeAccountId(),
-        sql: state.developerResourceSqlDraft,
-      });
-      state.developerResourceDetail = {
-        ...state.developerResourceDetail,
-        extras: {
-          ...(state.developerResourceDetail?.extras || {}),
-          queryResults: result.results,
-        },
-      };
-      state.developerResourceDetailNotice = "D1 查询已执行";
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-    } finally {
-      state.developerResourceDetailLoading = false;
-      renderApp();
-    }
+    const sql = state.developerResourceSqlDraft;
+    await runDetailOperation("d1", ({ resourceId, accountId }) =>
+      queryD1Database(resourceId, { accountId, sql }), {
+      notice: "D1 查询已执行",
+      apply(result) {
+        state.developerResourceDetail = {
+          ...state.developerResourceDetail,
+          extras: { ...(state.developerResourceDetail?.extras || {}), queryResults: result.results },
+        };
+      },
+    });
   }
 
   async function submitR2Object(event) {
@@ -344,24 +431,13 @@ export function createDeveloperResourcesActions({ renderApp }) {
     const formData = readForm("#r2-object-form");
     const key = String(formData.get("key") ?? "");
     const content = String(formData.get("content") || "");
-    state.developerResourceDetailLoading = true;
-    renderApp();
-
-    try {
-      await putR2Object(state.developerResourceActiveId, {
-        accountId: activeAccountId(),
+    await runDetailOperation("r2", ({ resourceId, accountId }) =>
+      putR2Object(resourceId, {
+        accountId,
         key,
         content,
         contentType: "text/plain; charset=utf-8",
-      });
-      state.developerResourceDetailNotice = "R2 对象已上传";
-      await openDeveloperResourceDetail(state.developerResourceActiveId);
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-    } finally {
-      state.developerResourceDetailLoading = false;
-      renderApp();
-    }
+      }), { notice: "R2 对象已上传", refresh: true });
   }
 
   async function deleteR2Object(key) {
@@ -369,14 +445,8 @@ export function createDeveloperResourcesActions({ renderApp }) {
       return;
     }
 
-    try {
-      await removeR2Object(state.developerResourceActiveId, key, activeAccountId());
-      state.developerResourceDetailNotice = "R2 对象已删除";
-      await openDeveloperResourceDetail(state.developerResourceActiveId);
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-      renderApp();
-    }
+    await runDetailOperation("r2", ({ resourceId, accountId }) =>
+      removeR2Object(resourceId, key, accountId), { notice: "R2 对象已删除", refresh: true });
   }
 
   async function readKvValue(key) {
@@ -384,20 +454,18 @@ export function createDeveloperResourcesActions({ renderApp }) {
       return;
     }
 
-    state.developerResourceKvKey = key;
-    state.developerResourceDetailLoading = true;
-    renderApp();
-
-    try {
-      const value = await fetchKvValue(state.developerResourceActiveId, key, activeAccountId());
-      state.developerResourceKvValue = value.value || "";
-      state.developerResourceDetailNotice = "KV Value 已读取";
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-    } finally {
-      state.developerResourceDetailLoading = false;
-      renderApp();
+    if (!canStartDetailOperation("kv", true)) {
+      return;
     }
+
+    state.developerResourceKvKey = key;
+    state.developerResourceKvValue = "";
+    await runDetailOperation("kv", ({ resourceId, accountId }) =>
+      fetchKvValue(resourceId, key, accountId), {
+      readOnly: true,
+      notice: "KV Value 已读取",
+      apply(value) { state.developerResourceKvValue = value.value || ""; },
+    });
   }
 
   async function submitKvValue(event) {
@@ -405,21 +473,17 @@ export function createDeveloperResourcesActions({ renderApp }) {
     const formData = readForm("#kv-value-form");
     const value = String(formData.get("value") || "");
 
-    try {
-      const key = parseResourceKey(formData.get("key"), formData.get("keyEncoding"));
-      await putKvValue(state.developerResourceActiveId, {
-        accountId: activeAccountId(),
-        key,
-        value,
-      });
-      state.developerResourceKvKey = key;
-      state.developerResourceKvValue = value;
-      state.developerResourceDetailNotice = "KV Value 已保存";
-      await openDeveloperResourceDetail(state.developerResourceActiveId);
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-      renderApp();
-    }
+    let key;
+    await runDetailOperation("kv", ({ resourceId, accountId }) => {
+      key = parseResourceKey(formData.get("key"), formData.get("keyEncoding"));
+      return putKvValue(resourceId, { accountId, key, value });
+    }, {
+      notice: "KV Value 已保存", refresh: true,
+      apply() {
+        state.developerResourceKvKey = key;
+        state.developerResourceKvValue = value;
+      },
+    });
   }
 
   async function deleteKvValue(key) {
@@ -427,58 +491,48 @@ export function createDeveloperResourcesActions({ renderApp }) {
       return;
     }
 
-    try {
-      await removeKvValue(state.developerResourceActiveId, key, activeAccountId());
-      state.developerResourceDetailNotice = "KV Key 已删除";
-      await openDeveloperResourceDetail(state.developerResourceActiveId);
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-      renderApp();
-    }
+    await runDetailOperation("kv", ({ resourceId, accountId }) =>
+      removeKvValue(resourceId, key, accountId), {
+      notice: "KV Key 已删除", refresh: true,
+      apply() {
+        if (state.developerResourceKvKey === key) {
+          state.developerResourceKvKey = "";
+          state.developerResourceKvValue = "";
+        }
+      },
+    });
   }
 
   async function submitTunnelConfiguration(event) {
     event.preventDefault();
     const formData = readForm("#tunnel-config-form");
 
-    try {
+    await runDetailOperation("tunnels", ({ resourceId, accountId }) => {
       const config = JSON.parse(String(formData.get("config") || "{}"));
-      await saveTunnelConfiguration(state.developerResourceActiveId, {
-        accountId: activeAccountId(),
-        config,
-      });
-      state.developerResourceDetailNotice = "Tunnel 配置已保存";
-      await openDeveloperResourceDetail(state.developerResourceActiveId);
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-      renderApp();
-    }
+      return saveTunnelConfiguration(resourceId, { accountId, config });
+    }, { notice: "Tunnel 配置已保存", refresh: true });
   }
 
   async function loadTunnelToken() {
-    state.developerResourceDetailLoading = true;
-    renderApp();
-
-    try {
-      state.developerResourceTunnelToken = await fetchTunnelToken(
-        state.developerResourceActiveId,
-        activeAccountId()
-      );
-      state.developerResourceDetailNotice = "Tunnel Token 已读取";
-    } catch (error) {
-      state.developerResourceDetailNotice = error.message;
-    } finally {
-      state.developerResourceDetailLoading = false;
-      renderApp();
-    }
+    await runDetailOperation("tunnels", ({ resourceId, accountId }) =>
+      fetchTunnelToken(resourceId, accountId), {
+      readOnly: true,
+      notice: "Tunnel Token 已读取",
+      apply(token) { state.developerResourceTunnelToken = token; },
+    });
   }
 
   async function submitDeveloperResource(event) {
     event.preventDefault();
+    if (state.developerResourceSaving) {
+      return;
+    }
+
     const type = activeType();
+    const context = captureModal();
     const formData = readForm("#devres-create-form");
     const request = {
-      accountId: activeAccountId(),
+      accountId: context.accountId,
       name: String(formData.get("name") || "").trim(),
       productionBranch: String(formData.get("productionBranch") || "").trim(),
       jurisdiction: String(formData.get("jurisdiction") || "").trim(),
@@ -496,18 +550,34 @@ export function createDeveloperResourcesActions({ renderApp }) {
 
     try {
       await createDeveloperResource(type, request);
+      if (!isCurrentModal(context)) {
+        return;
+      }
       resetResourceModal();
-      await loadDeveloperResources();
-      state.developerResourceNotice = "资源已创建";
+      context.modal = "";
+      await loadDeveloperResources({ preserveModal: true });
+      if (isCurrentModal(context)) {
+        state.developerResourceNotice = "资源已创建";
+      }
     } catch (error) {
-      state.developerResourceNotice = error.message;
+      if (isCurrentModal(context)) {
+        state.developerResourceNotice = error.message;
+      }
     } finally {
-      state.developerResourceSaving = false;
-      renderApp();
+      if (isCurrentModal(context)) {
+        state.developerResourceSaving = false;
+        renderApp();
+      }
     }
   }
 
   function requestDeleteDeveloperResource(resourceId, resourceName) {
+    if (state.developerResourceLoading) {
+      return;
+    }
+
+    modalRequestId += 1;
+    resetResourceModal();
     state.developerResourceModal = "delete";
     state.developerResourceDeleteId = resourceId || "";
     state.developerResourceDeleteName = resourceName || resourceId || "";
@@ -528,28 +598,41 @@ export function createDeveloperResourcesActions({ renderApp }) {
   }
 
   async function confirmDeleteDeveloperResource() {
-    if (state.developerResourceDeleteConfirm !== state.developerResourceDeleteName) {
+    if (state.developerResourceLoading || state.developerResourceSaving || !state.developerResourceDeleteId ||
+        state.developerResourceDeleteConfirm !== state.developerResourceDeleteName) {
       return;
     }
 
     const type = activeType();
+    const context = captureModal();
+    const resourceId = state.developerResourceDeleteId;
     state.developerResourceSaving = true;
     renderApp();
 
     try {
       await removeDeveloperResource(
         type,
-        state.developerResourceDeleteId,
-        activeAccountId()
+        resourceId,
+        context.accountId
       );
+      if (!isCurrentModal(context)) {
+        return;
+      }
       resetResourceModal();
-      await loadDeveloperResources();
-      state.developerResourceNotice = "资源已删除";
+      context.modal = "";
+      await loadDeveloperResources({ preserveModal: true });
+      if (isCurrentModal(context)) {
+        state.developerResourceNotice = "资源已删除";
+      }
     } catch (error) {
-      state.developerResourceNotice = error.message;
+      if (isCurrentModal(context)) {
+        state.developerResourceNotice = error.message;
+      }
     } finally {
-      state.developerResourceSaving = false;
-      renderApp();
+      if (isCurrentModal(context)) {
+        state.developerResourceSaving = false;
+        renderApp();
+      }
     }
   }
 

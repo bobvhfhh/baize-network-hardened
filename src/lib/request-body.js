@@ -2,7 +2,10 @@ import { HttpError } from "./http-error.js";
 
 const defaultMaxJsonBodyBytes = 64 * 1024;
 
-export async function readJsonBody(request, { maxBytes = defaultMaxJsonBodyBytes } = {}) {
+export async function readJsonBody(
+  request,
+  { allowArray = false, maxBytes = defaultMaxJsonBodyBytes } = {}
+) {
   const chunks = [];
   let totalBytes = 0;
 
@@ -20,9 +23,17 @@ export async function readJsonBody(request, { maxBytes = defaultMaxJsonBodyBytes
     return {};
   }
 
+  let body;
+
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     throw new HttpError(400, "请求体不是有效的 JSON");
   }
+
+  if (body === null || typeof body !== "object" || (!allowArray && Array.isArray(body))) {
+    throw new HttpError(400, allowArray ? "请求体必须是 JSON 对象或数组" : "请求体必须是 JSON 对象");
+  }
+
+  return body;
 }
