@@ -2,7 +2,80 @@
 
 默认链路为 `浏览器 → 本机或 SSH 隧道 → 127.0.0.1:8443 的 HTTPS 入口 → Docker 私网中的面板`。应用不发布宿主机端口，SQLite 与加密密钥分别保存在 `panel-data`、`panel-key` 卷中。
 
-需要 Git、Docker Engine 和支持 `!override` 的 Docker Compose 2.24.4 或更新版本。
+## 安装前准备
+
+服务器需要 Bash、Git、curl、Docker Engine，以及 **Docker Compose 2.24.4 或更新版本**。需要能访问 GitHub 和基础镜像仓库；面板运行时需要能访问 Cloudflare API。
+
+Ubuntu / Debian 可先安装 Git 和 curl：
+
+```bash
+sudo apt update
+sudo apt install -y git curl
+```
+
+Docker 按对应系统的[官方安装说明](https://docs.docker.com/engine/install/)安装，同时安装 [Compose 插件](https://docs.docker.com/compose/install/linux/)。完成后检查：
+
+```bash
+docker info
+docker compose version
+```
+
+这两条命令应能以安装面板时的同一账号运行；Compose 需达到上述版本。
+
+## 安装向导
+
+在服务器终端运行：
+
+```bash
+git clone --depth 1 --branch main https://github.com/bobvhfhh/baize-network-hardened.git && bash baize-network-hardened/scripts/install.sh
+```
+
+向导提供两种入口：
+
+| 选择 | 准备内容 | 访问方式 |
+| --- | --- | --- |
+| `1`：公网域名 | DNS-only 解析到本机的管理域名、允许访问的客户端公网 IP / CIDR、可用的 80/443 端口 | 自动申请公开信任的 HTTPS 证书，只允许白名单来源访问 |
+| `2`：本地 HTTPS，默认 | 远程访问时需要 SSH 账号 | 本机或 SSH 隧道访问 `https://localhost:8443`，访问电脑需信任导出的公共 CA |
+
+安装器依次构建固定提交镜像、启动服务并检查 HTTPS，成功后显示地址和一次性初始化口令。本地模式还会导出 `artifacts/panel-local-ca.crt` 并显示 SSH 隧道命令。将这个公共证书复制到访问电脑，导入浏览器或操作系统的受信任根证书，再打开面板。
+
+中断后，在项目目录直接运行 `bash scripts/install.sh`，会沿用原配置继续。已完成的部署使用 `bash scripts/panel.sh start` 启动，状态、日志、重启和口令分别用 `status`、`logs`、`restart`、`token`；`bash scripts/panel.sh --help` 显示全部命令。
+
+### 无交互安装
+
+在项目目录运行，按实际情况选择一条：
+
+```bash
+# 没有域名，指定本地 HTTPS 端口
+bash scripts/install.sh --local --port 8443
+
+# 有域名，将示例域名和 IP 换为实际值
+bash scripts/install.sh --public --domain panel.example.com --allow '203.0.113.8/32 2001:db8::8/128'
+```
+
+白名单可填写 IPv4、IPv6 或 CIDR，多个条目用空格分隔；不接受 `/0`。参数仅用于首次选择配置，安装中断后用不带参数的命令继续。
+
+### 保存配置与更换入口
+
+向导将入口配置写入本机的 `.env.install`，镜像 ID 保存为 `.env.image`。这两个文件均不提交到 Git。管理脚本会读取并校验它们，再使用对应的 Compose 文件；换终端后仍使用原配置。
+
+更换域名、白名单或本地端口时，先备份 `.env.install`，再编辑对应字段：
+
+| 字段 | 值 |
+| --- | --- |
+| `PANEL_INSTALL_MODE` | `local` 或 `public` |
+| `PANEL_HTTPS_PORT` | 本地模式端口，1024–65535，默认 `8443` |
+| `PANEL_DOMAIN` | 公网模式的小写管理域名，不带协议或路径；本地模式留空 |
+| `PANEL_ALLOWED_CIDRS` | 公网模式的可信 IP / CIDR，以空格分隔；本地模式留空 |
+| `PANEL_INSTALL_REVISION` | 首次安装的完整提交 ID，用于核对同一次安装的中断恢复 |
+
+保留文件中的全部字段，值直接写在 `=` 后，不添加 shell 命令或引号。修改完成后运行 `bash scripts/panel.sh start`。切换到公网模式前完成 DNS 与端口准备；切换到本地模式后，运行 `bash scripts/panel.sh ca` 导出公共 CA，并按新端口建立 SSH 隧道。
+
+安装向导会检查已有的 `.env.image` 及同名项目资源。已有手动部署应继续使用原目录和原 Compose 参数，按后文管理、备份或迁移，避免新安装接管已有数据卷。
+
+## 手动部署说明
+
+以下章节供手动 Compose 部署使用；通过向导安装的日常操作使用 `scripts/panel.sh`，它会自动带上已保存的入口配置。
 
 ## 本地 HTTPS 与 SSH 访问
 
@@ -40,7 +113,7 @@ docker compose --env-file .env.image up -d --wait
 
 ## 初始化与账号权限
 
-读取一次性口令：
+向导部署使用 `bash scripts/panel.sh token` 读取一次性口令。手动部署运行：
 
 ```bash
 docker compose --env-file .env.image exec panel cat /data/setup-token.txt
@@ -121,15 +194,41 @@ Compose 中 panel 监听 0.0.0.0 以接收同网络 Caddy 反向代理的请求�
 
 ## 升级与回退
 
-保留旧 `.env.image` 和数据库备份，重新构建并启动：
+先停止 panel，备份数据库与对应密钥。向导部署可用 `bash scripts/panel.sh stop` 停止服务，备份方法见[数据迁移与密钥](#数据迁移与密钥)。
+
+### 安装向导部署
+
+在原项目目录保留镜像配置，再更新源码、构建并启动：
 
 ```bash
 cp .env.image .env.image.previous
+git pull --ff-only
+sh scripts/build-hardened.sh
+bash scripts/panel.sh start
+```
+
+`.env.install` 中的域名、白名单和端口继续生效；其中的 `PANEL_INSTALL_REVISION` 用于首次安装的中断恢复。升级后使用管理脚本启动，不再用 `install.sh` 恢复旧安装。
+
+回退镜像时：
+
+```bash
+cp .env.image .env.image.before-rollback
+cp .env.image.previous .env.image
+bash scripts/panel.sh start
+```
+
+### 手动 Compose 部署
+
+保留旧 `.env.image` 和数据库备份，再更新、构建并启动：
+
+```bash
+cp .env.image .env.image.previous
+git pull --ff-only
 sh scripts/build-hardened.sh
 docker compose --env-file .env.image up -d --wait
 ```
 
-需要回退时，将上一版镜像配置恢复为默认的 `.env.image`，使后续日常启动继续使用回退版本：
+回退时保存当前配置，再恢复上一版：
 
 ```bash
 cp .env.image .env.image.before-rollback
@@ -137,7 +236,7 @@ cp .env.image.previous .env.image
 docker compose --env-file .env.image up -d --wait
 ```
 
-涉及不兼容数据库格式的回退需同时恢复迁移前的数据库和对应密钥。本版 Token 表迁移保留旧账号，但旧上游版本不具备 Token 认证能力。
+公网手动部署的启动命令需同时带上 `-f compose.yaml -f compose.https.yaml`，并保留域名与白名单环境变量。涉及不兼容数据库格式的回退，需同时恢复迁移前的数据库和对应密钥。本版 Token 表迁移保留旧账号，但旧上游版本不具备 Token 认证能力。
 
 ## 手写 D1 SQL
 

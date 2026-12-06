@@ -47,6 +47,9 @@ jobs:
       - name: Test release build inputs
         run: sh test/build-context.sh
 
+      - name: Test installation wizard
+        run: bash test/installer.sh
+
   docker:
     name: Build the tested commit
     needs: test

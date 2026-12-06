@@ -10,6 +10,7 @@ data/
 .secrets/
 artifacts/
 .planning/
+.install.lock/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

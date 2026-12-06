@@ -6,6 +6,31 @@
 
 仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.9`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
+## 一条命令安装
+
+服务器先准备好 **Git、curl、Docker 和 Docker Compose 2.24.4+**；缺少工具时看[安装前准备](./DEPLOYMENT.md#安装前准备)。在服务器终端复制整条命令：
+
+```bash
+git clone --depth 1 --branch main https://github.com/bobvhfhh/baize-network-hardened.git && bash baize-network-hardened/scripts/install.sh
+```
+
+按提示选择访问方式：
+
+- **选 `1`：有域名。** 填写管理域名和你电脑的公网 IP，脚本自动配置 HTTPS 证书和访问白名单。域名需先用 **DNS-only** 解析到服务器，并放行服务器的 **80/443** 端口。
+- **选 `2` 或回车：没有域名。** 使用本地 HTTPS；装在 VPS 上时，按脚本给出的命令建立 SSH 隧道，并把导出的公共 CA 证书复制到访问电脑、导入受信任根证书。
+
+脚本会自动构建镜像、启动服务、检查 HTTPS，最后显示**访问地址、初始化口令和管理命令**。首次构建需要下载基础镜像，请等待完成。
+
+打开显示的地址，输入初始化口令，创建管理员、绑定身份验证器的 **TOTP**，再填写 Cloudflare **API Token** 即可使用。[DNS 最小权限设置见下方](#cloudflare-最小权限)。
+
+如果安装中断，保留原目录，运行这一条继续：
+
+```bash
+bash baize-network-hardened/scripts/install.sh
+```
+
+已经进入 `baize-network-hardened` 目录时，改用 `bash scripts/install.sh`。已有手动部署请按[部署文档](./DEPLOYMENT.md)管理，避免重复安装到同名数据卷。
+
 ## 功能
 
 - **初始化与登录**：一次性初始化口令、管理员账户、强制 TOTP 双因素认证、HttpOnly 随机会话与登录后写操作的 CSRF 校验。
@@ -69,71 +94,6 @@
 
 ![Worker 优选](./docs/screenshots/workers-preferred-route.jpg)
 
-## Docker 部署
-
-需要 Git、Docker Engine 和 **Docker Compose 2.24.4 或更新版本**。构建时需要拉取固定摘要的基础镜像，面板运行时需能访问 Cloudflare API。
-
-### 本地 HTTPS
-
-```bash
-git clone https://github.com/bobvhfhh/baize-network-hardened.git
-cd baize-network-hardened
-sh scripts/build-hardened.sh
-docker compose --env-file .env.image up -d --wait
-```
-
-构建需在 Git checkout 中执行；修改运行代码或构建脚本后先提交，再运行构建。脚本只归档该提交中允许的文件，忽略文件和工作目录中的额外内容不进入镜像。生成的不可变镜像 ID 写入 `.env.image`，Compose 使用该 ID 启动，该文件与当前机器上的本地镜像配套使用。
-
-默认地址为 **`https://localhost:8443`**，证书由该部署的 Caddy 本地 CA 签发。导出公共 CA 证书，导入访问端浏览器或操作系统的受信任根证书：
-
-```bash
-mkdir -p artifacts
-docker compose --env-file .env.image cp proxy:/data/caddy/pki/authorities/local/root.crt artifacts/panel-local-ca.crt
-curl --cacert artifacts/panel-local-ca.crt https://localhost:8443/api/session/status
-```
-
-### 远程 VPS：HTTPS + SSH 隧道
-
-在 VPS 上完成构建和启动后，将 `artifacts/panel-local-ca.crt` 复制到客户端并导入信任。在客户端运行：
-
-```bash
-ssh -N -L 8443:127.0.0.1:8443 用户名@服务器地址
-```
-
-浏览器打开 **`https://localhost:8443`**。浏览器使用的端口、SSH 转发端口和 `PANEL_HTTPS_PORT` 应保持一致，确保请求来源与 `PUBLIC_ORIGIN` 匹配。更换端口的步骤见 [部署文档](./DEPLOYMENT.md#本地-https-与-ssh-访问)。
-
-### 可选：公网域名 HTTPS + IP 白名单
-
-将自己的管理域名以 **DNS-only** 方式解析到服务器，并确保宿主机 80/443 端口可用。在项目目录设置实际域名和可信客户端出口 IP/CIDR，多个地址以空格分隔：
-
-```bash
-export PANEL_DOMAIN=panel.example.com
-export PANEL_ALLOWED_CIDRS='203.0.113.8/32 2001:db8::8/128'
-docker compose --env-file .env.image -f compose.yaml -f compose.https.yaml config -q
-docker compose --env-file .env.image -f compose.yaml -f compose.https.yaml up -d --wait
-```
-
-示例域名和 IP 需替换为实际值。Caddy 通过 80/443 完成域名证书申请，面板地址为 `https://你的管理域名`。白名单检查与 Caddy 建立连接的来源 IP，不信任客户端提供的转发头；未命中白名单的请求返回 403。公网模式的日常管理命令也需携带上述两个 `-f` 参数。
-
-完整入口配置、数据迁移、备份和回退步骤见 [DEPLOYMENT.md](./DEPLOYMENT.md)。
-
-## 首次初始化
-
-1. 在服务器的项目目录读取一次性口令：
-
-   ```bash
-   docker compose --env-file .env.image exec panel cat /data/setup-token.txt
-   ```
-
-2. 通过已配置的 HTTPS 入口打开面板，在第 1 页输入初始化口令。
-3. 生成 TOTP 密钥，保存到身份验证器；设置管理员用户名和密码，输入当前 6 位验证码确认绑定。
-4. 第 2 页默认选择 **API Token**，填写账号名称和 Token；选择 Global API Key 模式时填写邮箱和 Key。
-5. 保存后进入面板，可继续添加账号并在顶部切换。
-
-完整初始化口令保存在容器内文件中，启动日志提供掩码和读取提示。后续登录使用管理员用户名、密码和 TOTP 验证码。若初始化第 2 页缺少管理员会话，使用页面中的“恢复管理员会话”登录后继续。
-
-Token、Global API Key 和 TOTP 密钥加密保存在 SQLite 中；默认 Compose 将加密密钥单独保存到 `panel-key` 卷。账号查询接口不返回 Token 或 Key。
-
 ## Cloudflare 最小权限
 
 在 [Cloudflare API Token 页面](https://dash.cloudflare.com/profile/api-tokens) 创建适合实际管理范围的 Token。
@@ -162,63 +122,22 @@ SaaS 一键加速还需要满足以下条件：
 
 ## 常用操作
 
-以下命令用于默认本地 HTTPS 配置；公网模式使用相同的 `--env-file`，并补上 `-f compose.yaml -f compose.https.yaml`。
-
-### 日志与运行状态
+使用安装向导部署后，先进入项目目录：
 
 ```bash
-docker compose --env-file .env.image ps
-docker compose --env-file .env.image logs --tail 100 panel proxy
+cd baize-network-hardened
 ```
 
-### 停止与启动
-
-```bash
-docker compose --env-file .env.image stop
-docker compose --env-file .env.image up -d --wait
-```
-
-### 更新与回退
-
-先备份数据库和对应密钥，保留当前镜像 ID，再更新源码并构建：
-
-```bash
-cp .env.image .env.image.previous
-git pull --ff-only
-sh scripts/build-hardened.sh
-docker compose --env-file .env.image up -d --wait
-```
-
-回退时先保存当前镜像配置，再将上一版恢复到日常使用的 `.env.image`：
-
-```bash
-cp .env.image .env.image.before-rollback
-cp .env.image.previous .env.image
-docker compose --env-file .env.image up -d --wait
-```
-
-涉及数据库格式变化时，同时恢复对应版本的数据和密钥。数据库备份、旧部署迁移及密钥权限要求见 [数据迁移与密钥](./DEPLOYMENT.md#数据迁移与密钥)。
-
-### 数据卷与备份
-
-SQLite 保存在 `panel-data` 卷，加密密钥保存在 `panel-key` 卷。备份前停止 panel，使 SQLite 完成关闭，再分别备份数据与密钥并限制访问。恢复时必须使用与数据库对应的密钥；`docker compose down -v` 会删除命名卷及其中的数据。
-
-### 运行参数
-
-| 参数 | 默认值或 Compose 行为 |
+| 操作 | 命令 |
 | --- | --- |
-| `PANEL_HTTPS_PORT` | `8443`，本地 HTTPS 的宿主端口与浏览器访问端口 |
-| `PUBLIC_ORIGIN` | Compose 根据本地端口或公网域名生成 HTTPS 来源；原生启动留空时固定为配置的 loopback `HOST:PORT`，浏览器需使用该准确地址；非回环监听需设置浏览器访问的 HTTPS 来源、启用 `SECURE_COOKIES=true`，并通过 TLS 反向代理访问 |
-| `SECURE_COOKIES` | Compose 中为 `true` |
-| `TRUST_PROXY_HEADERS` | `false` |
-| `RATE_LIMIT_ATTEMPTS` | `8`，账号与来源地址组合的登录次数 |
-| `RATE_LIMIT_ADDRESS_ATTEMPTS` | `30`，同一来源地址的登录总次数 |
-| `RATE_LIMIT_WINDOW_MS` | `900000`，15 分钟 |
-| `RATE_LIMIT_MAX_BUCKETS` | `10000`，每个限流器的最大桶数 |
-| `ENABLE_D1_SQL_CONSOLE` | `false`，关闭手写 SQL |
-| `ENABLE_D1_SQL_MUTATIONS` | `false`，关闭写入和 DDL |
+| 查看状态 | `bash scripts/panel.sh status` |
+| 查看日志 | `bash scripts/panel.sh logs` |
+| 重启 | `bash scripts/panel.sh restart` |
+| 停止 / 启动 | `bash scripts/panel.sh stop` / `bash scripts/panel.sh start` |
+| 再次查看初始化口令 | `bash scripts/panel.sh token` |
+| 导出本地 HTTPS 公共 CA 证书 | `bash scripts/panel.sh ca` |
 
-`PANEL_HTTPS_PORT` 在 Compose 启动前设置。表中其余应用参数由 `compose.yaml` 的 `environment` 配置；按需求调整相应字段。地址限流按 socket 来源计数，经同一个反向代理访问的用户共享代理地址的预算。D1 控制台开启后默认允许单条 SELECT/WITH 查询，写入操作还需单独开启 mutations。
+管理脚本会记住安装时选择的域名、白名单和端口。更新、备份、回退及手动 Compose 部署见 [DEPLOYMENT.md](./DEPLOYMENT.md)。
 
 ## 项目结构
 
@@ -235,7 +154,7 @@ src/
   lib/                      # HTTP、安全头与通用工具
 public/                     # 浏览器静态资源
 deploy/                     # 本地与公网 Caddy 配置
-scripts/                    # 镜像构建与 JavaScript 语法检查
+scripts/                    # 安装向导、日常管理、镜像构建与语法检查
 test/                       # Node.js 回归测试
 compose.yaml                # 回环 HTTPS + SSH 访问
 compose.https.yaml          # 公网 HTTPS 与 IP 白名单覆盖配置
@@ -244,12 +163,13 @@ DEPLOYMENT.md               # 部署、迁移、备份与回退
 
 ## 开发与验证
 
-使用 Node.js 24，在项目根目录运行：
+开发验证需要 Node.js 24、Python 3、Git 和 Bash，在项目根目录运行：
 
 ```bash
 npm run check
 npm test
 sh test/build-context.sh
+bash test/installer.sh
 ```
 
 测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。`npm run check` 逐文件检查 `src`、`public`、`test` 和 `scripts` 中的 JavaScript，发现语法错误即以非零状态退出。
