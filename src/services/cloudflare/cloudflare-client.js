@@ -141,7 +141,7 @@ export class CloudflareClient {
     return payload || { success: true };
   }
 
-  async getText(path, searchParams = {}) {
+  async getText(path, searchParams = {}, { accept = "*/*" } = {}) {
     if (!this.hasCredentials()) {
       throw new HttpError(412, missingCredentialMessage);
     }
@@ -149,7 +149,7 @@ export class CloudflareClient {
     const url = this.makeUrl(path, searchParams);
     const response = await this.request(url, {
       method: "GET",
-      headers: { Accept: "*/*" },
+      headers: { Accept: accept },
       serializeJson: false,
     });
 
@@ -160,16 +160,29 @@ export class CloudflareClient {
       );
     }
 
+    if (accept === "application/javascript" && /^multipart\//i.test(response.headers.get("content-type") || "")) {
+      await response.body?.cancel().catch(() => {});
+      throw new HttpError(502, "该 Worker 返回多文件脚本，当前编辑器仅支持单文件，请使用 Wrangler 等支持多文件的工具处理。");
+    }
+
     return readResponseText(response);
   }
 
   async putMultipart(path, formData) {
+    return this.sendMultipart("PUT", path, formData);
+  }
+
+  async patchMultipart(path, formData) {
+    return this.sendMultipart("PATCH", path, formData);
+  }
+
+  async sendMultipart(method, path, formData) {
     if (!this.hasCredentials()) {
       throw new HttpError(412, missingCredentialMessage);
     }
 
     const response = await this.request(this.makeUrl(path), {
-      method: "PUT",
+      method,
       body: formData,
       serializeJson: false,
     });

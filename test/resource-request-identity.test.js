@@ -240,7 +240,7 @@ test("a failed KV read cannot pair a new key with the previously displayed value
   state.developerResourceKvKey = "old key";
   state.developerResourceKvValue = "old private value";
   await actions.readKvValue("new key");
-  assert.equal(state.developerResourceKvKey, "new key");
+  assert.equal(state.developerResourceKvKey, "");
   assert.equal(state.developerResourceKvValue, "");
   assert.equal(state.developerResourceDetailNotice, "key unavailable");
 });

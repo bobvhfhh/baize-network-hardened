@@ -1,6 +1,8 @@
 import { navFeatureMeta, navItems } from "../constants.js";
 import { icon } from "../icons.js";
+import { loadedPagesBuildConfig, pagesBuildFields } from "../pages-build-config.js";
 import { formatResourceKey, usesJsonKeyEncoding } from "../resource-key.js";
+import { formatResourceValue, usesJsonValueEncoding } from "../resource-value.js";
 import { state } from "../state.js";
 import { escapeHtml } from "../utils.js";
 import { renderShell } from "./shell-view.js";
@@ -283,26 +285,27 @@ function renderSimpleList(items, emptyText, renderItem) {
 function renderPagesDetail(detail) {
   const deployments = detail.extras?.deployments || [];
   const domains = detail.extras?.domains || [];
+  const config = loadedPagesBuildConfig(detail);
+  const disabled = state.developerResourceDetailLoading || !config;
 
   return `
+    ${!config ? '<div class="devres-notice">构建配置尚未成功读取，请刷新后编辑。</div>' : ""}
+    ${config?.buildCommand === null ? '<div class="devres-notice">此项目未返回可编辑的构建配置，可单独修改生产分支。</div>' : ""}
     <form class="devres-detail-form" id="pages-build-form">
-      <label class="devres-field">
-        <span>生产分支</span>
-        <input name="productionBranch" value="${escapeHtml(detail.item?.badge || "main")}" />
-      </label>
-      <label class="devres-field">
-        <span>构建命令</span>
-        <input name="buildCommand" placeholder="npm run build" />
-      </label>
-      <label class="devres-field">
-        <span>输出目录</span>
-        <input name="destinationDir" placeholder="dist" />
-      </label>
-      <label class="devres-field">
-        <span>根目录</span>
-        <input name="rootDir" placeholder="/" />
-      </label>
-      <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>保存构建配置</button>
+      ${pagesBuildFields.map(([key, label]) => {
+        const value = config?.[key] || "";
+        const json = usesJsonValueEncoding(value, { singleLine: true });
+        const fieldDisabled = disabled || config?.[key] === null;
+
+        return `
+          <label class="devres-field">
+            <span>${escapeHtml(label)}${json ? "（JSON 字符串）" : ""}</span>
+            <input name="${key}" value="${escapeHtml(formatResourceValue(value, { singleLine: true }))}" ${fieldDisabled ? "disabled" : ""} />
+          </label>
+          ${json ? `<input type="hidden" name="${key}Encoding" value="json" />` : ""}
+        `;
+      }).join("")}
+      <button class="devres-primary-button" type="submit" ${disabled ? "disabled" : ""}>保存构建配置</button>
     </form>
     <div class="devres-detail-grid">
       <section>
@@ -392,18 +395,20 @@ function renderR2Detail(detail) {
 function renderKvDetail(detail) {
   const keys = detail.extras?.keys || [];
   const jsonKey = usesJsonKeyEncoding(state.developerResourceKvKey);
+  const jsonValue = usesJsonValueEncoding(state.developerResourceKvValue);
 
   return `
     <form class="devres-detail-form" id="kv-value-form">
       <label class="devres-field">
         <span>${jsonKey ? "Key（JSON 字符串）" : "Key"}</span>
-        <input name="key" value="${escapeHtml(formatResourceKey(state.developerResourceKvKey))}" placeholder="config:main" />
+        <input name="key" value="${escapeHtml(formatResourceKey(state.developerResourceKvKey))}" placeholder="config:main" required />
       </label>
       ${jsonKey ? '<input type="hidden" name="keyEncoding" value="json" />' : ""}
       <label class="devres-field">
-        <span>Value</span>
-        <textarea name="value">${escapeHtml(state.developerResourceKvValue)}</textarea>
+        <span>${jsonValue ? "Value（JSON 字符串）" : "Value"}</span>
+        <textarea name="value">${escapeHtml(formatResourceValue(state.developerResourceKvValue))}</textarea>
       </label>
+      ${jsonValue ? '<input type="hidden" name="valueEncoding" value="json" />' : ""}
       <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>保存 Value</button>
     </form>
     <section>

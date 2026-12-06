@@ -10,10 +10,13 @@ import assert from "node:assert/strict";
 
 import { createConfig } from "../src/config/env.js";
 import { startServer } from "../src/server.js";
+import { generateTotpSecret } from "../src/services/panel-auth-service.js";
 import {
   allocatePanelPort,
   preparePanelTestEnvironment,
 } from "./helpers/panel-test-environment.js";
+
+const testTotpSecret = generateTotpSecret();
 
 function listen(server, port = 0) {
   server.listen(port, "127.0.0.1");
@@ -243,7 +246,7 @@ test("lists all Cloudflare zones through paginated API responses", async () => {
   const mockUrl = await listen(cloudflareMock);
   const panelPort = 3210;
   const panel = startPanel({
-    AUTH: "JBSWY3DPEHPK3PXP",
+    AUTH: testTotpSecret,
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
     CLOUDFLARE_GLOBAL_API_KEY: "global-key",
@@ -577,7 +580,7 @@ test("initializes admin first and then saves multiple Cloudflare accounts", asyn
 test("rejects authenticated state-changing requests without CSRF token", async () => {
   const panelPort = await allocatePanelPort();
   const panel = startPanel({
-    AUTH: "JBSWY3DPEHPK3PXP",
+    AUTH: testTotpSecret,
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
     CLOUDFLARE_GLOBAL_API_KEY: "global-key",
@@ -593,7 +596,7 @@ test("rejects authenticated state-changing requests without CSRF token", async (
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        auth: makeTotp("JBSWY3DPEHPK3PXP", Date.now() + 30_000),
+        auth: makeTotp(testTotpSecret, Date.now() + 30_000),
         password: "strong-password",
         user: "operator",
       }),
@@ -809,7 +812,7 @@ test("uses panel login cookies and switches between SQLite Cloudflare accounts",
 
   const mockUrl = await listen(cloudflareMock);
   const panelPort = 3216;
-  const authSecret = "JBSWY3DPEHPK3PXP";
+  const authSecret = testTotpSecret;
   const panel = startPanel({
     PORT: String(panelPort),
     USER: "operator",

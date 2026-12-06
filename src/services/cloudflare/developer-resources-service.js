@@ -186,6 +186,28 @@ function normalizeKvKey(key = {}) {
   };
 }
 
+function normalizePagesBuildConfig(project) {
+  const config = project.build_config;
+
+  if (!config || typeof config !== "object" || Array.isArray(config) ||
+      typeof project.production_branch !== "string" || !project.production_branch.trim()) {
+    return null;
+  }
+
+  const fields = { buildCommand: "build_command", destinationDir: "destination_dir", rootDir: "root_dir" };
+  const normalized = { productionBranch: project.production_branch };
+
+  for (const [key, field] of Object.entries(fields)) {
+    if (config[field] !== undefined && config[field] !== null && typeof config[field] !== "string") {
+      return null;
+    }
+
+    normalized[key] = config[field] ?? "";
+  }
+
+  return normalized;
+}
+
 function normalizePagesProject(project = {}) {
   const deployment = project.latest_deployment || project.canonical_deployment || {};
 
@@ -197,6 +219,8 @@ function normalizePagesProject(project = {}) {
     modifiedOn: deployment.modified_on || deployment.created_on || "",
     status: deployment.latest_stage?.status || deployment.stage || project.status || "",
     description: project.subdomain || `${project.name || "project"}.pages.dev`,
+    productionBranch: typeof project.production_branch === "string" ? project.production_branch : null,
+    buildConfig: normalizePagesBuildConfig(project),
     meta: [
       ["生产分支", project.production_branch || "-"],
       ["部署", deployment.id || "-"],
@@ -630,30 +654,34 @@ export class DeveloperResourcesService {
   }
 
   async updatePagesBuildConfig(accountId = "", projectName = "", input = {}) {
-    const resolved = await this.resolveAccountId(accountId);
     const normalizedProjectName = definitions.pages.normalizeId(projectName);
     const body = {};
 
     if (input.productionBranch !== undefined) {
-      body.production_branch = String(input.productionBranch || "").trim() || "main";
+      if (typeof input.productionBranch !== "string" || !input.productionBranch.trim() ||
+          !isWellFormedUnicode(input.productionBranch)) {
+        throw new HttpError(400, "Pages 生产分支必须是非空的 Unicode 字符串");
+      }
+
+      body.production_branch = input.productionBranch;
     }
 
-    if (input.buildCommand !== undefined || input.destinationDir !== undefined || input.rootDir !== undefined) {
-      body.build_config = {
-        ...(input.buildCommand !== undefined
-          ? { build_command: String(input.buildCommand || "").trim() }
-          : {}),
-        ...(input.destinationDir !== undefined
-          ? { destination_dir: String(input.destinationDir || "").trim() }
-          : {}),
-        ...(input.rootDir !== undefined ? { root_dir: String(input.rootDir || "").trim() } : {}),
-      };
+    for (const [key, field] of Object.entries({ buildCommand: "build_command", destinationDir: "destination_dir", rootDir: "root_dir" })) {
+      if (input[key] !== undefined) {
+        if (typeof input[key] !== "string" || !isWellFormedUnicode(input[key])) {
+          throw new HttpError(400, "Pages 构建配置必须是有效的 Unicode 字符串");
+        }
+
+        body.build_config ||= {};
+        body.build_config[field] = input[key];
+      }
     }
 
     if (Object.keys(body).length === 0) {
       throw new HttpError(400, "没有可保存的 Pages 构建配置");
     }
 
+    const resolved = await this.resolveAccountId(accountId);
     const payload = await this.cloudflareClient.patch(
       `accounts/${resolved.accountId}/pages/projects/${encodeURIComponent(normalizedProjectName)}`,
       body
@@ -826,11 +854,20 @@ export class DeveloperResourcesService {
       { Accept: "text/plain,*/*" }
     );
 
+    const bytes = await response.arrayBuffer();
+    let value;
+
+    try {
+      value = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      throw new HttpError(415, "该 KV Value 不是有效的 UTF-8 文本，无法使用文本编辑器读取");
+    }
+
     return {
       accountId: resolved.accountId,
       namespaceId,
       key: normalizedKey,
-      value: await response.text(),
+      value,
       contentType: response.headers.get("content-type") || "",
     };
   }
@@ -838,8 +875,13 @@ export class DeveloperResourcesService {
   async putKvValue(accountId = "", namespaceId = "", input = {}) {
     const key = assertKvKey(input.key);
     assertCloudflareResourceId(namespaceId, "KV 命名空间 ID");
-    const resolved = await this.resolveAccountId(accountId);
     const value = String(input.value ?? "");
+
+    if (!isWellFormedUnicode(value)) {
+      throw new HttpError(400, "KV Value 必须是有效的 Unicode 字符串");
+    }
+
+    const resolved = await this.resolveAccountId(accountId);
     const response = await this.cloudflareClient.putRaw(
       `accounts/${resolved.accountId}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`,
       value,

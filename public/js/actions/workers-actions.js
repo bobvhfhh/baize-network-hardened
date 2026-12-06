@@ -495,7 +495,6 @@ export function createWorkersActions({ renderApp }) {
     const name = String(formData.get("name") ?? "");
     const value = String(formData.get("value") ?? "");
     const resourceValue = value.trim();
-    const currentBindings = state.workersActiveDetail?.settings?.bindings || [];
     const binding = {
       type,
       name,
@@ -511,7 +510,7 @@ export function createWorkersActions({ renderApp }) {
       key: "binding",
       perform: (identity) => saveWorkerSettings(identity.workerName, {
         accountId: identity.accountId,
-        bindings: [binding, ...currentBindings.filter((item) => item.name !== name)],
+        binding,
       }),
       apply(payload) {
         state.workersActiveDetail = {

@@ -8,7 +8,7 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.7` |
+| 当前版本 | `0.1.1-hardened.8` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
@@ -44,6 +44,11 @@
 - 业务请求附带页面选中账号的身份；其他标签页切换会话账号后，旧页面返回 409，避免静默使用另一账号的凭据。
 - 退出与会话过期清空旧数据及请求头，迟到的会话响应不能恢复已退出页面；初始化密钥生成期间保持操作互斥。
 - Tunnel 连接 Token 解析成功 JSON 的非空字符串 result；加速部署、统计范围与操作历史隔离导航、账号及请求次序变化。
+
+- 新管理员初始化校验 TOTP 的 Base32 格式与至少 128 位密钥长度，拒绝无效输入后不产生用户或账号记录。
+- Worker 设置采用官方 multipart settings 字段，读取失败时停止；继承既有 Secret 与高级绑定，代码上传保留静态资源和原有配置；单文件编辑器拒绝多文件 MIME 内容。
+- Worker 绑定表单提交单项变更，基于最新配置保留其余绑定；代码、设置、Secret 增删和 Worker 删除按实际账号与 Worker 串行。
+- Pages 详情保留构建配置，表单仅提交变更字段；KV 特殊文本通过可逆 JSON 字符串编辑，严格 UTF-8 解码保留 BOM，读取失败后清空保存目标。
 
 首批加固见[实现提交](https://github.com/bobvhfhh/baize-network-hardened/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交继续修复问题并完善测试、部署与文档；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/baize-network-hardened/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
 

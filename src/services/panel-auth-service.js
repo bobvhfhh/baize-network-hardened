@@ -100,6 +100,23 @@ function base32Encode(buffer) {
   return output.match(/.{1,4}/g)?.join(" ") || output;
 }
 
+function isValidSetupTotpSecret(value) {
+  const compact = normalizeString(value).toUpperCase().replace(/[\s-]/g, "");
+  const [, secret, padding] = compact.match(/^([A-Z2-7]+)(={0,6})$/) || [];
+
+  if (!secret || (padding && compact.length % 8 !== 0)) {
+    return false;
+  }
+
+  try {
+    const decoded = base32Decode(secret);
+
+    return decoded.length >= 16 && normalizeTotpSecret(base32Encode(decoded)) === secret;
+  } catch {
+    return false;
+  }
+}
+
 function hashPassword(password, salt = randomBytes(passwordSaltBytes).toString("base64url")) {
   const hash = scryptSync(normalizePassword(password), salt, scryptKeyLength).toString("base64url");
 
@@ -151,6 +168,13 @@ function validatePanelUserSetupInput({
   if (!normalizedTotpSecret) {
     return {
       error: "必须创建并确认 2FA 登录密钥。",
+      statusCode: 400,
+    };
+  }
+
+  if (!isValidSetupTotpSecret(totpSecret)) {
+    return {
+      error: "2FA 登录密钥需为有效的 Base32 编码，解码后至少 16 字节（128 位）。请重新生成或检查密钥。",
       statusCode: 400,
     };
   }

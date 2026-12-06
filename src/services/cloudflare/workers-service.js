@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
 
@@ -34,6 +36,10 @@ function assertScriptContent(value) {
 
   if (scriptBytes > maxWorkerScriptBytes) {
     throw new HttpError(413, "Worker 脚本代码不能超过 1MB");
+  }
+
+  if (/^\s*--[^\r\n]+\r?\ncontent-(?:disposition|type|transfer-encoding):/i.test(script)) {
+    throw new HttpError(400, "不能将多文件 MIME 内容作为 JavaScript 上传，请使用 Wrangler 等支持多文件的工具处理。");
   }
 
   return script;
@@ -104,28 +110,85 @@ function normalizeSettings(settings = {}) {
   };
 }
 
-function assertUploadSettings(settings) {
+function assertCurrentSettings(settings) {
   if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
-    throw new HttpError(502, "Cloudflare Worker settings 返回格式异常，已停止上传");
+    throw new HttpError(502, "Cloudflare Worker settings 返回格式异常，已停止写入");
   }
 
   if (settings.bindings !== undefined && !Array.isArray(settings.bindings)) {
-    throw new HttpError(502, "Cloudflare Worker bindings 返回格式异常，已停止上传");
+    throw new HttpError(502, "Cloudflare Worker bindings 返回格式异常，已停止写入");
+  }
+
+  const bindingNames = new Set();
+  for (const binding of settings.bindings || []) {
+    if (!binding || typeof binding !== "object" || Array.isArray(binding) ||
+      typeof binding.name !== "string" || !binding.name ||
+      typeof binding.type !== "string" || !binding.type || bindingNames.has(binding.name)) {
+      throw new HttpError(502, "Cloudflare Worker 绑定名称或类型返回格式异常，已停止写入");
+    }
+    bindingNames.add(binding.name);
   }
 
   if (settings.compatibility_flags !== undefined && (
     !Array.isArray(settings.compatibility_flags) ||
     settings.compatibility_flags.some((flag) => typeof flag !== "string")
   )) {
-    throw new HttpError(502, "Cloudflare Worker 兼容 flags 返回格式异常，已停止上传");
+    throw new HttpError(502, "Cloudflare Worker 兼容 flags 返回格式异常，已停止写入");
   }
 
   if (settings.compatibility_date !== undefined && (
     typeof settings.compatibility_date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(settings.compatibility_date)
   )) {
-    throw new HttpError(502, "Cloudflare Worker 兼容日期返回格式异常，已停止上传");
+    throw new HttpError(502, "Cloudflare Worker 兼容日期返回格式异常，已停止写入");
   }
+
+  preservedSettingsMetadata(settings);
+}
+
+function preservedSettingsMetadata(settings) {
+  const metadata = {};
+  for (const field of ["cache_options", "limits", "observability", "placement"]) {
+    if (settings[field] === undefined) continue;
+    if (settings[field] !== null && (typeof settings[field] !== "object" || Array.isArray(settings[field]))) {
+      throw new HttpError(502, `Cloudflare Worker ${field} 返回格式异常，已停止写入`);
+    }
+    metadata[field] = settings[field];
+  }
+  for (const field of ["tags", "tail_consumers"]) {
+    if (settings[field] === undefined) continue;
+    if (settings[field] !== null && (!Array.isArray(settings[field]) || settings[field].some((item) =>
+      field === "tags" ? typeof item !== "string" : !item || typeof item !== "object" || Array.isArray(item)))) {
+      throw new HttpError(502, `Cloudflare Worker ${field} 返回格式异常，已停止写入`);
+    }
+    metadata[field] = settings[field];
+  }
+  if (settings.logpush !== undefined) {
+    if (typeof settings.logpush !== "boolean") {
+      throw new HttpError(502, "Cloudflare Worker logpush 返回格式异常，已停止写入");
+    }
+    metadata.logpush = settings.logpush;
+  }
+  if (settings.usage_model !== undefined) {
+    if (typeof settings.usage_model !== "string" || !settings.usage_model) {
+      throw new HttpError(502, "Cloudflare Worker usage_model 返回格式异常，已停止写入");
+    }
+    metadata.usage_model = settings.usage_model;
+  }
+  if (settings.annotations !== undefined) {
+    if (!settings.annotations || typeof settings.annotations !== "object" || Array.isArray(settings.annotations)) {
+      throw new HttpError(502, "Cloudflare Worker annotations 返回格式异常，已停止写入");
+    }
+    metadata.annotations = {};
+    for (const field of ["workers/message", "workers/tag"]) {
+      if (settings.annotations[field] === undefined) continue;
+      if (typeof settings.annotations[field] !== "string") {
+        throw new HttpError(502, "Cloudflare Worker annotations 返回格式异常，已停止写入");
+      }
+      metadata.annotations[field] = settings.annotations[field];
+    }
+  }
+  return metadata;
 }
 
 function normalizeSecret(secret = {}) {
@@ -175,6 +238,9 @@ function assertBindingName(value) {
 }
 
 function normalizeBinding(input = {}) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || typeof input.name !== "string") {
+    throw new HttpError(400, "Worker 绑定必须是包含名称和类型的对象");
+  }
   const type = String(input.type || "").trim();
   const name = assertBindingName(input.name);
   const binding = { type, name };
@@ -253,7 +319,12 @@ function normalizeBinding(input = {}) {
 }
 
 function normalizeSettingsInput(input = {}, currentSettings = {}) {
-  const body = {};
+  const body = {
+    ...(currentSettings.preservedMetadata || {}),
+    ...(currentSettings.compatibilityDate ? { compatibility_date: currentSettings.compatibilityDate } : {}),
+    ...(currentSettings.compatibilityFlags ? { compatibility_flags: currentSettings.compatibilityFlags } : {}),
+  };
+  const currentBindings = new Map((currentSettings.bindings || []).map((binding) => [binding.name, binding]));
 
   if (input.compatibilityDate !== undefined) {
     const compatibilityDate = String(input.compatibilityDate || "").trim();
@@ -282,14 +353,42 @@ function normalizeSettingsInput(input = {}, currentSettings = {}) {
     }
   }
 
-  if (input.bindings !== undefined) {
-    if (!Array.isArray(input.bindings)) {
+  if (input.binding !== undefined && input.bindings !== undefined) {
+    throw new HttpError(400, "单项绑定与完整绑定列表不能同时提交");
+  }
+
+  const requestedBindings = input.binding === undefined
+    ? input.bindings
+    : [input.binding, ...[...currentBindings.keys()]
+      .filter((name) => name !== input.binding?.name)
+      .map((name) => ({ name, type: "inherit" }))];
+
+  if (requestedBindings !== undefined) {
+    if (!Array.isArray(requestedBindings)) {
       throw new HttpError(400, "绑定配置必须是数组");
     }
 
-    body.bindings = input.bindings.map(normalizeBinding);
+    const seenNames = new Set();
+    body.bindings = requestedBindings.map((binding) => {
+      if (!binding || typeof binding !== "object" || Array.isArray(binding) ||
+        typeof binding.name !== "string" || !binding.name || seenNames.has(binding.name)) {
+        throw new HttpError(400, "Worker 绑定必须包含不重复的字符串名称");
+      }
+      seenNames.add(binding.name);
+      const current = currentBindings.get(binding.name);
+      if (binding.type === "inherit") {
+        if (!current || Object.keys(binding).some((field) => field !== "name" && field !== "type")) {
+          throw new HttpError(400, "只能按原名称继承当前 Worker 已有的绑定");
+        }
+        return { name: binding.name, type: "inherit" };
+      }
+      if (current && isDeepStrictEqual(binding, current)) {
+        return { name: binding.name, type: "inherit" };
+      }
+      return normalizeBinding(binding);
+    });
   } else if (Array.isArray(currentSettings.bindings)) {
-    body.bindings = currentSettings.bindings;
+    body.bindings = currentSettings.bindings.map(({ name }) => ({ name, type: "inherit" }));
   }
 
   if (Object.keys(body).length === 0) {
@@ -327,15 +426,17 @@ function currentCompatibilityDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function buildWorkerUploadForm(script, { compatibilityDate, compatibilityFlags, keepBindings }) {
+function buildWorkerUploadForm(script, { compatibilityDate, compatibilityFlags, keepBindings, keepAssets, preservedMetadata }) {
   const formData = new FormData();
   const isModule = hasModuleSyntax(script);
   const scriptPartName = isModule ? "worker.js" : "script";
   const metadata = {
+    ...preservedMetadata,
     ...(isModule ? { main_module: scriptPartName } : { body_part: scriptPartName }),
     ...(compatibilityDate ? { compatibility_date: compatibilityDate } : {}),
     compatibility_flags: compatibilityFlags,
     keep_bindings: keepBindings,
+    ...(keepAssets ? { keep_assets: true } : {}),
   };
 
   formData.append(
@@ -458,6 +559,25 @@ export class WorkersService {
     this.cloudflareClient = cloudflareClient;
     this.dnsRecordsService = dnsRecordsService;
     this.perPage = perPage;
+    this.workerMutationLocks = new Map();
+  }
+
+  async withWorkerMutation(accountId, workerName, operation) {
+    const key = `${accountId.toLowerCase()}:${workerName}`;
+    const previous = this.workerMutationLocks.get(key);
+    let release;
+    const current = new Promise((resolve) => { release = resolve; });
+    this.workerMutationLocks.set(key, current);
+
+    if (previous) await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.workerMutationLocks.get(key) === current) {
+        this.workerMutationLocks.delete(key);
+      }
+    }
   }
 
   async listAccounts() {
@@ -541,7 +661,9 @@ export class WorkersService {
     const resolved = await this.resolveAccountId(accountId);
     const [script, subdomain, settings, domains, schedules, deployments, secrets, queues] = await Promise.all([
       this.cloudflareClient.getText(
-        `accounts/${resolved.accountId}/workers/scripts/${workerName}`
+        `accounts/${resolved.accountId}/workers/scripts/${workerName}`,
+        {},
+        { accept: "application/javascript" }
       ),
       this.getSubdomainStatus(resolved.accountId, workerName).catch((error) => {
         warnings.push(error.message);
@@ -593,52 +715,52 @@ export class WorkersService {
     const resolved = await this.resolveAccountId(accountId);
     const workerName = assertWorkerName(scriptName);
     const script = assertScriptContent(input.script ?? defaultWorkerScript);
-    const currentSettings = await this.getSettings(resolved.accountId, workerName, { strict: true }).catch((error) => {
-      if (error.statusCode === 404) {
-        return null;
+    return this.withWorkerMutation(resolved.accountId, workerName, async () => {
+      const currentSettings = await this.getSettings(resolved.accountId, workerName, { strict: true }).catch((error) => {
+        if (error.statusCode === 404) {
+          return null;
+        }
+
+        throw error;
+      });
+      const requestedCompatibilityDate = String(input.compatibilityDate ?? "").trim();
+
+      if (requestedCompatibilityDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedCompatibilityDate)) {
+        throw new HttpError(400, "兼容日期格式应为 YYYY-MM-DD");
       }
 
-      throw error;
+      const keepBindings = [...new Set((currentSettings?.bindings || []).map((binding) => binding.type))];
+      const formData = buildWorkerUploadForm(script, {
+        compatibilityDate: requestedCompatibilityDate || currentSettings?.compatibilityDate ||
+          (currentSettings ? "" : currentCompatibilityDate()),
+        compatibilityFlags: currentSettings?.compatibilityFlags || [],
+        keepBindings,
+        keepAssets: Boolean(currentSettings),
+        preservedMetadata: currentSettings?.preservedMetadata,
+      });
+      const payload = await this.cloudflareClient.putMultipart(
+        `accounts/${resolved.accountId}/workers/scripts/${workerName}`,
+        formData
+      );
+
+      return {
+        accountId: resolved.accountId,
+        worker: normalizeWorker(payload.result || { id: workerName }),
+      };
     });
-    const requestedCompatibilityDate = String(input.compatibilityDate ?? "").trim();
-
-    if (requestedCompatibilityDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedCompatibilityDate)) {
-      throw new HttpError(400, "兼容日期格式应为 YYYY-MM-DD");
-    }
-
-    const keepBindings = [...new Set((currentSettings?.bindings || []).map((binding) => {
-      if (!binding || typeof binding.type !== "string" || !binding.type) {
-        throw new HttpError(502, "Cloudflare Worker 绑定类型返回格式异常，已停止上传");
-      }
-
-      return binding.type;
-    }))];
-    const formData = buildWorkerUploadForm(script, {
-      compatibilityDate: requestedCompatibilityDate || currentSettings?.compatibilityDate ||
-        (currentSettings ? "" : currentCompatibilityDate()),
-      compatibilityFlags: currentSettings?.compatibilityFlags || [],
-      keepBindings,
-    });
-    const payload = await this.cloudflareClient.putMultipart(
-      `accounts/${resolved.accountId}/workers/scripts/${workerName}`,
-      formData
-    );
-
-    return {
-      accountId: resolved.accountId,
-      worker: normalizeWorker(payload.result || { id: workerName }),
-    };
   }
 
   async deleteWorker(accountId, scriptName) {
     const resolved = await this.resolveAccountId(accountId);
     const workerName = assertWorkerName(scriptName);
 
-    await this.cloudflareClient.deleteAny(
-      `accounts/${resolved.accountId}/workers/scripts/${workerName}`
-    );
+    return this.withWorkerMutation(resolved.accountId, workerName, async () => {
+      await this.cloudflareClient.deleteAny(
+        `accounts/${resolved.accountId}/workers/scripts/${workerName}`
+      );
 
-    return { accountId: resolved.accountId, id: workerName };
+      return { accountId: resolved.accountId, id: workerName };
+    });
   }
 
   async getSettings(accountId, scriptName, { strict = false } = {}) {
@@ -649,25 +771,34 @@ export class WorkersService {
     );
 
     if (strict) {
-      assertUploadSettings(payload?.result);
+      assertCurrentSettings(payload?.result);
     }
 
-    return normalizeSettings(payload.result || {});
+    return {
+      ...normalizeSettings(payload.result || {}),
+      ...(strict ? { preservedMetadata: preservedSettingsMetadata(payload.result) } : {}),
+    };
   }
 
   async updateSettings(accountId, scriptName, input = {}) {
     const resolved = await this.resolveAccountId(accountId);
     const workerName = assertWorkerName(scriptName);
-    const currentSettings = await this.getSettings(resolved.accountId, workerName).catch(() => ({}));
-    const payload = await this.cloudflareClient.patch(
-      `accounts/${resolved.accountId}/workers/scripts/${workerName}/settings`,
-      normalizeSettingsInput(input, currentSettings)
-    );
+    return this.withWorkerMutation(resolved.accountId, workerName, async () => {
+      const currentSettings = await this.getSettings(resolved.accountId, workerName, { strict: true });
+      const formData = new FormData();
+      formData.append("settings", new Blob([JSON.stringify(normalizeSettingsInput(input, currentSettings))], {
+        type: "application/json",
+      }), "settings.json");
+      const payload = await this.cloudflareClient.patchMultipart(
+        `accounts/${resolved.accountId}/workers/scripts/${workerName}/settings`,
+        formData
+      );
 
-    return {
-      accountId: resolved.accountId,
-      settings: normalizeSettings(payload.result || {}),
-    };
+      return {
+        accountId: resolved.accountId,
+        settings: normalizeSettings(payload.result || {}),
+      };
+    });
   }
 
   async listSecrets(accountId, scriptName) {
@@ -694,12 +825,14 @@ export class WorkersService {
       throw new HttpError(400, "Secret 值不能为空");
     }
 
-    const payload = await this.cloudflareClient.put(
-      `accounts/${resolved.accountId}/workers/scripts/${workerName}/secrets`,
-      { name, text, type: "secret_text" }
-    );
+    return this.withWorkerMutation(resolved.accountId, workerName, async () => {
+      const payload = await this.cloudflareClient.put(
+        `accounts/${resolved.accountId}/workers/scripts/${workerName}/secrets`,
+        { name, text, type: "secret_text" }
+      );
 
-    return normalizeSecret(payload.result || { name });
+      return normalizeSecret(payload.result || { name });
+    });
   }
 
   async deleteSecret(accountId, scriptName, secretName) {
@@ -707,11 +840,13 @@ export class WorkersService {
     const workerName = assertWorkerName(scriptName);
     const name = assertBindingName(secretName);
 
-    await this.cloudflareClient.delete(
-      `accounts/${resolved.accountId}/workers/scripts/${workerName}/secrets/${name}`
-    );
+    return this.withWorkerMutation(resolved.accountId, workerName, async () => {
+      await this.cloudflareClient.delete(
+        `accounts/${resolved.accountId}/workers/scripts/${workerName}/secrets/${name}`
+      );
 
-    return { name };
+      return { name };
+    });
   }
 
   async listSchedules(accountId, scriptName) {

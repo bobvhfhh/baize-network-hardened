@@ -14,7 +14,9 @@ import {
   savePagesBuildConfig,
   saveTunnelConfiguration,
 } from "../api.js";
+import { loadedPagesBuildConfig, pagesBuildFields } from "../pages-build-config.js";
 import { parseResourceKey } from "../resource-key.js";
+import { parseResourceValue } from "../resource-value.js";
 import { state } from "../state.js";
 
 const cloudflareResourceTypes = new Set(["pages", "d1", "r2", "kv", "tunnels"]);
@@ -161,7 +163,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
     return true;
   }
 
-  async function runDetailOperation(type, invoke, { apply, notice, refresh = false, readOnly = false } = {}) {
+  async function runDetailOperation(type, invoke, { apply, onError, notice, refresh = false, readOnly = false } = {}) {
     if (!canStartDetailOperation(type, readOnly)) {
       return;
     }
@@ -188,6 +190,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
       }
     } catch (error) {
       if (isCurrentDetail(context)) {
+        onError?.(error);
         state.developerResourceDetailNotice = error.message;
       }
     } finally {
@@ -398,15 +401,49 @@ export function createDeveloperResourcesActions({ renderApp }) {
 
   async function submitPagesBuildConfig(event) {
     event.preventDefault();
+    if (!canStartDetailOperation("pages", false)) {
+      return;
+    }
+
     const formData = readForm("#pages-build-form");
+    const snapshot = loadedPagesBuildConfig(state.developerResourceDetail);
+    const changes = {};
+
+    try {
+      if (!snapshot) {
+        throw new Error("构建配置尚未成功读取，请刷新后编辑");
+      }
+
+      for (const [key, label] of pagesBuildFields) {
+        if (snapshot[key] === null) {
+          continue;
+        }
+
+        const value = parseResourceValue(formData.get(key), formData.get(`${key}Encoding`), label);
+
+        if (key === "productionBranch" && !value.trim()) {
+          throw new Error("生产分支不能为空");
+        }
+
+        if (value !== snapshot[key]) {
+          changes[key] = value;
+        }
+      }
+
+      if (Object.keys(changes).length === 0) {
+        state.developerResourceDetailNotice = "构建配置没有变更";
+        renderApp();
+        return;
+      }
+    } catch (error) {
+      state.developerResourceDetailNotice = error.message;
+      renderApp();
+      return;
+    }
+
     await runDetailOperation("pages", ({ resourceId, accountId }) =>
-      savePagesBuildConfig(resourceId, {
-        accountId,
-        productionBranch: String(formData.get("productionBranch") || "").trim(),
-        buildCommand: String(formData.get("buildCommand") || "").trim(),
-        destinationDir: String(formData.get("destinationDir") || "").trim(),
-        rootDir: String(formData.get("rootDir") || "").trim(),
-      }), { notice: "Pages 构建配置已保存", refresh: true });
+      savePagesBuildConfig(resourceId, { accountId, ...changes }),
+      { notice: "Pages 构建配置已保存", refresh: true });
   }
 
   async function submitD1Query(event) {
@@ -465,17 +502,22 @@ export function createDeveloperResourcesActions({ renderApp }) {
       readOnly: true,
       notice: "KV Value 已读取",
       apply(value) { state.developerResourceKvValue = value.value || ""; },
+      onError() { state.developerResourceKvKey = ""; },
     });
   }
 
   async function submitKvValue(event) {
     event.preventDefault();
     const formData = readForm("#kv-value-form");
-    const value = String(formData.get("value") || "");
 
     let key;
+    let value;
     await runDetailOperation("kv", ({ resourceId, accountId }) => {
       key = parseResourceKey(formData.get("key"), formData.get("keyEncoding"));
+      if (!key) {
+        throw new Error("KV Key 不能为空");
+      }
+      value = parseResourceValue(formData.get("value"), formData.get("valueEncoding"));
       return putKvValue(resourceId, { accountId, key, value });
     }, {
       notice: "KV Value 已保存", refresh: true,

@@ -14,6 +14,7 @@ const apiToken = "synthetic-response-contract-token";
 const jsonOperations = [
   ["JSON DELETE", (client) => client.delete("resource")],
   ["multipart PUT", (client) => client.putMultipart("resource", new FormData())],
+  ["multipart PATCH", (client) => client.patchMultipart("resource", new FormData())],
   ["DELETE accepting empty bodies", (client) => client.deleteAny("resource")],
 ];
 

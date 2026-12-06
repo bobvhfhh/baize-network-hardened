@@ -12,6 +12,7 @@ import { WorkersService } from "../src/services/cloudflare/workers-service.js";
 const accountId = "1".repeat(32);
 const scriptName = "hello-worker";
 const scriptPath = `accounts/${accountId}/workers/scripts/${scriptName}`;
+const NativeFormData = globalThis.FormData;
 
 function createMock() {
   const requests = [];
@@ -37,6 +38,7 @@ function createMock() {
       assert.equal(path, `${scriptPath}/secrets`);
       requests.push({ method: "PUT", path, body });
       secrets.set(body.name, body.text);
+      bindings = [...bindings.filter((binding) => binding.name !== body.name), { name: body.name, type: body.type }];
       return { result: { name: body.name, type: body.type } };
     },
     async delete(path) {
@@ -45,15 +47,21 @@ function createMock() {
       assert.equal(secrets.delete(name), true);
       return { success: true };
     },
-    async patch(path, body) {
+    async patchMultipart(path, formData) {
       assert.equal(path, `${scriptPath}/settings`);
+      const body = JSON.parse(await formData.get("settings").text());
       requests.push({ method: "PATCH", path, body });
-      bindings = body.bindings;
+      const currentBindings = new Map(bindings.map((binding) => [binding.name, binding]));
+      bindings = body.bindings.map((binding) => binding.type === "inherit" ? currentBindings.get(binding.name) : binding);
       return { result: { bindings } };
     },
   };
   const service = new WorkersService({ cloudflareClient });
-  return { service, requests, secrets };
+  return {
+    service, requests, secrets,
+    addBinding(binding) { bindings.push(binding); },
+    getBindings() { return bindings; },
+  };
 }
 
 function replaceGlobal(t, name, value) {
@@ -87,14 +95,16 @@ function setupBrowser(t, mock) {
       return selector === ".worker-secret-delete" ? buttons : [];
     },
   });
-  replaceGlobal(t, "FormData", class {
-    constructor(currentForm) { this.fields = currentForm.fields; }
-    get(name) { return this.fields.get(name) ?? null; }
+  replaceGlobal(t, "FormData", class extends NativeFormData {
+    constructor(currentForm) { super(); this.fields = currentForm?.fields; }
+    get(name) { return this.fields ? this.fields.get(name) ?? null : super.get(name); }
   });
   replaceGlobal(t, "window", { confirm: () => true });
   const controller = new WorkersController({ workersService: mock.service });
+  const apiRequests = [];
   replaceGlobal(t, "fetch", async (path, options = {}) => {
     const url = new URL(path, "https://panel.test");
+    apiRequests.push({ path: url.pathname, body: options.body ? JSON.parse(options.body) : null });
     const context = {
       url,
       params: { scriptName, secretName: url.pathname.split("/").at(-1) },
@@ -128,7 +138,7 @@ function setupBrowser(t, mock) {
   });
   const actions = createWorkersActions({ renderApp: renderWorkersView });
   renderWorkersView();
-  return { app, fields, buttons, actions };
+  return { app, fields, buttons, actions, apiRequests };
 }
 
 test("Worker Secret deletion keeps exact case when lowercase and uppercase names coexist", async () => {
@@ -198,9 +208,16 @@ test("Worker Secret and binding forms preserve names and edit only the matching 
   await actions.submitWorkerBinding({ preventDefault() {} });
   assert.deepEqual(mock.requests.at(-1).body.bindings, [
     { name: "app_config", type: "plain_text", text: "new lower config" },
-    { name: "APP_CONFIG", type: "plain_text", text: "upper config" },
+    { name: "APP_CONFIG", type: "inherit" },
+    { name: "api_key", type: "inherit" },
+    { name: "new_Secret", type: "inherit" },
   ]);
-  assert.deepEqual(state.workersActiveDetail.settings.bindings, mock.requests.at(-1).body.bindings);
+  assert.deepEqual(state.workersActiveDetail.settings.bindings, [
+    { name: "app_config", type: "plain_text", text: "new lower config" },
+    { name: "APP_CONFIG", type: "plain_text", text: "upper config" },
+    { name: "api_key", type: "secret_text" },
+    { name: "new_Secret", type: "secret_text" },
+  ]);
 });
 
 test("Worker binding forms keep text whitespace and normalize only resource identifiers", async (t) => {
@@ -235,4 +252,26 @@ test("Worker binding forms keep text whitespace and normalize only resource iden
     assert.equal(binding[field], value);
     state.workersActiveDetail.settings.bindings = [];
   }
+});
+
+test("adding a binding from an older tab preserves bindings added after that tab loaded", async (t) => {
+  const mock = createMock();
+  const { fields, actions, apiRequests } = setupBrowser(t, mock);
+  mock.addBinding({ name: "OTHER_TAB", type: "json", json: '{"preserved":true}' });
+  mock.addBinding({ name: "LATE_SECRET", type: "secret_text" });
+
+  fields.set("type", "plain_text");
+  fields.set("name", "app_config");
+  fields.set("value", "updated from older tab");
+  await actions.submitWorkerBinding({ preventDefault() {} });
+
+  assert.deepEqual(apiRequests.at(-1).body.binding.name, "app_config");
+  assert.equal(Object.hasOwn(apiRequests.at(-1).body, "bindings"), false);
+  assert.deepEqual(mock.getBindings(), [
+    { name: "app_config", type: "plain_text", text: "updated from older tab" },
+    { name: "APP_CONFIG", type: "plain_text", text: "upper config" },
+    { name: "OTHER_TAB", type: "json", json: '{"preserved":true}' },
+    { name: "LATE_SECRET", type: "secret_text" },
+  ]);
+  assert.deepEqual(state.workersActiveDetail.settings.bindings, mock.getBindings());
 });
