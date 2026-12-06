@@ -1,15 +1,40 @@
 import { createZone, fetchZones } from "../api.js";
+import { captureAccountContext, isAccountContextCurrent } from "../request-context.js";
 import { routeToZone, updateRoute } from "../router.js";
-import { state } from "../state.js";
+import {
+  resetAutomationState,
+  resetOperationHistoryState,
+  resetSpeedState,
+  resetZoneData,
+  state,
+} from "../state.js";
 
 export function createDomainActions({ loadZoneSectionData, renderApp, showNotice }) {
+  let listSequence = 0;
+  let pendingAdd = null;
+
   async function loadZones({ throwOnError = false } = {}) {
+    const scope = captureAccountContext();
+
+    if (!isAccountContextCurrent(scope)) {
+      return;
+    }
+
+    const sequence = ++listSequence;
+    const ownsLoad = () => sequence === listSequence && isAccountContextCurrent(scope);
     state.loadingZones = true;
     state.zoneError = "";
+    state.zones = [];
     renderApp();
 
     try {
-      state.zones = await fetchZones();
+      const zones = await fetchZones();
+
+      if (!ownsLoad()) {
+        return;
+      }
+
+      state.zones = zones;
       updateRoute();
 
       if (state.view === "zone") {
@@ -19,21 +44,33 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
         await loadZoneSectionData();
       }
     } catch (error) {
+      if (!ownsLoad()) {
+        return;
+      }
+
       state.zoneError = error.message;
 
       if (throwOnError) {
         throw error;
       }
     } finally {
-      state.loadingZones = false;
-      renderApp();
+      if (ownsLoad()) {
+        state.loadingZones = false;
+        renderApp();
+      }
     }
   }
 
   async function addDomain(event) {
     event.preventDefault();
+    const scope = captureAccountContext();
+
+    if (!isAccountContextCurrent(scope) || (pendingAdd && isAccountContextCurrent(pendingAdd.scope))) {
+      return;
+    }
+
     const input = document.querySelector("#domain-input");
-    const domain = input.value.trim().toLowerCase();
+    const domain = String(input?.value || "").trim().toLowerCase();
     state.domainDraft = domain;
 
     if (!domain) {
@@ -41,6 +78,10 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
       return;
     }
 
+    const owner = { scope, viewGeneration: state.zoneViewGeneration };
+    pendingAdd = owner;
+    const ownsPendingAdd = () => pendingAdd === owner && isAccountContextCurrent(scope);
+    const ownsAdd = () => ownsPendingAdd() && owner.viewGeneration === state.zoneViewGeneration;
     state.addingDomain = true;
     state.notice = "";
     renderApp();
@@ -52,19 +93,38 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
         jumpStart: false,
       });
 
+      if (!ownsAdd()) {
+        return;
+      }
+
       state.domainDraft = "";
       state.notice = `${zone.name || domain} 已提交到 Cloudflare`;
       await loadZones({ throwOnError: false });
     } catch (error) {
-      state.notice = error.message;
+      if (ownsAdd()) {
+        state.notice = error.message;
+      }
     } finally {
-      state.addingDomain = false;
-      renderApp();
+      if (ownsPendingAdd()) {
+        pendingAdd = null;
+        state.addingDomain = false;
+        renderApp();
+      }
     }
   }
 
   function openMainSection(section) {
-    state.mainSection = section || "domain";
+    const nextSection = section || "domain";
+
+    if (state.mainSection !== nextSection || state.view !== "domains") {
+      resetZoneData();
+      resetSpeedState();
+      resetAutomationState();
+      resetOperationHistoryState();
+      state.zoneViewIdentity = "";
+    }
+
+    state.mainSection = nextSection;
     state.view = "domains";
     state.selectedZone = null;
 
@@ -76,6 +136,10 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
   }
 
   function openZone(zoneId) {
+    if (state.loadingZones || state.selectingCloudflareAccount) {
+      return;
+    }
+
     const zone = state.zones.find((item) => item.id === zoneId);
 
     if (zone) {

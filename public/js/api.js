@@ -10,17 +10,31 @@ const API_UNAVAILABLE_MESSAGE =
   "当前页面未连接 Node.js 后端，请在 Node 服务部署地址打开后再登录。";
 
 let csrfToken = "";
+let cloudflareAccountId = "";
 
 export function setCsrfToken(token = "") {
   csrfToken = String(token || "");
 }
 
-function requestHeaders(headers = {}, method = "GET") {
+export function setCloudflareAccountId(accountId = "") {
+  cloudflareAccountId = String(accountId || "");
+}
+
+function requestHeaders(headers = {}, method = "GET", url = "") {
   const normalizedMethod = String(method || "GET").toUpperCase();
   const nextHeaders = { ...headers };
 
   if (csrfToken && !["GET", "HEAD", "OPTIONS"].includes(normalizedMethod)) {
     nextHeaders["X-CSRF-Token"] = csrfToken;
+  }
+
+  if (
+    cloudflareAccountId &&
+    String(url).startsWith("/api/") &&
+    !String(url).startsWith("/api/session/") &&
+    !String(url).startsWith("/api/setup/")
+  ) {
+    nextHeaders["X-Cloudflare-Account-Id"] = cloudflareAccountId;
   }
 
   return nextHeaders;
@@ -31,7 +45,7 @@ function apiFetch(url, options = {}) {
 
   return fetch(url, {
     ...options,
-    headers: requestHeaders(options.headers, method),
+    headers: requestHeaders(options.headers, method, url),
   });
 }
 

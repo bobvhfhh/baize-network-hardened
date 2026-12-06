@@ -7,6 +7,7 @@ import {
   fetchSessionStatus,
   loginPanel,
   logoutCloudflareAccount,
+  setCloudflareAccountId,
   setCsrfToken,
   switchCloudflareAccount,
 } from "../api.js";
@@ -193,22 +194,30 @@ function readAllCloudflareAccountRows() {
 }
 
 function applySession(session) {
+  const accountId = session.authenticated ? session.activeCloudflareAccount?.id || "" : "";
+  const nextCsrfToken = session.csrfToken || "";
+
+  if (!session.authenticated || accountId !== state.activeCloudflareAccountId || nextCsrfToken !== state.csrfToken) {
+    resetCloudflareAccountData();
+  }
+
   state.sessionAuthenticated = Boolean(session.authenticated);
   state.sessionHasServerCredentials = Boolean(session.hasCredentials);
   state.loginRequired = Boolean(session.loginRequired);
   state.setupRequired = Boolean(session.setupRequired);
   state.cloudflareAccounts = Array.isArray(session.accounts) ? session.accounts : [];
-  state.activeCloudflareAccount = session.activeCloudflareAccount || null;
-  state.activeCloudflareAccountId = session.activeCloudflareAccount?.id || "";
+  state.activeCloudflareAccount = session.authenticated ? session.activeCloudflareAccount || null : null;
+  state.activeCloudflareAccountId = accountId;
   state.sessionEmail = session.email || session.activeCloudflareAccount?.email || "";
   state.sessionExpiresAt = session.expiresAt || "";
   state.sessionSource = session.source || "";
-  state.csrfToken = session.csrfToken || "";
+  state.csrfToken = nextCsrfToken;
   setCsrfToken(state.csrfToken);
+  setCloudflareAccountId(accountId);
   state.setupStep = session.setupState?.panelUserRequired ? "admin" : "cloudflare";
 }
 
-async function ensureSetupSecret({ force = false } = {}) {
+async function ensureSetupSecret({ force = false, isCurrent = () => true } = {}) {
   if (
     !state.setupRequired ||
     state.setupStep !== "admin" ||
@@ -225,13 +234,17 @@ async function ensureSetupSecret({ force = false } = {}) {
 
   try {
     const secret = await fetchSetupSecret(state.setupToken);
+    if (!isCurrent()) return;
     state.setupSecret = secret.secret || "";
     state.setupOtpAuthUrl = secret.otpauthUrl || "";
   } catch (error) {
+    if (!isCurrent()) return;
     state.sessionError = error.message;
   } finally {
-    state.setupLoadingSecret = false;
-    renderAppRef?.();
+    if (isCurrent()) {
+      state.setupLoadingSecret = false;
+      renderAppRef?.();
+    }
   }
 }
 
@@ -239,39 +252,65 @@ let renderAppRef = null;
 
 export function createSessionActions({ loadZones, renderApp }) {
   renderAppRef = renderApp;
+  let sessionRequestId = 0;
+  let loggingOut = false;
+
+  function mutationPending() {
+    return loggingOut || state.connectingSession || state.selectingCloudflareAccount ||
+      state.cloudflareAccountSaving || state.setupSubmitting || state.setupLoginSubmitting || state.setupLoadingSecret;
+  }
+
+  function beginSessionRequest() {
+    state.checkingSession = false;
+    state.setupLoadingSecret = false;
+    return ++sessionRequestId;
+  }
+
+  function isCurrent(requestId) {
+    return requestId === sessionRequestId && !loggingOut;
+  }
 
   async function checkSession() {
+    if (mutationPending()) return;
+    const requestId = beginSessionRequest();
     state.checkingSession = true;
     state.sessionError = "";
     renderApp();
 
     try {
       const session = await fetchSessionStatus();
+      if (!isCurrent(requestId)) return;
       applySession(session);
 
       if (session.setupRequired) {
         state.connected = false;
         state.setupStep = session.setupState?.panelUserRequired ? "admin" : "cloudflare";
-        await ensureSetupSecret();
+        await ensureSetupSecret({ isCurrent: () => isCurrent(requestId) });
         return;
       }
 
       if (session.authenticated || (session.hasCredentials && !session.loginRequired)) {
         state.connected = true;
         await loadZones({ throwOnError: false });
+      } else {
+        state.connected = false;
       }
     } catch (error) {
+      if (!isCurrent(requestId)) return;
       if (!(error instanceof ApiUnavailableError)) {
         state.sessionError = error.message;
       }
     } finally {
-      state.checkingSession = false;
-      renderApp();
+      if (isCurrent(requestId)) {
+        state.checkingSession = false;
+        renderApp();
+      }
     }
   }
 
   async function connectSession(event) {
     event?.preventDefault();
+    if (mutationPending()) return;
 
     const credentials = readConnectForm();
 
@@ -281,13 +320,16 @@ export function createSessionActions({ loadZones, renderApp }) {
       return;
     }
 
+    const requestId = beginSessionRequest();
     state.connectingSession = true;
     state.sessionError = "";
     renderApp();
 
     try {
       await loginPanel(credentials);
+      if (!isCurrent(requestId)) return;
       const session = await fetchSessionStatus();
+      if (!isCurrent(requestId)) return;
 
       if (!session.authenticated) {
         throw new Error("浏览器未能保存登录 Cookie，请允许本站 Cookie 后重新登录。");
@@ -298,16 +340,20 @@ export function createSessionActions({ loadZones, renderApp }) {
       state.mainSection = "domain";
       await loadZones({ throwOnError: true });
     } catch (error) {
+      if (!isCurrent(requestId)) return;
       state.connected = false;
       state.zoneError = "";
       state.sessionError = error.message;
     } finally {
-      state.connectingSession = false;
-      renderApp();
+      if (isCurrent(requestId)) {
+        state.connectingSession = false;
+        renderApp();
+      }
     }
   }
 
   async function refreshSetupSecret() {
+    if (mutationPending() || state.setupLoadingSecret) return;
     const setup = readAdminSetupForm();
     state.setupToken = setup.setupToken;
 
@@ -317,14 +363,16 @@ export function createSessionActions({ loadZones, renderApp }) {
       return;
     }
 
+    const requestId = beginSessionRequest();
     state.setupSecret = "";
     state.setupOtpAuthUrl = "";
-    await ensureSetupSecret({ force: true });
-    restoreAdminSetupForm(setup);
+    await ensureSetupSecret({ force: true, isCurrent: () => isCurrent(requestId) });
+    if (isCurrent(requestId)) restoreAdminSetupForm(setup);
   }
 
   async function completeSetup(event) {
     event?.preventDefault();
+    if (mutationPending()) return;
 
     const setup = readAdminSetupForm();
     state.setupToken = setup.setupToken;
@@ -353,6 +401,7 @@ export function createSessionActions({ loadZones, renderApp }) {
       return;
     }
 
+    const requestId = beginSessionRequest();
     state.setupSubmitting = true;
     state.sessionError = "";
     renderApp();
@@ -365,8 +414,10 @@ export function createSessionActions({ loadZones, renderApp }) {
         totpSecret: setup.totpSecret,
         username: setup.username,
       });
+      if (!isCurrent(requestId)) return;
 
       const persistedSession = await fetchSessionStatus();
+      if (!isCurrent(requestId)) return;
 
       applySession(persistedSession);
       if (!persistedSession.authenticated) {
@@ -383,17 +434,21 @@ export function createSessionActions({ loadZones, renderApp }) {
       state.setupOtpAuthUrl = "";
       state.connected = false;
     } catch (error) {
+      if (!isCurrent(requestId)) return;
       state.connected = false;
       state.zoneError = "";
       state.sessionError = error.message;
     } finally {
-      state.setupSubmitting = false;
-      renderApp();
+      if (isCurrent(requestId)) {
+        state.setupSubmitting = false;
+        renderApp();
+      }
     }
   }
 
   async function completeCloudflareSetup(event) {
     event?.preventDefault();
+    if (mutationPending()) return;
 
     const accounts = readCloudflareAccountsForm();
     state.setupCloudflareAccounts = readAllCloudflareAccountRows();
@@ -418,12 +473,14 @@ export function createSessionActions({ loadZones, renderApp }) {
       return;
     }
 
+    const requestId = beginSessionRequest();
     state.setupSubmitting = true;
     state.sessionError = "";
     renderApp();
 
     try {
       const session = await createSetupCloudflareAccounts({ accounts });
+      if (!isCurrent(requestId)) return;
 
       applySession(session);
       state.setupCloudflareAccounts = [createCloudflareAccountDraft()];
@@ -433,17 +490,21 @@ export function createSessionActions({ loadZones, renderApp }) {
       state.mainSection = "domain";
       await loadZones({ throwOnError: true });
     } catch (error) {
+      if (!isCurrent(requestId)) return;
       state.connected = false;
       state.zoneError = "";
       state.sessionError = error.message;
     } finally {
-      state.setupSubmitting = false;
-      renderApp();
+      if (isCurrent(requestId)) {
+        state.setupSubmitting = false;
+        renderApp();
+      }
     }
   }
 
   async function recoverSetupSession(event) {
     event?.preventDefault();
+    if (mutationPending()) return;
 
     const credentials = readSetupLoginForm();
 
@@ -453,13 +514,16 @@ export function createSessionActions({ loadZones, renderApp }) {
       return;
     }
 
+    const requestId = beginSessionRequest();
     state.setupLoginSubmitting = true;
     state.sessionError = "";
     renderApp();
 
     try {
       await loginPanel(credentials);
+      if (!isCurrent(requestId)) return;
       const session = await fetchSessionStatus();
+      if (!isCurrent(requestId)) return;
 
       if (!session.authenticated) {
         throw new Error("浏览器未能保存登录 Cookie，请确认使用当前访问地址并允许本站 Cookie。");
@@ -470,12 +534,15 @@ export function createSessionActions({ loadZones, renderApp }) {
       state.setupRequired = true;
       state.setupStep = "cloudflare";
     } catch (error) {
+      if (!isCurrent(requestId)) return;
       state.connected = false;
       state.zoneError = "";
       state.sessionError = error.message;
     } finally {
-      state.setupLoginSubmitting = false;
-      renderApp();
+      if (isCurrent(requestId)) {
+        state.setupLoginSubmitting = false;
+        renderApp();
+      }
     }
   }
 
@@ -518,29 +585,38 @@ export function createSessionActions({ loadZones, renderApp }) {
   async function changeCloudflareAccount(event) {
     const accountId = String(event?.target?.value || "").trim();
 
-    if (!accountId || accountId === state.activeCloudflareAccountId) {
+    if (mutationPending() || !accountId || accountId === state.activeCloudflareAccountId) {
       return;
     }
 
+    const requestId = beginSessionRequest();
+    resetCloudflareAccountData();
     state.selectingCloudflareAccount = true;
     state.sessionError = "";
     renderApp();
 
     try {
       const session = await switchCloudflareAccount(accountId);
+      if (!isCurrent(requestId)) return;
       applySession(session);
       resetCloudflareAccountData();
       state.connected = true;
+      state.selectingCloudflareAccount = false;
       await loadZones({ throwOnError: true });
     } catch (error) {
+      if (!isCurrent(requestId)) return;
+      state.loadingZones = false;
       state.sessionError = error.message;
     } finally {
-      state.selectingCloudflareAccount = false;
-      renderApp();
+      if (isCurrent(requestId)) {
+        state.selectingCloudflareAccount = false;
+        renderApp();
+      }
     }
   }
 
   function openCloudflareAccountDialog() {
+    if (mutationPending()) return;
     state.cloudflareAccountDialogOpen = true;
     state.cloudflareAccountError = "";
     renderApp();
@@ -558,6 +634,7 @@ export function createSessionActions({ loadZones, renderApp }) {
 
   async function submitCloudflareAccount(event) {
     event?.preventDefault();
+    if (mutationPending()) return;
 
     const account = readCloudflareAccountForm();
 
@@ -568,6 +645,9 @@ export function createSessionActions({ loadZones, renderApp }) {
       return;
     }
 
+    const requestId = beginSessionRequest();
+    resetCloudflareAccountData();
+    state.selectingCloudflareAccount = true;
     state.cloudflareAccountSaving = true;
     state.cloudflareAccountError = "";
     renderApp();
@@ -575,37 +655,50 @@ export function createSessionActions({ loadZones, renderApp }) {
 
     try {
       const session = await createCloudflareAccount(account);
+      if (!isCurrent(requestId)) return;
 
       applySession(session);
       state.cloudflareAccountDialogOpen = false;
       state.cloudflareAccountError = "";
       state.connected = true;
       resetCloudflareAccountData();
+      state.selectingCloudflareAccount = false;
       await loadZones({ throwOnError: false });
     } catch (error) {
+      if (!isCurrent(requestId)) return;
+      state.loadingZones = false;
       state.cloudflareAccountError = error.message;
       renderApp();
       restoreCloudflareAccountForm(account);
     } finally {
-      state.cloudflareAccountSaving = false;
-      renderApp();
+      if (isCurrent(requestId)) {
+        state.selectingCloudflareAccount = false;
+        state.cloudflareAccountSaving = false;
+        renderApp();
 
-      if (state.cloudflareAccountDialogOpen && state.cloudflareAccountError) {
-        restoreCloudflareAccountForm(account);
+        if (state.cloudflareAccountDialogOpen && state.cloudflareAccountError) {
+          restoreCloudflareAccountForm(account);
+        }
       }
     }
   }
 
   async function logoutSession() {
-    try {
-      await logoutCloudflareAccount();
-    } catch {
-      // Local state should still be cleared if the network request fails.
-    }
-
+    if (loggingOut) return;
+    ++sessionRequestId;
+    loggingOut = true;
+    const pendingLogout = logoutCloudflareAccount();
     resetSessionState();
     history.replaceState(null, "", location.pathname);
     renderApp();
+
+    try {
+      await pendingLogout;
+    } catch {
+      // Local state should still be cleared if the network request fails.
+    } finally {
+      loggingOut = false;
+    }
   }
 
   return {

@@ -10,7 +10,7 @@ import { createSpeedActions } from "./actions/speed-actions.js";
 import { createWorkersActions } from "./actions/workers-actions.js";
 import { createZoneSettingsActions } from "./actions/zone-settings-actions.js";
 import { backToDomains, routeToZoneSection, updateRoute } from "./router.js";
-import { resetDnsForm, resetFirewallForm, resetPageRuleForm, state } from "./state.js";
+import { state } from "./state.js";
 
 export function createActions({ renderApp }) {
   const noticeActions = createNoticeActions({ renderApp });
@@ -73,9 +73,6 @@ export function createActions({ renderApp }) {
     updateRoute();
 
     if (state.view === "zone") {
-      resetDnsForm();
-      resetFirewallForm();
-      resetPageRuleForm();
       await loadActiveZoneData();
     }
 

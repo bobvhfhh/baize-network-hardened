@@ -7,6 +7,7 @@ import {
   saveAutomationSettings,
   saveAutomationTieredCaching,
 } from "../api.js";
+import { captureAccountContext, isAccountContextCurrent } from "../request-context.js";
 import { state } from "../state.js";
 
 function firstZoneId() {
@@ -21,24 +22,66 @@ function readSettingValue(key) {
   return state.automationState?.settings?.[key]?.value;
 }
 
-function booleanFromDataset(value) {
-  return value === "true";
-}
-
 function applyAutomationPayload(payload) {
   state.automationState = payload || null;
 }
 
-function setPending(key) {
-  state.automationPendingKey = key;
-  state.automationNotice = "";
-}
-
-function clearPending() {
-  state.automationPendingKey = "";
-}
-
 export function createAutomationActions({ renderApp }) {
+  let loadSequence = 0;
+  let zoneGeneration = 0;
+  let loadedScope = null;
+  let pendingWrite = null;
+
+  function captureScope() {
+    return {
+      ...captureAccountContext(),
+      zoneId: activeAutomationZoneId(),
+      zoneGeneration,
+      viewGeneration: state.zoneViewGeneration,
+    };
+  }
+
+  function isCurrent(scope) {
+    return isAccountContextCurrent(scope) && scope.zoneId === activeAutomationZoneId() &&
+      scope.zoneGeneration === zoneGeneration && scope.viewGeneration === state.zoneViewGeneration &&
+      state.mainSection === "automation" && state.view === "domains";
+  }
+
+  function currentWrite() {
+    return pendingWrite && isCurrent(pendingWrite.scope) ? pendingWrite : null;
+  }
+
+  function beginWrite(key, applying = false) {
+    const scope = captureScope();
+
+    if (!scope.zoneId || !isCurrent(scope) || state.automationLoading || currentWrite() ||
+      !loadedScope || !isCurrent(loadedScope) || !state.automationState) {
+      return null;
+    }
+
+    const owner = { scope };
+    pendingWrite = owner;
+    loadSequence += 1;
+    state.automationPendingKey = key;
+    state.automationApplying = applying;
+    state.automationNotice = "";
+    renderApp();
+    return owner;
+  }
+
+  function ownsWrite(owner) {
+    return pendingWrite === owner && isCurrent(owner.scope);
+  }
+
+  function finishWrite(owner) {
+    if (ownsWrite(owner)) {
+      pendingWrite = null;
+      state.automationPendingKey = "";
+      state.automationApplying = false;
+      renderApp();
+    }
+  }
+
   async function ensureAutomationLoaded() {
     if (state.mainSection !== "automation" || state.view !== "domains") {
       return;
@@ -47,13 +90,16 @@ export function createAutomationActions({ renderApp }) {
     const zoneId = activeAutomationZoneId();
 
     if (!zoneId) {
+      loadedScope = null;
+      loadSequence += 1;
       state.automationState = null;
+      state.automationLoading = false;
       state.automationNotice = state.loadingZones ? "" : "当前账号暂无可优化的域名";
       renderApp();
       return;
     }
 
-    if (state.automationZoneId !== zoneId || !state.automationState) {
+    if (state.automationZoneId !== zoneId || !state.automationState || !loadedScope || !isCurrent(loadedScope)) {
       state.automationZoneId = zoneId;
       await loadAutomationState();
     }
@@ -62,22 +108,41 @@ export function createAutomationActions({ renderApp }) {
   async function loadAutomationState() {
     const zoneId = activeAutomationZoneId();
 
-    if (!zoneId) {
+    if (!zoneId || currentWrite()) {
       return;
     }
 
     state.automationZoneId = zoneId;
+    const scope = captureScope();
+
+    if (!isCurrent(scope)) {
+      return;
+    }
+
+    const sequence = ++loadSequence;
+    const ownsLoad = () => sequence === loadSequence && isCurrent(scope);
+    loadedScope = null;
+    state.automationState = null;
     state.automationLoading = true;
     state.automationNotice = "";
     renderApp();
 
     try {
-      applyAutomationPayload(await fetchAutomationState(zoneId));
+      const payload = await fetchAutomationState(zoneId);
+
+      if (ownsLoad()) {
+        applyAutomationPayload(payload);
+        loadedScope = scope;
+      }
     } catch (error) {
-      state.automationNotice = error.message;
+      if (ownsLoad()) {
+        state.automationNotice = error.message;
+      }
     } finally {
-      state.automationLoading = false;
-      renderApp();
+      if (ownsLoad()) {
+        state.automationLoading = false;
+        renderApp();
+      }
     }
   }
 
@@ -88,8 +153,14 @@ export function createAutomationActions({ renderApp }) {
       return;
     }
 
+    zoneGeneration += 1;
+    loadSequence += 1;
+    pendingWrite = null;
+    loadedScope = null;
     state.automationZoneId = zoneId;
     state.automationState = null;
+    state.automationPendingKey = "";
+    state.automationApplying = false;
     await loadAutomationState();
   }
 
@@ -99,54 +170,63 @@ export function createAutomationActions({ renderApp }) {
   }
 
   async function applyAutomationPresetAction() {
-    const zoneId = activeAutomationZoneId();
+    const preset = state.automationPreset;
 
-    if (!zoneId || state.automationApplying) {
-      return;
-    }
-
-    if (!state.automationPreset) {
+    if (!preset) {
       state.automationNotice = "请选择优化方向";
       renderApp();
       return;
     }
 
-    state.automationApplying = true;
-    state.automationNotice = "";
-    renderApp();
+    const owner = beginWrite("", true);
+
+    if (!owner) {
+      return;
+    }
 
     try {
-      applyAutomationPayload(await applyAutomationPreset(zoneId, state.automationPreset));
+      const payload = await applyAutomationPreset(owner.scope.zoneId, preset);
+
+      if (!ownsWrite(owner)) {
+        return;
+      }
+
+      applyAutomationPayload(payload);
       state.automationNotice =
-        state.automationPreset === "security"
+        preset === "security"
           ? "安全优化配置已应用"
           : "速度优化配置已应用";
     } catch (error) {
-      state.automationNotice = error.message;
+      if (ownsWrite(owner)) {
+        state.automationNotice = error.message;
+      }
     } finally {
-      state.automationApplying = false;
-      renderApp();
+      finishWrite(owner);
     }
   }
 
   async function saveSetting(updateKey, request) {
-    const zoneId = activeAutomationZoneId();
+    const owner = beginWrite(updateKey);
 
-    if (!zoneId || state.automationPendingKey || state.automationApplying) {
+    if (!owner) {
       return;
     }
 
-    setPending(updateKey);
-    renderApp();
-
     try {
-      applyAutomationPayload(await request(zoneId));
+      const payload = await request(owner.scope.zoneId);
+
+      if (!ownsWrite(owner)) {
+        return;
+      }
+
+      applyAutomationPayload(payload);
       state.automationNotice = "设置已保存";
     } catch (error) {
-      state.automationNotice = error.message;
+      if (ownsWrite(owner)) {
+        state.automationNotice = error.message;
+      }
     } finally {
-      clearPending();
-      renderApp();
+      finishWrite(owner);
     }
   }
 

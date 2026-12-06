@@ -747,9 +747,10 @@ export function createApiRouter({
         const setupRequired = Boolean(panelAuthService?.getSetupState?.().setupRequired);
         const requiresPanelLogin = !setupRequired && panelAuthService?.isConfigured() && !isSessionRoute && !isSetupRoute;
         let credentials = null;
+        let selectedAccountId = "";
 
         if (!isSessionRoute && !isSetupRoute) {
-          const selectedAccountId = cloudflareAccountService?.resolveSelectedAccountId(
+          selectedAccountId = cloudflareAccountService?.resolveSelectedAccountId(
             sessionCredentials?.activeCloudflareAccountId
           );
           const cloudflareCredentials =
@@ -776,6 +777,19 @@ export function createApiRouter({
             return {
               statusCode: 401,
               body: { error: "请先登录面板。" },
+            };
+          }
+
+          const requestedAccountId = context.request.headers?.["x-cloudflare-account-id"];
+
+          if (
+            !isSessionRoute && !isSetupRoute &&
+            requestedAccountId !== undefined &&
+            String(requestedAccountId).trim() !== selectedAccountId
+          ) {
+            return {
+              statusCode: 409,
+              body: { error: "Cloudflare 账号已在其他页面切换，请刷新当前页面后重试。" },
             };
           }
 

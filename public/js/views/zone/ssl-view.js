@@ -16,6 +16,10 @@ const tlsVersions = [
   ["1.3", "TLS 1.3"],
 ];
 
+function sslBusy() {
+  return Boolean(state.loadingSslSettings || state.sslError || state.savingSslSettings);
+}
+
 function settingValue(key, fallback = "") {
   return state.sslSettings?.[key]?.value ?? fallback;
 }
@@ -45,7 +49,7 @@ function renderModeOptions() {
               type="button"
               data-ssl-setting="ssl"
               value="${escapeHtml(value)}"
-              ${state.savingSslSettings ? "disabled" : ""}
+              ${sslBusy() ? "disabled" : ""}
             >
               <strong>${escapeHtml(label)}</strong>
               <span>${escapeHtml(desc)}</span>
@@ -71,7 +75,7 @@ function renderToggle(key, label, desc) {
         type="checkbox"
         data-ssl-setting="${escapeHtml(key)}"
         ${enabled ? "checked" : ""}
-        ${state.savingSslSettings ? "disabled" : ""}
+        ${sslBusy() ? "disabled" : ""}
       />
     </label>
   `;
@@ -110,7 +114,7 @@ function renderContent(zone) {
           <h3>最低 TLS 版本</h3>
           <p>控制访客连接 Cloudflare 边缘时允许的最低 TLS 协议。</p>
         </div>
-        <select data-ssl-setting="minTlsVersion" ${state.savingSslSettings ? "disabled" : ""}>
+        <select data-ssl-setting="minTlsVersion" ${sslBusy() ? "disabled" : ""}>
           ${tlsVersions
             .map(
               ([value, label]) => `
@@ -142,7 +146,7 @@ export function renderSslSettingsView() {
     <div class="settings-page">
       <div class="settings-top-row">
         <button class="settings-back-button" type="button" id="back-to-domains">← 返回域名列表</button>
-        <button class="secondary-button" type="button" id="refresh-zone-settings" ${state.loadingSslSettings ? "disabled" : ""}>
+        <button class="secondary-button" type="button" id="refresh-zone-settings" ${state.loadingSslSettings || state.savingSslSettings ? "disabled" : ""}>
           ${state.loadingSslSettings ? "刷新中..." : "刷新"}
         </button>
       </div>

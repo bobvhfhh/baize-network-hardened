@@ -13,6 +13,11 @@ const actionClassNames = {
   log: "log",
 };
 
+function firewallBusy() {
+  return Boolean(state.loadingFirewallRules || state.firewallError || state.savingFirewallRule ||
+    state.savingRulesetRule || state.deletingFirewallRuleId || state.updatingFirewallRuleId);
+}
+
 function getSelectedRuleType() {
   return (
     firewallRuleTypes.find((type) => type.value === state.firewallForm.type) ||
@@ -107,7 +112,7 @@ function renderTargetField() {
             class="firewall-ghost-mini"
             type="button"
             id="toggle-firewall-examples"
-            ${state.savingFirewallRule ? "disabled" : ""}
+            ${firewallBusy() ? "disabled" : ""}
           >
             ${state.showFirewallExamples ? "隐藏示例" : "查看示例"}
           </button>
@@ -118,7 +123,7 @@ function renderTargetField() {
           autocomplete="off"
           spellcheck="false"
           placeholder="例如: (http.user_agent contains &quot;sqlmap&quot;) or (http.user_agent contains &quot;nmap&quot;)"
-          ${state.savingFirewallRule ? "disabled" : ""}
+          ${firewallBusy() ? "disabled" : ""}
         >${escapeHtml(state.firewallForm.target)}</textarea>
       </div>
       <label class="firewall-field" for="firewall-rule-description">
@@ -129,7 +134,7 @@ function renderTargetField() {
           value="${escapeHtml(state.firewallForm.description || "")}"
           autocomplete="off"
           placeholder="例如: 阻止恶意扫描器"
-          ${state.savingFirewallRule ? "disabled" : ""}
+          ${firewallBusy() ? "disabled" : ""}
         />
       </label>
       ${renderExpressionExamples()}
@@ -146,7 +151,7 @@ function renderTargetField() {
         autocomplete="off"
         spellcheck="false"
         placeholder="${escapeHtml(selectedType.placeholder)}"
-        ${state.savingFirewallRule ? "disabled" : ""}
+        ${firewallBusy() ? "disabled" : ""}
       />
     </label>
   `;
@@ -163,14 +168,14 @@ function renderFirewallForm() {
       <form id="firewall-rule-form" class="firewall-form">
         <label class="firewall-field" for="firewall-rule-type">
           <span>规则类型</span>
-          <select name="type" id="firewall-rule-type" ${state.savingFirewallRule ? "disabled" : ""}>
+          <select name="type" id="firewall-rule-type" ${firewallBusy() ? "disabled" : ""}>
             ${renderRuleTypeOptions()}
           </select>
         </label>
 
         <label class="firewall-field" for="firewall-rule-action">
           <span>动作</span>
-          <select name="action" id="firewall-rule-action" ${state.savingFirewallRule ? "disabled" : ""}>
+          <select name="action" id="firewall-rule-action" ${firewallBusy() ? "disabled" : ""}>
             ${renderActionOptions()}
           </select>
         </label>
@@ -180,10 +185,10 @@ function renderFirewallForm() {
         <div class="firewall-form-actions">
           ${
             isEditing
-              ? `<button class="secondary-button firewall-form-button" type="button" id="reset-firewall-form" ${state.savingFirewallRule ? "disabled" : ""}>取消</button>`
+              ? `<button class="secondary-button firewall-form-button" type="button" id="reset-firewall-form" ${firewallBusy() ? "disabled" : ""}>取消</button>`
               : ""
           }
-          <button class="primary-button firewall-form-button" type="submit" ${state.savingFirewallRule ? "disabled" : ""}>
+          <button class="primary-button firewall-form-button" type="submit" ${firewallBusy() ? "disabled" : ""}>
             ${state.savingFirewallRule ? savingText : submitText}
           </button>
         </div>
@@ -227,7 +232,6 @@ function renderRuleCard(rule) {
   const actionClass = actionClassNames[String(rule.action || "").toLowerCase()] || "unknown";
   const actionText = String(rule.action || "unknown").toUpperCase();
   const isUpdating = state.updatingFirewallRuleId === rule.id;
-  const isDeleting = state.deletingFirewallRuleId === rule.id;
   const isEnabled = !rule.paused;
 
   return `
@@ -263,7 +267,7 @@ function renderRuleCard(rule) {
           type="button"
           data-rule-id="${escapeHtml(rule.id)}"
           title="${isEnabled ? "暂停规则" : "启用规则"}"
-          ${isUpdating || state.savingFirewallRule ? "disabled" : ""}
+          ${firewallBusy() ? "disabled" : ""}
         >
           ${isUpdating ? "处理中..." : isEnabled ? "暂停" : "启用"}
         </button>
@@ -273,7 +277,7 @@ function renderRuleCard(rule) {
           data-rule-id="${escapeHtml(rule.id)}"
           title="编辑规则"
           aria-label="编辑规则"
-          ${state.savingFirewallRule ? "disabled" : ""}
+          ${firewallBusy() ? "disabled" : ""}
         >
           ${icon("edit")}
         </button>
@@ -283,7 +287,7 @@ function renderRuleCard(rule) {
           data-rule-id="${escapeHtml(rule.id)}"
           title="删除规则"
           aria-label="删除规则"
-          ${isDeleting || state.savingFirewallRule ? "disabled" : ""}
+          ${firewallBusy() ? "disabled" : ""}
         >
           ${icon("trash")}
         </button>
@@ -351,14 +355,14 @@ function renderRulesetForm() {
       <form id="ruleset-rule-form" class="firewall-form">
         <label class="firewall-field">
           <span>规则阶段</span>
-          <select name="phase">
+          <select name="phase" ${firewallBusy() ? "disabled" : ""}>
             <option value="http_request_firewall_custom">自定义 WAF 规则</option>
             <option value="http_ratelimit">Rate Limiting / 防 CC</option>
           </select>
         </label>
         <label class="firewall-field">
           <span>动作</span>
-          <select name="action">
+          <select name="action" ${firewallBusy() ? "disabled" : ""}>
             <option value="block">阻止</option>
             <option value="managed_challenge">托管质询</option>
             <option value="challenge">质询</option>
@@ -368,31 +372,31 @@ function renderRulesetForm() {
         </label>
         <label class="firewall-field">
           <span>规则描述</span>
-          <input name="description" placeholder="例如: 防 CC 访问首页" />
+          <input name="description" placeholder="例如: 防 CC 访问首页" ${firewallBusy() ? "disabled" : ""} />
         </label>
         <label class="firewall-field">
           <span>表达式</span>
-          <textarea name="expression" placeholder='例如: (http.request.uri.path eq "/")'></textarea>
+          <textarea name="expression" placeholder='例如: (http.request.uri.path eq "/")' ${firewallBusy() ? "disabled" : ""}></textarea>
         </label>
         <div class="firewall-rate-grid">
           <label class="firewall-field">
             <span>周期请求数</span>
-            <input name="requestsPerPeriod" type="number" min="1" value="60" />
+            <input name="requestsPerPeriod" type="number" min="1" value="60" ${firewallBusy() ? "disabled" : ""} />
           </label>
           <label class="firewall-field">
             <span>统计周期</span>
-            <select name="period">
+            <select name="period" ${firewallBusy() ? "disabled" : ""}>
               <option value="10">10 秒</option>
               <option value="60" selected>60 秒</option>
             </select>
           </label>
           <label class="firewall-field">
             <span>缓解时长</span>
-            <input name="mitigationTimeout" type="number" min="0" value="600" />
+            <input name="mitigationTimeout" type="number" min="0" value="600" ${firewallBusy() ? "disabled" : ""} />
           </label>
         </div>
         <div class="firewall-form-actions">
-          <button class="primary-button firewall-form-button" type="submit" ${state.savingRulesetRule ? "disabled" : ""}>
+          <button class="primary-button firewall-form-button" type="submit" ${firewallBusy() ? "disabled" : ""}>
             ${state.savingRulesetRule ? "创建中..." : "创建新版规则"}
           </button>
         </div>
@@ -444,7 +448,7 @@ function renderRulesetList(title, phase, emptyText) {
                           type="button"
                           data-rule-id="${escapeHtml(rule.id)}"
                           data-ruleset-id="${escapeHtml(rule.rulesetId || rulesetId)}"
-                          ${state.deletingFirewallRuleId === rule.id ? "disabled" : ""}
+                          ${firewallBusy() ? "disabled" : ""}
                           title="删除新版规则"
                         >
                           ${icon("trash")}
@@ -496,7 +500,7 @@ export function renderFirewallSettingsView() {
                 class="secondary-button firewall-refresh-button"
                 type="button"
                 id="refresh-firewall-rules"
-                ${state.loadingFirewallRules ? "disabled" : ""}
+                ${state.loadingFirewallRules || state.savingFirewallRule || state.savingRulesetRule || state.deletingFirewallRuleId || state.updatingFirewallRuleId ? "disabled" : ""}
               >
                 ${state.loadingFirewallRules ? "刷新中..." : "刷新列表"}
               </button>

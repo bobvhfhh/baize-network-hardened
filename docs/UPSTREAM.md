@@ -8,7 +8,7 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.6` |
+| 当前版本 | `0.1.1-hardened.7` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
@@ -40,7 +40,11 @@
 - KV、R2、D1、Pages、Tunnel 的读取和保存绑定原资源，关闭或切换时清空 KV 草稿与 Tunnel Token，切账号时先移除旧列表。
 - Cloudflare JSON 错误或损坏响应返回失败；KV 写入读取 JSON 确认，异常资源分页循环及时停止，每次列表请求最多 1000 页。
 - 普通 JSON 请求要求顶层对象；DNS 批量格式保持兼容，嵌套记录、字段与删除 ID 在整批写入前校验。
+- DNS、自动优化、缓存、SSL、防火墙、页面规则和证书增加账号、Zone、页面及操作身份检查；加载前清旧行，写入使用提交快照并独占至确认读取结束。
+- 业务请求附带页面选中账号的身份；其他标签页切换会话账号后，旧页面返回 409，避免静默使用另一账号的凭据。
+- 退出与会话过期清空旧数据及请求头，迟到的会话响应不能恢复已退出页面；初始化密钥生成期间保持操作互斥。
+- Tunnel 连接 Token 解析成功 JSON 的非空字符串 result；加速部署、统计范围与操作历史隔离导航、账号及请求次序变化。
 
-首批加固实现提交为 [`453645921b3629e6ad020922acc9d9c482c0ee06`](https://github.com/bobvhfhh/baize-network-hardened/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交继续修复问题并完善测试、部署与文档；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/baize-network-hardened/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
+首批加固见[实现提交](https://github.com/bobvhfhh/baize-network-hardened/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交继续修复问题并完善测试、部署与文档；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/baize-network-hardened/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
 
 使用方法见 [README](../README.md) 和[部署文档](../DEPLOYMENT.md)。功能问题与本复刻版的改进建议在[本仓库 Issues](https://github.com/bobvhfhh/baize-network-hardened/issues)反馈。

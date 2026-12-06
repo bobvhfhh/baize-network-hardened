@@ -4,7 +4,7 @@
 
 本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。
 
-仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.6`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.7`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
 ## 功能
 
@@ -34,6 +34,9 @@
 | Worker 绑定 | 名称区分大小写，变量与 Secret 值保留空白；代码上传保留已有绑定类型、兼容日期和标志，读取配置失败时停止上传 |
 | DNS 批量管理 | 写入前校验整批记录及字段类型、删除 ID；兼容数组和对象格式，MX 简写保留优先级 `0`、`1` |
 | 编辑与切换 | Workers、KV、R2、D1、Pages 和 Tunnels 的请求绑定发起时账号及资源；旧响应不能覆盖新编辑器，加载新列表前移除旧行 |
+| 域名操作一致性 | DNS、自动优化、缓存、SSL、防火墙、页面规则和证书核对账号、Zone 与页面代次；同组写入串行，手动刷新不能接管写锁，提交内容在重绘前读取 |
+| 多标签页与会话 | 业务请求携带页面选中的账号身份；其他标签页已切账号时返回 409，刷新后再操作；退出与会话过期清空旧数据和请求头 |
+| Tunnel Token 与辅助页面 | 从成功 JSON 的字符串 result 读取连接 Token；加速部署保留提交快照与同域名操作锁，统计与历史仅采用当前请求结果 |
 | HTTP 输入 | 普通接口要求 JSON 对象；DNS 批量接口保留数组兼容，错误结构统一返回 400 |
 | 自动优化与删除 | 切换页面规则仅修改状态，防火墙仅管理面板标识规则；加速域名查询发生非 404 错误或主机名删除失败时保留 DNS |
 | 构建与运行 | Node、Caddy 镜像及 GitHub Actions 固定摘要或提交；本地构建、PR 与非发布 ref 的手动运行不推送镜像；`main` 与 `v*` 标签的 push 或手动运行可发布 |
@@ -242,17 +245,18 @@ npm test
 
 测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。`npm run check` 逐文件检查 `src`、`public`、`test` 和 `scripts` 中的 JavaScript，发现语法错误即以非零状态退出。
 
-**`0.1.1-hardened.6` 于 2026-12-06 的验证结果：**
+**`0.1.1-hardened.7` 于 2026-12-06 的验证结果：**
 
 | 验证 | 结果与条件 |
 | --- | --- |
-| Node.js 回归测试 | **296 项通过，0 失败**（含子测试，246 个顶级测试）；官方 Node 24.23.0 容器、网络禁用、源码只读、非 root 运行 |
+| Node.js 回归测试 | **402 项通过，0 失败**（含子测试，338 个顶级测试）；官方 Node 24.23.0 容器、网络禁用、源码只读、非 root 运行 |
 | 本地 Docker Compose 实测 | **13 项检查全部通过**；Linux/amd64、Docker Compose v5.8.1，核对运行包版本为本版，临时容器与卷已清理 |
 | HTTPS 与会话 | 本地 CA 证书校验、HTTPS 初始化、Secure Cookie、错误 Origin 拒绝、CSRF 拒绝、未登录业务请求拒绝 |
 | 数据与重启 | 无邮箱 API Token 初始化、凭据加密与独立密钥卷、重启后管理员和 Token 可读 |
 | 部署入口 | 静态资源完整、容器限制与回环绑定；本地来源固定且无效来源配置失败关闭；公网白名单允许/拒绝与伪造转发头拒绝 |
 | 动态端口 | `PORT=0` 的真实初始化 POST 使用绑定后的来源成功，攻击者 Host/Origin 返回 403 |
-| 前端一致性 | Chromium 140 的 **5 个场景全部通过**：12 次真实点击、2 次原生表单提交、2 次账号切换，核对 Worker/KV 实际保存目标、旧行清除及 Tunnel Token 隔离 |
+| 前端一致性 | Chromium 140 的 **5 个场景全部通过**：3 次真实点击、4 次原生表单提交、1 次选择框变更，核对 DNS 保存目标、自动优化值保留、页面规则写锁、证书表单与退出后的会话响应 |
+| 多标签页账号 | 同一 Cookie 切换账号后，旧账号身份的读取、Zone 创建、同名 Worker 保存及 R2 删除返回 409；本地模拟上游调用次数为 0，匹配账号正常创建 |
 | 上游请求与发布 | Cloudflare 挂起响应体超时、未消费预取块到期失败、流错误和未使用响应清理有测试；PR CI 运行，只有 `main` 与 `v*` 标签可发布镜像 |
 | 语法与配置 | 逐文件语法检查、actionlint、两套 Compose 原生配置解析、补丁空白检查通过；隔离错误文件验证语法检查返回非零状态 |
 

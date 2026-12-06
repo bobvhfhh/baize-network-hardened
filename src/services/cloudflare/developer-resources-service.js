@@ -904,10 +904,14 @@ export class DeveloperResourcesService {
   async getTunnelToken(accountId = "", tunnelId = "") {
     const resolved = await this.resolveAccountId(accountId);
     assertCloudflareResourceId(tunnelId, "Tunnel ID");
-    const token = await this.cloudflareClient.getText(
+    const payload = await this.cloudflareClient.get(
       `accounts/${resolved.accountId}/cfd_tunnel/${tunnelId}/token`
     );
 
-    return { accountId: resolved.accountId, tunnelId, token };
+    if (typeof payload.result !== "string" || !payload.result.trim()) {
+      throw new HttpError(502, "Cloudflare Tunnel Token 返回格式异常。");
+    }
+
+    return { accountId: resolved.accountId, tunnelId, token: payload.result };
   }
 }

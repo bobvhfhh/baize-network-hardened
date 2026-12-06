@@ -1,4 +1,5 @@
 import { fetchZoneAnalytics } from "../api.js";
+import { captureZoneContext, isZoneContextCurrent } from "../request-context.js";
 import { state } from "../state.js";
 
 const rangeDays = {
@@ -7,35 +8,40 @@ const rangeDays = {
   "30d": 30,
 };
 
-function readSelectedZoneId() {
-  return state.selectedZone?.id || "";
-}
-
 export function createAnalyticsActions({ renderApp }) {
-  async function loadZoneAnalytics(range = state.analyticsRange || "7d") {
-    const zoneId = readSelectedZoneId();
+  let requestId = 0;
 
-    if (!zoneId) {
+  async function loadZoneAnalytics(range = state.analyticsRange || "7d") {
+    const context = captureZoneContext();
+
+    if (!context.zoneId || state.selectingCloudflareAccount) {
       return;
     }
 
-    state.analyticsRange = rangeDays[range] ? range : "7d";
+    const currentRequest = ++requestId;
+    const isCurrent = () => currentRequest === requestId && isZoneContextCurrent(context);
+    const selectedRange = rangeDays[range] || range === "custom" ? range : "7d";
+    const query = {
+      days: rangeDays[selectedRange] || 7,
+      startDate: state.analyticsStartDate,
+      endDate: state.analyticsEndDate,
+    };
+    state.analyticsRange = selectedRange;
     state.loadingAnalytics = true;
     state.analyticsError = "";
     state.analytics = null;
     renderApp();
 
     try {
-      state.analytics = await fetchZoneAnalytics(zoneId, {
-        days: rangeDays[state.analyticsRange],
-        startDate: state.analyticsStartDate,
-        endDate: state.analyticsEndDate,
-      });
+      const analytics = await fetchZoneAnalytics(context.zoneId, query);
+      if (isCurrent()) state.analytics = analytics;
     } catch (error) {
-      state.analyticsError = error.message;
+      if (isCurrent()) state.analyticsError = error.message;
     } finally {
-      state.loadingAnalytics = false;
-      renderApp();
+      if (isCurrent()) {
+        state.loadingAnalytics = false;
+        renderApp();
+      }
     }
   }
 

@@ -4,6 +4,7 @@ import {
   removeSpeedAcceleratedDomain,
 } from "../api.js";
 import { defaultSpeedForm } from "../constants.js";
+import { captureAccountContext, isAccountContextCurrent } from "../request-context.js";
 import { state } from "../state.js";
 
 const progressStages = [
@@ -102,9 +103,28 @@ function zoneForSpeedDomain(domain) {
   return findZoneForAccessDomain(domain.accessDomain || domain.domain || "");
 }
 
+function captureView() {
+  return { ...captureAccountContext(), viewGeneration: state.zoneViewGeneration };
+}
+
+function isCurrentView(context) {
+  return isAccountContextCurrent(context) && context.viewGeneration === state.zoneViewGeneration;
+}
+
 export function createSpeedActions({ renderApp }) {
   let activeDeployRun = 0;
+  let activeDeployment = null;
   let deployTimers = [];
+  let dialogGeneration = 0;
+  let pendingDialogOperation = null;
+  let noticeId = 0;
+  let noticeTimer = null;
+  const pendingDeploys = new Map();
+  const pendingDeletes = new Set();
+
+  function writeIdentity(context, zoneId, domain) {
+    return JSON.stringify([context.csrfToken, context.credentialId, zoneId, domain]);
+  }
 
   function clearDeployTimers() {
     deployTimers.forEach((timerId) => window.clearTimeout(timerId));
@@ -113,18 +133,39 @@ export function createSpeedActions({ renderApp }) {
 
   function cancelDeploy() {
     activeDeployRun += 1;
+    activeDeployment = null;
     clearDeployTimers();
     state.speedDeploying = false;
     state.speedProgress = 0;
   }
 
-  function showSpeedNotice(message) {
+  function clearNoticeTimer() {
+    noticeId += 1;
+    if (noticeTimer !== null) window.clearTimeout(noticeTimer);
+    noticeTimer = null;
+  }
+
+  function isCurrentDialog(context) {
+    return isCurrentView(context) && state.speedDomainsOpen &&
+      context.dialogGeneration === dialogGeneration;
+  }
+
+  function isCurrentDialogOperation(context) {
+    return context === pendingDialogOperation && isCurrentDialog(context);
+  }
+
+  function showSpeedNotice(message, context = captureView(), inDialog = false) {
+    const isCurrent = () => inDialog ? isCurrentDialog(context) : isCurrentView(context);
+    if (!isCurrent()) return;
+    clearNoticeTimer();
+    const currentNotice = noticeId;
     state.speedNotice = message;
     renderApp();
 
-    window.setTimeout(() => {
-      if (state.speedNotice === message) {
+    noticeTimer = window.setTimeout(() => {
+      if (currentNotice === noticeId && isCurrent() && state.speedNotice === message) {
         state.speedNotice = "";
+        noticeTimer = null;
         renderApp();
       }
     }, 1800);
@@ -132,6 +173,8 @@ export function createSpeedActions({ renderApp }) {
 
   function submitSpeedConfig(event) {
     event.preventDefault();
+    if (state.selectingCloudflareAccount ||
+      (state.speedDeploying && activeDeployment && isCurrentView(activeDeployment))) return;
     const form = readSpeedForm();
     const error = validateSpeedForm(form);
 
@@ -149,12 +192,16 @@ export function createSpeedActions({ renderApp }) {
 
   function backToSpeedConfig() {
     cancelDeploy();
+    clearNoticeTimer();
     state.speedStep = "domains";
     renderApp();
   }
 
   async function startSpeedDeploy() {
-    const error = validateSpeedForm(state.speedForm);
+    if (state.selectingCloudflareAccount ||
+      (state.speedDeploying && activeDeployment && isCurrentView(activeDeployment))) return;
+    const form = { ...state.speedForm };
+    const error = validateSpeedForm(form);
 
     if (error) {
       showSpeedNotice(error);
@@ -163,14 +210,15 @@ export function createSpeedActions({ renderApp }) {
       return;
     }
 
-    const zone = findZoneForAccessDomain(state.speedForm.accessDomain);
+    const selectedZone = findZoneForAccessDomain(form.accessDomain);
 
-    if (!zone) {
+    if (!selectedZone) {
       showSpeedNotice("访问域名不在当前 Cloudflare 账号域名列表中");
       return;
     }
 
-    const fallbackOrigin = state.speedForm.fallbackOrigin;
+    const zone = { id: selectedZone.id, name: selectedZone.name };
+    const fallbackOrigin = form.fallbackOrigin;
     if (
       fallbackOrigin !== zone.name &&
       !fallbackOrigin.endsWith(`.${String(zone.name || "").toLowerCase()}`)
@@ -179,14 +227,25 @@ export function createSpeedActions({ renderApp }) {
       return;
     }
 
-    if (fallbackOrigin === state.speedForm.accessDomain) {
+    if (fallbackOrigin === form.accessDomain) {
       showSpeedNotice("自有回退源域名必须与访问域名不同");
       return;
     }
 
+    const account = captureView();
+    const target = writeIdentity(account, zone.id, form.accessDomain);
+    if (pendingDeploys.has(target) || pendingDeletes.has(target)) {
+      showSpeedNotice("此域名的操作仍在进行中，请等待完成后再试", account);
+      return;
+    }
+
     cancelDeploy();
-    activeDeployRun += 1;
-    const deployRun = activeDeployRun;
+    clearNoticeTimer();
+    const context = { ...account, run: ++activeDeployRun };
+    const isCurrent = () => activeDeployment === context &&
+      context.run === activeDeployRun && isCurrentView(context);
+    activeDeployment = context;
+    pendingDeploys.set(target, context);
     state.speedDeploying = true;
     state.speedProgress = 0;
     state.speedNotice = "";
@@ -194,7 +253,7 @@ export function createSpeedActions({ renderApp }) {
 
     progressStages.forEach((stage) => {
       const timerId = window.setTimeout(() => {
-        if (deployRun !== activeDeployRun || !state.speedDeploying) {
+        if (!isCurrent() || !state.speedDeploying) {
           return;
         }
 
@@ -206,15 +265,15 @@ export function createSpeedActions({ renderApp }) {
 
     try {
       const deployment = await deploySpeedAcceleration(zone.id, {
-        ...state.speedForm,
+        ...form,
         zoneName: zone.name,
       });
 
-      if (deployRun !== activeDeployRun || !state.speedDeploying) {
+      if (!isCurrent()) {
         return;
       }
 
-      const nextDomain = makeAcceleratedDomain(state.speedForm, deployment);
+      const nextDomain = makeAcceleratedDomain(form, deployment);
       const existingIndex = state.speedAcceleratedDomains.findIndex(
         (domain) => domain.accessDomain === nextDomain.accessDomain
       );
@@ -226,23 +285,31 @@ export function createSpeedActions({ renderApp }) {
       }
 
       state.speedDeploying = false;
+      state.speedForm = form;
       state.speedProgress = 100;
       state.speedStep = "complete";
       renderApp();
     } catch (deployError) {
-      if (deployRun !== activeDeployRun) {
+      if (!isCurrent()) {
         return;
       }
 
       clearDeployTimers();
       state.speedDeploying = false;
       state.speedProgress = 0;
-      showSpeedNotice(deployError.message || "部署一键加速失败");
+      showSpeedNotice(deployError.message || "部署一键加速失败", context);
+    } finally {
+      pendingDeploys.delete(target);
+      if (activeDeployment === context) {
+        clearDeployTimers();
+        activeDeployment = null;
+      }
     }
   }
 
   function deployNextSpeedDomain() {
     cancelDeploy();
+    clearNoticeTimer();
     state.speedStep = "domains";
     state.speedForm = { ...defaultSpeedForm };
     state.speedNotice = "";
@@ -250,56 +317,91 @@ export function createSpeedActions({ renderApp }) {
   }
 
   function openSpeedDomainsDialog() {
+    dialogGeneration += 1;
+    pendingDialogOperation = null;
+    state.speedDomainDeleteId = "";
+    state.speedAcceleratedDomains = [];
+    state.speedDomainsLoading = false;
     state.speedDomainsOpen = true;
-    renderApp();
-    refreshSpeedDomainsDialog();
+    return refreshSpeedDomainsDialog();
   }
 
   function closeSpeedDomainsDialog() {
+    dialogGeneration += 1;
+    pendingDialogOperation = null;
+    clearNoticeTimer();
     state.speedDomainsOpen = false;
     state.speedDomainDeleteId = "";
+    state.speedDomainsLoading = false;
     renderApp();
   }
 
-  async function refreshSpeedDomainsDialog() {
+  function beginDialogOperation(write = false) {
+    const context = {
+      ...captureView(), dialogGeneration, write,
+      zones: state.zones.map((zone) => ({ id: zone.id, name: zone.name })),
+    };
+    pendingDialogOperation = context;
+    clearNoticeTimer();
     state.speedDomainsLoading = true;
     state.speedNotice = "";
-    renderApp();
+    return context;
+  }
 
-    try {
-      const results = await Promise.all(
-        state.zones.map((zone) =>
-          fetchSpeedAcceleratedDomains(zone.id)
-            .then((payload) =>
-              (payload.domains || []).map((domain) => ({
-                ...domain,
-                zoneId: zone.id,
-                zoneName: zone.name,
-              }))
-            )
-            .catch(() => [])
-        )
-      );
-      state.speedAcceleratedDomains = results.flat();
-    } catch (error) {
-      showSpeedNotice(error.message);
-    } finally {
+  function finishDialogOperation(context) {
+    if (isCurrentDialogOperation(context)) {
+      pendingDialogOperation = null;
       state.speedDomainsLoading = false;
       renderApp();
     }
   }
 
+  async function readDomainInventory(context) {
+    const results = await Promise.allSettled(
+      context.zones.map((zone) => fetchSpeedAcceleratedDomains(zone.id).then((payload) =>
+        (payload.domains || []).map((domain) => ({ ...domain, zoneId: zone.id, zoneName: zone.name }))
+      ))
+    );
+    if (!isCurrentDialogOperation(context)) return;
+    state.speedAcceleratedDomains = results.flatMap((result) =>
+      result.status === "fulfilled" ? result.value : []
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) throw new Error(`加速域名列表读取失败：${failure.reason.message}`);
+  }
+
+  async function refreshSpeedDomainsDialog() {
+    if (!state.speedDomainsOpen || state.selectingCloudflareAccount ||
+      (pendingDialogOperation?.write && isCurrentDialogOperation(pendingDialogOperation))) return;
+    const context = beginDialogOperation();
+    state.speedAcceleratedDomains = [];
+    state.speedDomainDeleteId = "";
+    renderApp();
+
+    try {
+      await readDomainInventory(context);
+    } catch (error) {
+      if (isCurrentDialogOperation(context)) showSpeedNotice(error.message, context, true);
+    } finally {
+      finishDialogOperation(context);
+    }
+  }
+
   function requestDeleteSpeedDomain(domainId) {
+    if (!state.speedDomainsOpen || state.speedDomainsLoading || state.selectingCloudflareAccount ||
+      !state.speedAcceleratedDomains.some((domain) => speedDomainIdentity(domain) === String(domainId))) return;
     state.speedDomainDeleteId = domainId;
     renderApp();
   }
 
   function cancelDeleteSpeedDomain() {
+    if (pendingDialogOperation?.write && isCurrentDialogOperation(pendingDialogOperation)) return;
     state.speedDomainDeleteId = "";
     renderApp();
   }
 
   async function confirmDeleteSpeedDomain() {
+    if (!state.speedDomainsOpen || state.speedDomainsLoading || state.selectingCloudflareAccount) return;
     const deleteId = String(state.speedDomainDeleteId || "");
 
     if (!deleteId) {
@@ -316,19 +418,35 @@ export function createSpeedActions({ renderApp }) {
       return;
     }
 
-    state.speedDomainsLoading = true;
+    const account = captureView();
+    const accessDomain = domain.accessDomain || domain.domain;
+    const target = writeIdentity(account, zone.id, accessDomain);
+    if (pendingDeletes.has(target) || pendingDeploys.has(target)) {
+      showSpeedNotice("此域名的操作仍在进行中，请等待完成后再试", account);
+      return;
+    }
+    const context = beginDialogOperation(true);
+    pendingDeletes.add(target);
+    let deleted = false;
     renderApp();
 
     try {
-      await removeSpeedAcceleratedDomain(zone.id, domain.accessDomain || domain.domain);
+      await removeSpeedAcceleratedDomain(zone.id, accessDomain);
+      if (!isCurrentDialogOperation(context)) return;
+      deleted = true;
       state.speedDomainDeleteId = "";
-      await refreshSpeedDomainsDialog();
-      showSpeedNotice("加速域名已删除");
+      state.speedAcceleratedDomains = state.speedAcceleratedDomains.filter((item) =>
+        speedDomainIdentity(item) !== deleteId
+      );
+      await readDomainInventory(context);
+      if (isCurrentDialogOperation(context)) showSpeedNotice("加速域名已删除", context, true);
     } catch (error) {
-      showSpeedNotice(error.message);
+      if (isCurrentDialogOperation(context)) {
+        showSpeedNotice(deleted ? `加速域名已删除，${error.message}` : error.message, context, true);
+      }
     } finally {
-      state.speedDomainsLoading = false;
-      renderApp();
+      pendingDeletes.delete(target);
+      finishDialogOperation(context);
     }
   }
 

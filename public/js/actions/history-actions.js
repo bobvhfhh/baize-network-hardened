@@ -1,4 +1,5 @@
 import { clearOperationHistory, fetchOperationHistory } from "../api.js";
+import { captureAccountContext, isAccountContextCurrent } from "../request-context.js";
 import { state } from "../state.js";
 
 function historyQuery() {
@@ -17,19 +18,53 @@ function applyHistoryPayload(payload = {}) {
   };
 }
 
+function captureView() {
+  return { ...captureAccountContext(), viewGeneration: state.zoneViewGeneration };
+}
+
+function isCurrentView(context) {
+  return isAccountContextCurrent(context) && context.viewGeneration === state.zoneViewGeneration;
+}
+
 export function createHistoryActions({ renderApp }) {
-  async function loadOperationHistory() {
+  let pendingOperation = null;
+
+  function isCurrent(context) {
+    return pendingOperation === context && isCurrentView(context);
+  }
+
+  function isWriting() {
+    return pendingOperation?.write && isCurrent(pendingOperation);
+  }
+
+  function beginOperation(write = false) {
+    const context = { ...captureView(), query: historyQuery(), write };
+    pendingOperation = context;
     state.operationHistoryLoading = true;
     state.operationHistoryNotice = "";
     renderApp();
+    return context;
+  }
 
-    try {
-      applyHistoryPayload(await fetchOperationHistory(historyQuery()));
-    } catch (error) {
-      state.operationHistoryNotice = error.message;
-    } finally {
+  function finishOperation(context) {
+    if (isCurrent(context)) {
+      pendingOperation = null;
       state.operationHistoryLoading = false;
       renderApp();
+    }
+  }
+
+  async function loadOperationHistory() {
+    if (isWriting() || state.selectingCloudflareAccount) return;
+    const context = beginOperation();
+
+    try {
+      const payload = await fetchOperationHistory(context.query);
+      if (isCurrent(context)) applyHistoryPayload(payload);
+    } catch (error) {
+      if (isCurrent(context)) state.operationHistoryNotice = error.message;
+    } finally {
+      finishOperation(context);
     }
   }
 
@@ -42,6 +77,7 @@ export function createHistoryActions({ renderApp }) {
   }
 
   async function changeOperationHistoryFilter(event) {
+    if (isWriting() || state.selectingCloudflareAccount) return;
     const field = event.target.dataset.historyFilter;
     const value = String(event.target.value || "");
 
@@ -57,19 +93,20 @@ export function createHistoryActions({ renderApp }) {
   }
 
   async function clearOperationHistoryAction() {
-    state.operationHistoryLoading = true;
-    state.operationHistoryNotice = "";
-    renderApp();
+    if ((pendingOperation && isCurrent(pendingOperation)) || state.selectingCloudflareAccount) return;
+    const context = beginOperation(true);
 
     try {
       const result = await clearOperationHistory();
+      if (!isCurrent(context)) return;
+      applyHistoryPayload();
       state.operationHistoryNotice = `已清空 ${result.deleted || 0} 条操作记录`;
-      applyHistoryPayload(await fetchOperationHistory(historyQuery()));
+      const payload = await fetchOperationHistory(context.query);
+      if (isCurrent(context)) applyHistoryPayload(payload);
     } catch (error) {
-      state.operationHistoryNotice = error.message;
+      if (isCurrent(context)) state.operationHistoryNotice = error.message;
     } finally {
-      state.operationHistoryLoading = false;
-      renderApp();
+      finishOperation(context);
     }
   }
 

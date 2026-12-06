@@ -4,6 +4,10 @@ import { state } from "../../state.js";
 import { escapeHtml } from "../../utils.js";
 import { renderZoneSummary } from "../dns-view.js";
 
+function cacheBusy() {
+  return Boolean(state.loadingCacheSettings || state.cacheError || state.savingCacheSettings || state.purgingCache);
+}
+
 function readSettingValue(key, fallback) {
   return state.cacheSettings?.[key]?.value ?? fallback;
 }
@@ -18,7 +22,7 @@ function renderCacheLevelOptions() {
           class="option-item cache-level-option ${option.value === activeValue ? "active" : ""}"
           type="button"
           data-cache-level="${escapeHtml(option.value)}"
-          ${state.savingCacheSettings ? "disabled" : ""}
+          ${cacheBusy() ? "disabled" : ""}
         >
           <strong>${escapeHtml(option.label)}</strong>
           <span>${escapeHtml(option.description)}</span>
@@ -56,7 +60,7 @@ function renderSwitch({ key, title, description }) {
           type="checkbox"
           data-cache-toggle="${escapeHtml(key)}"
           ${enabled ? "checked" : ""}
-          ${state.savingCacheSettings ? "disabled" : ""}
+          ${cacheBusy() ? "disabled" : ""}
         />
         <span class="settings-toggle ${enabled ? "on" : ""}" aria-hidden="true">
           <span></span>
@@ -98,7 +102,7 @@ function renderCacheContent() {
       </div>
       <label class="compact-select">
         <span class="visually-hidden">浏览器缓存过期时间</span>
-        <select id="browser-cache-ttl" ${state.savingCacheSettings ? "disabled" : ""}>
+        <select id="browser-cache-ttl" ${cacheBusy() ? "disabled" : ""}>
           ${renderTtlOptions()}
         </select>
       </label>
@@ -110,7 +114,7 @@ function renderCacheContent() {
         <div>
           <p>清除当前域名的全部边缘缓存。</p>
         </div>
-        <button class="danger-button cache-danger-button" type="button" id="purge-all-cache" ${state.purgingCache ? "disabled" : ""}>
+        <button class="danger-button cache-danger-button" type="button" id="purge-all-cache" ${cacheBusy() ? "disabled" : ""}>
           清除所有缓存
         </button>
       </div>
@@ -121,8 +125,8 @@ function renderCacheContent() {
             <option>按 URL 清除</option>
           </select>
         </label>
-        <input id="cache-purge-url" autocomplete="off" spellcheck="false" placeholder="例如: https://example.com/path" />
-        <button class="primary-button" type="submit" ${state.purgingCache ? "disabled" : ""}>清除</button>
+        <input ${cacheBusy() ? "disabled" : ""} id="cache-purge-url" autocomplete="off" spellcheck="false" placeholder="例如: https://example.com/path" />
+        <button class="primary-button" type="submit" ${cacheBusy() ? "disabled" : ""}>清除</button>
       </form>
     </section>
 
@@ -156,7 +160,7 @@ export function renderCacheSettingsView() {
           <h2>缓存管理</h2>
           <p>当前域名: ${escapeHtml(zone.name || "Loading")}</p>
         </div>
-        <button class="secondary-button" type="button" id="refresh-zone-settings" ${state.loadingCacheSettings ? "disabled" : ""}>
+        <button class="secondary-button" type="button" id="refresh-zone-settings" ${state.loadingCacheSettings || state.savingCacheSettings || state.purgingCache ? "disabled" : ""}>
           刷新
         </button>
       </div>

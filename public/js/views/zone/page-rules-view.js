@@ -10,6 +10,11 @@ import { icon } from "../../icons.js";
 import { state } from "../../state.js";
 import { escapeHtml } from "../../utils.js";
 
+function pageRulesBusy() {
+  return Boolean(state.loadingPageRules || state.pageRulesError || state.savingPageRule ||
+    state.deletingPageRuleId || state.updatingPageRuleId);
+}
+
 function optionList(options, selectedValue) {
   return options
     .map(
@@ -73,7 +78,7 @@ function renderPageRuleForm() {
               value="${escapeHtml(state.pageRuleForm.urlPattern)}"
               placeholder="*.example.com/images/*"
               autocomplete="off"
-              ${state.savingPageRule ? "disabled" : ""}
+              ${pageRulesBusy() ? "disabled" : ""}
             />
           </label>
 
@@ -85,7 +90,7 @@ function renderPageRuleForm() {
               ["active", "启用"],
               ["disabled", "禁用"],
             ],
-            disabled: state.savingPageRule,
+            disabled: pageRulesBusy(),
           })}
         </div>
 
@@ -95,21 +100,21 @@ function renderPageRuleForm() {
             label: "缓存级别",
             name: "cacheLevel",
             options: pageRuleCacheLevels,
-            disabled: state.savingPageRule || exclusive,
+            disabled: pageRulesBusy() || exclusive,
           })}
           ${renderField({
             id: "page-rule-browser-cache-ttl",
             label: "浏览器缓存",
             name: "browserCacheTtl",
             options: pageRuleBrowserCacheTtls,
-            disabled: state.savingPageRule || exclusive,
+            disabled: pageRulesBusy() || exclusive,
           })}
           ${renderField({
             id: "page-rule-security-level",
             label: "安全级别",
             name: "securityLevel",
             options: pageRuleSecurityLevels,
-            disabled: state.savingPageRule || exclusive,
+            disabled: pageRulesBusy() || exclusive,
           })}
         </div>
 
@@ -119,14 +124,14 @@ function renderPageRuleForm() {
             label: "SSL 模式",
             name: "ssl",
             options: pageRuleSslModes,
-            disabled: state.savingPageRule || exclusive,
+            disabled: pageRulesBusy() || exclusive,
           })}
           ${renderField({
             id: "page-rule-always-https",
             label: "始终 HTTPS",
             name: "alwaysUseHttps",
             options: pageRuleToggleOptions,
-            disabled: state.savingPageRule || Boolean(state.pageRuleForm.forwardingType),
+            disabled: pageRulesBusy() || Boolean(state.pageRuleForm.forwardingType),
             dataExclusive: true,
           })}
           ${renderField({
@@ -134,7 +139,7 @@ function renderPageRuleForm() {
             label: "转发类型",
             name: "forwardingType",
             options: pageRuleForwardingTypes,
-            disabled: state.savingPageRule || state.pageRuleForm.alwaysUseHttps === "on",
+            disabled: pageRulesBusy() || state.pageRuleForm.alwaysUseHttps === "on",
             dataExclusive: true,
           })}
         </div>
@@ -149,7 +154,7 @@ function renderPageRuleForm() {
                   value="${escapeHtml(state.pageRuleForm.forwardingUrl)}"
                   placeholder="https://example.com/new-path"
                   autocomplete="off"
-                  ${state.savingPageRule ? "disabled" : ""}
+                  ${pageRulesBusy() ? "disabled" : ""}
                 />
               </label>`
             : ""
@@ -160,14 +165,14 @@ function renderPageRuleForm() {
             class="secondary-button page-rule-form-button"
             type="button"
             id="reset-page-rule-form"
-            ${state.savingPageRule ? "disabled" : ""}
+            ${pageRulesBusy() ? "disabled" : ""}
           >
             ${isEditing ? "取消" : "重置"}
           </button>
           <button
             class="primary-button page-rule-form-button"
             type="submit"
-            ${state.savingPageRule ? "disabled" : ""}
+            ${pageRulesBusy() ? "disabled" : ""}
           >
             ${state.savingPageRule ? (isEditing ? "更新中..." : "创建中...") : isEditing ? "更新规则" : "创建规则"}
           </button>
@@ -194,7 +199,6 @@ function renderActionBadge(action, index) {
 
 function renderRuleItem(rule) {
   const isUpdating = state.updatingPageRuleId === rule.id;
-  const isDeleting = state.deletingPageRuleId === rule.id;
 
   return `
     <article class="page-rule-item">
@@ -206,7 +210,7 @@ function renderRuleItem(rule) {
               type="checkbox"
               data-rule-id="${escapeHtml(rule.id)}"
               ${rule.status === "active" ? "checked" : ""}
-              ${isUpdating || state.savingPageRule ? "disabled" : ""}
+              ${pageRulesBusy() ? "disabled" : ""}
             />
             <span></span>
           </label>
@@ -236,7 +240,7 @@ function renderRuleItem(rule) {
           data-rule-id="${escapeHtml(rule.id)}"
           aria-label="编辑页面规则"
           title="编辑"
-          ${state.savingPageRule ? "disabled" : ""}
+          ${pageRulesBusy() ? "disabled" : ""}
         >
           ${icon("edit")}
         </button>
@@ -246,7 +250,7 @@ function renderRuleItem(rule) {
           data-rule-id="${escapeHtml(rule.id)}"
           aria-label="删除页面规则"
           title="删除"
-          ${isDeleting || state.savingPageRule ? "disabled" : ""}
+          ${pageRulesBusy() ? "disabled" : ""}
         >
           ${icon("trash")}
         </button>
@@ -315,7 +319,7 @@ export function renderPageRulesSettingsView() {
                 class="secondary-button page-rule-refresh"
                 type="button"
                 id="refresh-page-rules"
-                ${state.loadingPageRules ? "disabled" : ""}
+                ${state.loadingPageRules || state.savingPageRule || state.deletingPageRuleId || state.updatingPageRuleId ? "disabled" : ""}
               >
                 ${state.loadingPageRules ? "加载中" : "刷新"}
               </button>

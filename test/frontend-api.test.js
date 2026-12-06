@@ -100,21 +100,10 @@ test("DNS search matches type, IP, domain, and multiple fuzzy terms", () => {
   assert.deepEqual(filterDnsRecords(null, "api"), []);
 });
 
-test("DNS search UI filters rows and bulk selection only targets visible records", () => {
+test("DNS search UI filters rows and bulk selection only targets visible records", async () => {
   const previousDocument = global.document;
-  const previousState = {
-    dnsError: state.dnsError,
-    dnsFormOpen: state.dnsFormOpen,
-    dnsBulkFormOpen: state.dnsBulkFormOpen,
-    dnsRecords: state.dnsRecords,
-    dnsSearchQuery: state.dnsSearchQuery,
-    deletingDnsBulk: state.deletingDnsBulk,
-    loadingDns: state.loadingDns,
-    notice: state.notice,
-    selectedDnsRecordIds: state.selectedDnsRecordIds,
-    selectedZone: state.selectedZone,
-    savingDnsBulk: state.savingDnsBulk,
-  };
+  const previousFetch = global.fetch;
+  const previousState = { ...state };
   const records = [
     { id: "a", type: "A", name: "api.alpha.example", content: "192.0.2.10", ttl: 1 },
     { id: "b", type: "AAAA", name: "www.alpha.example", content: "2001:db8::10", ttl: 1 },
@@ -152,7 +141,9 @@ test("DNS search UI filters rows and bulk selection only targets visible records
       status: "active",
       plan: { name: "Free" },
     };
-    state.dnsRecords = records;
+    global.fetch = async () => Response.json({ records });
+    await actions.loadDnsRecords();
+    renderCount = 0;
     state.dnsSearchQuery = "2001";
     state.selectedDnsRecordIds = ["a", "b"];
     state.loadingDns = false;
@@ -184,6 +175,7 @@ test("DNS search UI filters rows and bulk selection only targets visible records
   } finally {
     Object.assign(state, previousState);
     global.document = previousDocument;
+    global.fetch = previousFetch;
   }
 });
 

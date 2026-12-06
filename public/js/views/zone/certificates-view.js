@@ -2,6 +2,10 @@ import { icon } from "../../icons.js";
 import { state } from "../../state.js";
 import { escapeHtml } from "../../utils.js";
 
+function certificatesBusy() {
+  return Boolean(state.loadingCertificates || state.certificateError || state.savingCertificate || state.deletingCertificateId);
+}
+
 function formatDate(value) {
   if (!value) {
     return "-";
@@ -50,7 +54,7 @@ function renderCertificateList() {
                 data-certificate-id="${escapeHtml(certificate.id)}"
                 aria-label="删除证书"
                 title="删除证书"
-                ${state.deletingCertificateId === certificate.id ? "disabled" : ""}
+                ${certificatesBusy() ? "disabled" : ""}
               >
                 ${icon("trash")}
               </button>
@@ -86,7 +90,7 @@ function renderOriginCertificateList() {
                 data-certificate-id="${escapeHtml(certificate.id)}"
                 aria-label="删除 Origin CA 证书"
                 title="删除 Origin CA 证书"
-                ${state.deletingCertificateId === certificate.id ? "disabled" : ""}
+                ${certificatesBusy() ? "disabled" : ""}
               >
                 ${icon("trash")}
               </button>
@@ -138,20 +142,20 @@ export function renderCertificatesSettingsView() {
 
             <label>
               <span>证书（Certificate）</span>
-              <textarea name="certificate" placeholder="-----BEGIN CERTIFICATE-----" ${state.savingCertificate ? "disabled" : ""}></textarea>
+              <textarea name="certificate" placeholder="-----BEGIN CERTIFICATE-----" ${certificatesBusy() ? "disabled" : ""}></textarea>
             </label>
             <label>
               <span>私钥（Private Key）</span>
-              <textarea name="privateKey" placeholder="-----BEGIN PRIVATE KEY-----" ${state.savingCertificate ? "disabled" : ""}></textarea>
+              <textarea name="privateKey" placeholder="-----BEGIN PRIVATE KEY-----" ${certificatesBusy() ? "disabled" : ""}></textarea>
             </label>
             <label>
               <span>证书链（可选）</span>
-              <textarea class="short" name="certificateChain" placeholder="中间证书和根证书（可选）" ${state.savingCertificate ? "disabled" : ""}></textarea>
+              <textarea class="short" name="certificateChain" placeholder="中间证书和根证书（可选）" ${certificatesBusy() ? "disabled" : ""}></textarea>
             </label>
             <div class="certificate-form-row">
               <label>
                 <span>Bundle Method</span>
-                <select name="bundleMethod" ${state.savingCertificate ? "disabled" : ""}>
+                <select name="bundleMethod" ${certificatesBusy() ? "disabled" : ""}>
                   <option value="ubiquitous">ubiquitous</option>
                   <option value="optimal">optimal</option>
                   <option value="force">force</option>
@@ -159,11 +163,11 @@ export function renderCertificatesSettingsView() {
               </label>
               <label>
                 <span>优先级（可选）</span>
-                <input name="priority" type="number" min="0" placeholder="0" ${state.savingCertificate ? "disabled" : ""} />
+                <input name="priority" type="number" min="0" placeholder="0" ${certificatesBusy() ? "disabled" : ""} />
               </label>
             </div>
 
-            <button class="secondary-button certificate-upload-button" type="submit" ${state.savingCertificate ? "disabled" : ""}>
+            <button class="secondary-button certificate-upload-button" type="submit" ${certificatesBusy() ? "disabled" : ""}>
               ${state.savingCertificate ? "处理中..." : "上传证书"}
             </button>
             <div class="certificate-plan-warning">
@@ -178,7 +182,7 @@ export function renderCertificatesSettingsView() {
                 class="secondary-button certificate-refresh-button"
                 type="button"
                 id="refresh-certificates"
-                ${state.loadingCertificates ? "disabled" : ""}
+                ${state.loadingCertificates || state.savingCertificate || state.deletingCertificateId ? "disabled" : ""}
               >
                 ${state.loadingCertificates ? "刷新中..." : "刷新状态"}
               </button>
@@ -210,26 +214,26 @@ export function renderCertificatesSettingsView() {
             <p>创建安装在源站服务器上的 Cloudflare Origin CA 证书。</p>
             <label>
               <span>证书域名</span>
-              <input name="hostnames" value="${escapeHtml(zone.name || "")}" placeholder="${escapeHtml(zone.name || "example.com")}, *.${escapeHtml(zone.name || "example.com")}" ${state.savingCertificate ? "disabled" : ""} />
+              <input name="hostnames" value="${escapeHtml(zone.name || "")}" placeholder="${escapeHtml(zone.name || "example.com")}, *.${escapeHtml(zone.name || "example.com")}" ${certificatesBusy() ? "disabled" : ""} />
             </label>
             <div class="certificate-form-row">
               <label>
                 <span>证书类型</span>
-                <select name="requestType" ${state.savingCertificate ? "disabled" : ""}>
+                <select name="requestType" ${certificatesBusy() ? "disabled" : ""}>
                   <option value="origin-rsa">RSA</option>
                   <option value="origin-ecc">ECC</option>
                 </select>
               </label>
               <label>
                 <span>有效期（天）</span>
-                <input name="requestedValidity" type="number" min="7" max="5475" value="5475" ${state.savingCertificate ? "disabled" : ""} />
+                <input name="requestedValidity" type="number" min="7" max="5475" value="5475" ${certificatesBusy() ? "disabled" : ""} />
               </label>
             </div>
             <label>
               <span>CSR（可选）</span>
-              <textarea class="short" name="csr" placeholder="留空则由 Cloudflare 生成证书请求" ${state.savingCertificate ? "disabled" : ""}></textarea>
+              <textarea class="short" name="csr" placeholder="留空则由 Cloudflare 生成证书请求" ${certificatesBusy() ? "disabled" : ""}></textarea>
             </label>
-            <button class="secondary-button certificate-upload-button" type="submit" ${state.savingCertificate ? "disabled" : ""}>
+            <button class="secondary-button certificate-upload-button" type="submit" ${certificatesBusy() ? "disabled" : ""}>
               ${state.savingCertificate ? "处理中..." : "创建 Origin CA"}
             </button>
             ${

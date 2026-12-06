@@ -9,6 +9,7 @@ import {
 import { proxiableTypes } from "../constants.js";
 import { filterDnsRecords } from "../dns-record-filter.js";
 import { collectDnsForm, fillDnsFormFromRecord } from "../forms/dns-form.js";
+import { captureZoneContext, isZoneContextCurrent } from "../request-context.js";
 import { resetDnsBulkForm, resetDnsForm, state } from "../state.js";
 
 const bulkBooleanValues = new Map([
@@ -177,32 +178,107 @@ export function parseDnsBulkText(text) {
 }
 
 export function createDnsActions({ renderApp }) {
-  async function loadDnsRecords() {
-    if (!state.selectedZone?.id) {
+  let loadSequence = 0;
+  let loadedScope = null;
+  let pendingWrite = null;
+
+  function currentWrite() {
+    return pendingWrite && isZoneContextCurrent(pendingWrite.scope) ? pendingWrite : null;
+  }
+
+  function canEdit(scope = captureZoneContext()) {
+    return scope.zoneId && isZoneContextCurrent(scope) && loadedScope &&
+      isZoneContextCurrent(loadedScope) && !state.loadingDns && !currentWrite();
+  }
+
+  async function loadDnsRecords({ writeOwner = null } = {}) {
+    const scope = captureZoneContext();
+
+    if (!scope.zoneId || !isZoneContextCurrent(scope) || (currentWrite() && currentWrite() !== writeOwner)) {
       return;
     }
 
-    if (state.dnsSearchZoneId !== state.selectedZone.id) {
+    const sequence = ++loadSequence;
+    const ownsLoad = () => sequence === loadSequence && isZoneContextCurrent(scope);
+    loadedScope = null;
+
+    if (state.dnsSearchZoneId !== scope.zoneId) {
       state.dnsSearchQuery = "";
-      state.dnsSearchZoneId = state.selectedZone.id;
+      state.dnsSearchZoneId = scope.zoneId;
     }
 
     state.loadingDns = true;
     state.dnsError = "";
+    state.dnsRecords = [];
     state.selectedDnsRecordIds = [];
     renderApp();
 
     try {
-      state.dnsRecords = await fetchDnsRecords(state.selectedZone.id);
+      const records = await fetchDnsRecords(scope.zoneId);
+
+      if (ownsLoad()) {
+        state.dnsRecords = records;
+        loadedScope = scope;
+      }
     } catch (error) {
-      state.dnsError = error.message;
+      if (ownsLoad()) {
+        state.dnsError = error.message;
+      }
     } finally {
-      state.loadingDns = false;
-      renderApp();
+      if (ownsLoad()) {
+        state.loadingDns = false;
+        renderApp();
+      }
+    }
+  }
+
+  async function writeDnsRecords({ scope = captureZoneContext(), flag, request, complete }) {
+    if (!canEdit(scope)) {
+      return;
+    }
+
+    const owner = { scope };
+    pendingWrite = owner;
+    loadSequence += 1;
+    const ownsWrite = () => pendingWrite === owner && isZoneContextCurrent(scope);
+
+    if (flag) {
+      state[flag] = true;
+    }
+
+    state.notice = "";
+    renderApp();
+
+    try {
+      const result = await request(scope.zoneId);
+
+      if (!ownsWrite()) {
+        return;
+      }
+
+      complete(result);
+      await loadDnsRecords({ writeOwner: owner });
+    } catch (error) {
+      if (ownsWrite()) {
+        state.notice = error.message;
+      }
+    } finally {
+      if (ownsWrite()) {
+        if (flag) {
+          state[flag] = false;
+        }
+
+        pendingWrite = null;
+        renderApp();
+      }
     }
   }
 
   function resetDnsFormAction() {
+    if (currentWrite()) {
+      return;
+    }
+
     const keepCreateFormOpen = state.dnsFormOpen && !state.dnsForm.id;
     resetDnsForm();
     state.dnsFormOpen = keepCreateFormOpen;
@@ -211,6 +287,10 @@ export function createDnsActions({ renderApp }) {
   }
 
   function openCreateDnsForm() {
+    if (currentWrite()) {
+      return;
+    }
+
     resetDnsForm();
     resetDnsBulkForm();
     state.dnsFormOpen = true;
@@ -223,6 +303,10 @@ export function createDnsActions({ renderApp }) {
   }
 
   function openDnsBulkForm() {
+    if (currentWrite()) {
+      return;
+    }
+
     resetDnsForm();
     state.dnsBulkFormOpen = true;
     state.notice = "";
@@ -234,6 +318,10 @@ export function createDnsActions({ renderApp }) {
   }
 
   function closeDnsBulkForm() {
+    if (currentWrite()) {
+      return;
+    }
+
     resetDnsBulkForm();
     state.notice = "";
     renderApp();
@@ -242,7 +330,7 @@ export function createDnsActions({ renderApp }) {
   async function submitDnsBulk(event) {
     event.preventDefault();
 
-    if (!state.selectedZone?.id) {
+    if (!canEdit()) {
       return;
     }
 
@@ -259,24 +347,21 @@ export function createDnsActions({ renderApp }) {
       return;
     }
 
-    state.savingDnsBulk = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      const createdRecords = await createDnsRecordsBulk(state.selectedZone.id, records);
-      resetDnsBulkForm();
-      state.notice = `已批量添加 ${createdRecords.length} 条 DNS 记录`;
-      await loadDnsRecords();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingDnsBulk = false;
-      renderApp();
-    }
+    await writeDnsRecords({
+      flag: "savingDnsBulk",
+      request: (zoneId) => createDnsRecordsBulk(zoneId, records),
+      complete(createdRecords) {
+        resetDnsBulkForm();
+        state.notice = `已批量添加 ${createdRecords.length} 条 DNS 记录`;
+      },
+    });
   }
 
   function syncDnsFormType(event) {
+    if (currentWrite()) {
+      return;
+    }
+
     state.dnsForm = collectDnsForm();
     state.dnsForm.type = event.target.value;
 
@@ -290,36 +375,30 @@ export function createDnsActions({ renderApp }) {
   async function saveDnsRecord(event) {
     event.preventDefault();
 
-    if (!state.selectedZone?.id) {
+    if (!canEdit()) {
       return;
     }
 
     const record = collectDnsForm();
     const isEdit = Boolean(record.id);
     state.dnsForm = { ...record, ttl: String(record.ttl) };
-    state.savingDns = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      if (isEdit) {
-        await updateDnsRecord(state.selectedZone.id, record.id, record);
-      } else {
-        await createDnsRecord(state.selectedZone.id, record);
-      }
-
-      resetDnsForm();
-      state.notice = isEdit ? "DNS 记录已更新" : "DNS 记录已添加";
-      await loadDnsRecords();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingDns = false;
-      renderApp();
-    }
+    await writeDnsRecords({
+      flag: "savingDns",
+      request: (zoneId) => isEdit
+        ? updateDnsRecord(zoneId, record.id, record)
+        : createDnsRecord(zoneId, record),
+      complete() {
+        resetDnsForm();
+        state.notice = isEdit ? "DNS 记录已更新" : "DNS 记录已添加";
+      },
+    });
   }
 
   function editDnsRecord(recordId) {
+    if (!canEdit()) {
+      return;
+    }
+
     const record = state.dnsRecords.find((item) => item.id === recordId);
 
     if (!record) {
@@ -337,9 +416,10 @@ export function createDnsActions({ renderApp }) {
   }
 
   async function deleteDnsRecord(recordId) {
+    const scope = captureZoneContext();
     const record = state.dnsRecords.find((item) => item.id === recordId);
 
-    if (!record || !state.selectedZone?.id) {
+    if (!record || !canEdit(scope)) {
       return;
     }
 
@@ -349,17 +429,18 @@ export function createDnsActions({ renderApp }) {
       return;
     }
 
-    try {
-      await removeDnsRecord(state.selectedZone.id, record.id);
-      state.notice = "DNS 记录已删除";
-      await loadDnsRecords();
-    } catch (error) {
-      state.notice = error.message;
-      renderApp();
-    }
+    await writeDnsRecords({
+      scope,
+      request: (zoneId) => removeDnsRecord(zoneId, record.id),
+      complete() { state.notice = "DNS 记录已删除"; },
+    });
   }
 
   function toggleDnsRecordSelection(recordId, checked) {
+    if (!canEdit()) {
+      return;
+    }
+
     const normalizedRecordId = String(recordId || "");
 
     if (!normalizedRecordId) {
@@ -381,6 +462,10 @@ export function createDnsActions({ renderApp }) {
   }
 
   function toggleAllDnsRecords(event) {
+    if (!canEdit()) {
+      return;
+    }
+
     const visibleRecordIds = new Set(
       filterDnsRecords(state.dnsRecords, state.dnsSearchQuery).map((record) => record.id)
     );
@@ -418,7 +503,9 @@ export function createDnsActions({ renderApp }) {
   }
 
   async function deleteSelectedDnsRecords() {
-    if (!state.selectedZone?.id || state.selectedDnsRecordIds.length === 0) {
+    const scope = captureZoneContext();
+
+    if (!canEdit(scope) || state.selectedDnsRecordIds.length === 0) {
       return;
     }
 
@@ -429,21 +516,15 @@ export function createDnsActions({ renderApp }) {
       return;
     }
 
-    state.deletingDnsBulk = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await removeDnsRecordsBulk(state.selectedZone.id, recordIds);
-      state.selectedDnsRecordIds = [];
-      state.notice = `已批量删除 ${recordIds.length} 条 DNS 记录`;
-      await loadDnsRecords();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.deletingDnsBulk = false;
-      renderApp();
-    }
+    await writeDnsRecords({
+      scope,
+      flag: "deletingDnsBulk",
+      request: (zoneId) => removeDnsRecordsBulk(zoneId, recordIds),
+      complete() {
+        state.selectedDnsRecordIds = [];
+        state.notice = `已批量删除 ${recordIds.length} 条 DNS 记录`;
+      },
+    });
   }
 
   return {

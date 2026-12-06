@@ -23,10 +23,7 @@ import {
 import { defaultFirewallForm, defaultPageRuleForm } from "../constants.js";
 import { findFirewallExample } from "../firewall-examples.js";
 import { resetFirewallForm, resetPageRuleForm, state } from "../state.js";
-
-function readSelectedZoneId() {
-  return state.selectedZone?.id || "";
-}
+import { captureZoneContext, isZoneContextCurrent } from "../request-context.js";
 
 function readFirewallForm() {
   const form = document.querySelector("#firewall-rule-form");
@@ -219,109 +216,99 @@ function applyFirewallPayload(payload) {
 }
 
 export function createZoneSettingsActions({ renderApp }) {
-  async function loadCacheSettings() {
-    const zoneId = readSelectedZoneId();
+  const reads = new Map();
+  const writes = new Map();
+  const loaded = new Map();
+  const sections = {
+    cache: { loading: "loadingCacheSettings", error: "cacheError", clear: () => applyCachePayload({}) },
+    ssl: { loading: "loadingSslSettings", error: "sslError", clear: () => applySslPayload(null) },
+    firewall: { loading: "loadingFirewallRules", error: "firewallError", clear() { applyFirewallPayload(null); resetFirewallForm(); } },
+    rules: { loading: "loadingPageRules", error: "pageRulesError", clear() { state.pageRules = []; resetPageRuleForm(); } },
+    certificates: { loading: "loadingCertificates", error: "certificateError", clear: () => applyCertificatePayload({}) },
+  };
 
-    if (!zoneId) {
-      return;
-    }
+  function readable(section) {
+    return isZoneContextCurrent(loaded.get(section)) &&
+      !state[sections[section].loading] &&
+      !isZoneContextCurrent(writes.get(section)?.context);
+  }
 
-    state.loadingCacheSettings = true;
-    state.cacheError = "";
+  async function loadResource(section, request, apply, { writeOwner } = {}) {
+    const context = captureZoneContext();
+    const writing = writes.get(section);
+    if (!context.zoneId || !isZoneContextCurrent(context) ||
+      (isZoneContextCurrent(writing?.context) && writing !== writeOwner)) return;
+
+    const owner = { context };
+    reads.set(section, owner);
+    loaded.delete(section);
+    const config = sections[section];
+    config.clear();
+    state[config.loading] = true;
+    state[config.error] = "";
     renderApp();
-
+    const current = () => reads.get(section) === owner && isZoneContextCurrent(context);
     try {
-      applyCachePayload(await fetchCacheSettings(zoneId));
+      const payload = await request(context.zoneId);
+      if (!current()) return;
+      apply(payload);
+      loaded.set(section, context);
     } catch (error) {
-      state.cacheError = error.message;
+      if (current()) state[config.error] = error.message;
     } finally {
-      state.loadingCacheSettings = false;
-      renderApp();
+      if (current()) {
+        state[config.loading] = false;
+        renderApp();
+      }
+      if (reads.get(section) === owner) reads.delete(section);
     }
   }
 
-  async function loadFirewallRules() {
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId) {
-      return;
-    }
-
-    state.loadingFirewallRules = true;
-    state.firewallError = "";
+  async function mutate(section, flag, operation, { value = true, message, refresh, apply } = {}) {
+    if (!readable(section)) return;
+    const context = captureZoneContext();
+    const owner = { context };
+    writes.set(section, owner);
+    state[flag] = value;
+    state.notice = "";
     renderApp();
-
+    const current = () => writes.get(section) === owner && isZoneContextCurrent(context);
     try {
-      applyFirewallPayload(await fetchFirewallRules(zoneId));
+      const result = await operation(context.zoneId);
+      if (!current()) return;
+      apply?.(result);
+      if (refresh) await refresh({ writeOwner: owner });
+      if (!current()) return;
+      state.notice = typeof message === "function" ? message(result) : message || "";
     } catch (error) {
-      state.firewallError = error.message;
+      if (current()) state.notice = error.message;
     } finally {
-      state.loadingFirewallRules = false;
-      renderApp();
+      if (current()) {
+        state[flag] = typeof value === "string" ? "" : false;
+        renderApp();
+      }
+      if (writes.get(section) === owner) writes.delete(section);
     }
   }
 
-  async function loadPageRules() {
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId) {
-      return;
-    }
-
-    state.loadingPageRules = true;
-    state.pageRulesError = "";
-    renderApp();
-
-    try {
-      state.pageRules = await fetchPageRules(zoneId);
-    } catch (error) {
-      state.pageRulesError = error.message;
-    } finally {
-      state.loadingPageRules = false;
-      renderApp();
-    }
+  async function loadCacheSettings(options) {
+    await loadResource("cache", fetchCacheSettings, applyCachePayload, options);
   }
 
-  async function loadCertificates() {
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId) {
-      return;
-    }
-
-    state.loadingCertificates = true;
-    state.certificateError = "";
-    renderApp();
-
-    try {
-      applyCertificatePayload(await fetchCertificates(zoneId));
-    } catch (error) {
-      state.certificateError = error.message;
-    } finally {
-      state.loadingCertificates = false;
-      renderApp();
-    }
+  async function loadFirewallRules(options) {
+    await loadResource("firewall", fetchFirewallRules, applyFirewallPayload, options);
   }
 
-  async function loadSslSettings() {
-    const zoneId = readSelectedZoneId();
+  async function loadPageRules(options) {
+    await loadResource("rules", fetchPageRules, (rules) => { state.pageRules = rules; }, options);
+  }
 
-    if (!zoneId) {
-      return;
-    }
+  async function loadCertificates(options) {
+    await loadResource("certificates", fetchCertificates, applyCertificatePayload, options);
+  }
 
-    state.loadingSslSettings = true;
-    state.sslError = "";
-    renderApp();
-
-    try {
-      applySslPayload(await fetchSslSettings(zoneId));
-    } catch (error) {
-      state.sslError = error.message;
-    } finally {
-      state.loadingSslSettings = false;
-      renderApp();
-    }
+  async function loadSslSettings(options) {
+    await loadResource("ssl", fetchSslSettings, applySslPayload, options);
   }
 
   async function refreshZoneSettings() {
@@ -351,47 +338,15 @@ export function createZoneSettingsActions({ renderApp }) {
   }
 
   async function updateCacheSetting(key, value) {
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.savingCacheSettings) {
-      return;
-    }
-
-    state.savingCacheSettings = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      applyCachePayload(await saveCacheSettings(zoneId, { [key]: value }));
-      state.notice = "缓存设置已保存";
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingCacheSettings = false;
-      renderApp();
-    }
+    await mutate("cache", "savingCacheSettings", (zoneId) => saveCacheSettings(zoneId, { [key]: value }), {
+      apply: applyCachePayload, message: "缓存设置已保存",
+    });
   }
 
   async function updateSslSetting(key, value) {
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.savingSslSettings) {
-      return;
-    }
-
-    state.savingSslSettings = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      applySslPayload(await saveSslSettings(zoneId, { [key]: value }));
-      state.notice = "SSL/TLS 设置已保存";
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingSslSettings = false;
-      renderApp();
-    }
+    await mutate("ssl", "savingSslSettings", (zoneId) => saveSslSettings(zoneId, { [key]: value }), {
+      apply: applySslPayload, message: "SSL/TLS 设置已保存",
+    });
   }
 
   async function saveCacheLevel(button) {
@@ -407,62 +362,19 @@ export function createZoneSettingsActions({ renderApp }) {
   }
 
   async function purgeAllCache() {
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.purgingCache) {
-      return;
-    }
-
-    const confirmed = window.confirm("确定清除当前域名的所有 Cloudflare 缓存吗？");
-
-    if (!confirmed) {
-      return;
-    }
-
-    state.purgingCache = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await purgeCache(zoneId, { mode: "everything" });
-      state.notice = "已提交清除所有缓存请求";
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.purgingCache = false;
-      renderApp();
-    }
+    if (!readable("cache") || !window.confirm("确定清除当前域名的所有 Cloudflare 缓存吗？")) return;
+    await mutate("cache", "purgingCache", (zoneId) => purgeCache(zoneId, { mode: "everything" }), {
+      message: "已提交清除所有缓存请求",
+    });
   }
 
   async function purgeCacheByUrl(event) {
     event.preventDefault();
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.purgingCache) {
-      return;
-    }
-
     const input = document.querySelector("#cache-purge-url");
     const url = input?.value.trim() || "";
-
-    state.purgingCache = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await purgeCache(zoneId, { mode: "url", url });
-
-      if (input) {
-        input.value = "";
-      }
-
-      state.notice = "已提交 URL 清除请求";
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.purgingCache = false;
-      renderApp();
-    }
+    await mutate("cache", "purgingCache", (zoneId) => purgeCache(zoneId, { mode: "url", url }), {
+      apply() { if (input) input.value = ""; }, message: "已提交 URL 清除请求",
+    });
   }
 
   function syncFirewallRuleType(event) {
@@ -501,6 +413,7 @@ export function createZoneSettingsActions({ renderApp }) {
   }
 
   function editFirewallRule(ruleId) {
+    if (!readable("firewall")) return;
     const rule = state.firewallRules.find((item) => item.id === ruleId);
 
     if (!rule) {
@@ -526,155 +439,57 @@ export function createZoneSettingsActions({ renderApp }) {
 
   async function saveFirewallRule(event) {
     event.preventDefault();
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.savingFirewallRule) {
-      return;
-    }
-
-    state.firewallForm = readFirewallForm();
-    state.savingFirewallRule = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      const editingRule = state.firewallRules.find(
-        (rule) => rule.id === state.editingFirewallRuleId
-      );
-
-      if (editingRule) {
-        await updateFirewallRule(
-          zoneId,
-          editingRule.id,
-          buildFirewallUpdatePayload(editingRule, {
-            ...state.firewallForm,
-            filterId: editingRule.filterId || "",
-            paused: Boolean(editingRule.paused),
-          })
-        );
-        state.notice = "防火墙规则已更新";
-      } else {
-        await createFirewallRule(zoneId, state.firewallForm);
-        state.notice = "防火墙规则已创建";
-      }
-
-      resetFirewallForm();
-      await loadFirewallRules();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingFirewallRule = false;
-      renderApp();
-    }
+    if (!readable("firewall")) return;
+    const form = readFirewallForm();
+    const editingId = state.editingFirewallRuleId;
+    const editingRule = state.firewallRules.find((rule) => rule.id === editingId);
+    if (editingId && !editingRule) return;
+    state.firewallForm = form;
+    await mutate("firewall", "savingFirewallRule", (zoneId) => editingRule
+      ? updateFirewallRule(zoneId, editingRule.id, buildFirewallUpdatePayload(editingRule, {
+        ...form, filterId: editingRule.filterId || "", paused: Boolean(editingRule.paused),
+      }))
+      : createFirewallRule(zoneId, form), {
+      apply: resetFirewallForm, refresh: loadFirewallRules,
+      message: editingRule ? "防火墙规则已更新" : "防火墙规则已创建",
+    });
   }
 
   async function saveRulesetRule(event) {
     event.preventDefault();
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.savingRulesetRule) {
-      return;
-    }
-
-    state.savingRulesetRule = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await createRulesetRule(zoneId, readRulesetForm());
-      state.notice = "新版防火墙规则已创建";
-      await loadFirewallRules();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingRulesetRule = false;
-      renderApp();
-    }
+    const form = readRulesetForm();
+    await mutate("firewall", "savingRulesetRule", (zoneId) => createRulesetRule(zoneId, form), {
+      refresh: loadFirewallRules, message: "新版防火墙规则已创建",
+    });
   }
 
   async function deleteRulesetRule(ruleId, rulesetId) {
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || !ruleId || !rulesetId || state.deletingFirewallRuleId) {
-      return;
-    }
-
-    if (!window.confirm("确定删除这条新版防火墙规则吗？")) {
-      return;
-    }
-
-    state.deletingFirewallRuleId = ruleId;
-    renderApp();
-
-    try {
-      await removeRulesetRule(zoneId, rulesetId, ruleId);
-      state.notice = "新版防火墙规则已删除";
-      await loadFirewallRules();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.deletingFirewallRuleId = "";
-      renderApp();
-    }
+    if (!readable("firewall") || !ruleId || !rulesetId ||
+      !window.confirm("确定删除这条新版防火墙规则吗？")) return;
+    await mutate("firewall", "deletingFirewallRuleId", (zoneId) => removeRulesetRule(zoneId, rulesetId, ruleId), {
+      value: ruleId, refresh: loadFirewallRules, message: "新版防火墙规则已删除",
+    });
   }
 
   async function deleteFirewallRule(ruleId) {
-    const zoneId = readSelectedZoneId();
     const rule = state.firewallRules.find((item) => item.id === ruleId);
-
-    if (!zoneId || !rule || state.deletingFirewallRuleId) {
-      return;
-    }
-
-    const confirmed = window.confirm(`确定删除防火墙规则 ${rule.description || rule.id} 吗？`);
-
-    if (!confirmed) {
-      return;
-    }
-
-    state.deletingFirewallRuleId = ruleId;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await removeFirewallRule(zoneId, ruleId);
-      state.notice = "防火墙规则已删除";
-      await loadFirewallRules();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.deletingFirewallRuleId = "";
-      renderApp();
-    }
+    if (!readable("firewall") || !rule ||
+      !window.confirm(`确定删除防火墙规则 ${rule.description || rule.id} 吗？`)) return;
+    await mutate("firewall", "deletingFirewallRuleId", (zoneId) => removeFirewallRule(zoneId, ruleId), {
+      value: ruleId, refresh: loadFirewallRules, message: "防火墙规则已删除",
+    });
   }
 
   async function toggleFirewallRule(ruleId) {
-    const zoneId = readSelectedZoneId();
     const rule = state.firewallRules.find((item) => item.id === ruleId);
-
-    if (!zoneId || !rule || state.updatingFirewallRuleId) {
-      return;
-    }
-
+    if (!readable("firewall") || !rule) return;
     const nextPaused = !rule.paused;
-    state.updatingFirewallRuleId = ruleId;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await updateFirewallRule(
-        zoneId,
-        ruleId,
-        buildFirewallUpdatePayload(rule, { paused: nextPaused })
-      );
-      state.notice = nextPaused ? "防火墙规则已暂停" : "防火墙规则已启用";
-      await loadFirewallRules();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.updatingFirewallRuleId = "";
-      renderApp();
-    }
+    await mutate("firewall", "updatingFirewallRuleId", (zoneId) => updateFirewallRule(
+      zoneId, ruleId, buildFirewallUpdatePayload(rule, { paused: nextPaused })
+    ), {
+      value: ruleId, refresh: loadFirewallRules,
+      message: nextPaused ? "防火墙规则已暂停" : "防火墙规则已启用",
+    });
   }
 
   function syncPageRuleExclusiveFields(event) {
@@ -711,6 +526,7 @@ export function createZoneSettingsActions({ renderApp }) {
   }
 
   function editPageRule(ruleId) {
+    if (!readable("rules")) return;
     const rule = state.pageRules.find((item) => item.id === ruleId);
 
     if (!rule) {
@@ -735,197 +551,73 @@ export function createZoneSettingsActions({ renderApp }) {
 
   async function savePageRule(event) {
     event.preventDefault();
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.savingPageRule) {
-      return;
-    }
-
-    state.pageRuleForm = readPageRuleForm();
-    state.savingPageRule = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      if (state.editingPageRuleId) {
-        await updatePageRule(zoneId, state.editingPageRuleId, state.pageRuleForm);
-        state.notice = "页面规则已更新";
-      } else {
-        await createPageRule(zoneId, state.pageRuleForm);
-        state.notice = "页面规则已创建";
-      }
-
-      resetPageRuleForm();
-      await loadPageRules();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingPageRule = false;
-      renderApp();
-    }
+    if (!readable("rules")) return;
+    const form = readPageRuleForm();
+    const editingId = state.editingPageRuleId;
+    if (editingId && !state.pageRules.some((rule) => rule.id === editingId)) return;
+    state.pageRuleForm = form;
+    await mutate("rules", "savingPageRule", (zoneId) => editingId
+      ? updatePageRule(zoneId, editingId, form) : createPageRule(zoneId, form), {
+      apply: resetPageRuleForm, refresh: loadPageRules,
+      message: editingId ? "页面规则已更新" : "页面规则已创建",
+    });
   }
 
   async function togglePageRule(ruleId) {
-    const zoneId = readSelectedZoneId();
     const rule = state.pageRules.find((item) => item.id === ruleId);
-
-    if (!zoneId || !rule || state.updatingPageRuleId) {
-      return;
-    }
-
+    if (!readable("rules") || !rule) return;
     const nextStatus = rule.status === "active" ? "disabled" : "active";
-    state.updatingPageRuleId = ruleId;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await updatePageRule(zoneId, ruleId, readPageRulePayload(rule, { status: nextStatus }));
-      state.notice = nextStatus === "active" ? "页面规则已启用" : "页面规则已禁用";
-      await loadPageRules();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.updatingPageRuleId = "";
-      renderApp();
-    }
+    const form = readPageRulePayload(rule, { status: nextStatus });
+    await mutate("rules", "updatingPageRuleId", (zoneId) => updatePageRule(zoneId, ruleId, form), {
+      value: ruleId, refresh: loadPageRules,
+      message: nextStatus === "active" ? "页面规则已启用" : "页面规则已禁用",
+    });
   }
 
   async function deletePageRule(ruleId) {
-    const zoneId = readSelectedZoneId();
     const rule = state.pageRules.find((item) => item.id === ruleId);
-
-    if (!zoneId || !rule || state.deletingPageRuleId) {
-      return;
-    }
-
-    const confirmed = window.confirm(`确定删除这条页面规则吗？\n${rule.urlPattern || rule.id}`);
-
-    if (!confirmed) {
-      return;
-    }
-
-    state.deletingPageRuleId = ruleId;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await removePageRule(zoneId, ruleId);
-      state.notice = "页面规则已删除";
-      await loadPageRules();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.deletingPageRuleId = "";
-      renderApp();
-    }
+    if (!readable("rules") || !rule ||
+      !window.confirm(`确定删除这条页面规则吗？\n${rule.urlPattern || rule.id}`)) return;
+    await mutate("rules", "deletingPageRuleId", (zoneId) => removePageRule(zoneId, ruleId), {
+      value: ruleId, refresh: loadPageRules, message: "页面规则已删除",
+    });
   }
 
   async function deleteCustomCertificate(certificateId) {
-    const zoneId = readSelectedZoneId();
     const certificate = state.customCertificates.find((item) => item.id === certificateId);
-
-    if (!zoneId || !certificate || state.deletingCertificateId) {
-      return;
-    }
-
-    const hosts = certificate.hosts?.join(", ") || certificate.id;
-    const confirmed = window.confirm(`确定要删除此证书吗？\n${hosts}`);
-
-    if (!confirmed) {
-      return;
-    }
-
-    state.deletingCertificateId = certificateId;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await removeCustomCertificate(zoneId, certificateId);
-      state.notice = "证书已删除";
-      await loadCertificates();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.deletingCertificateId = "";
-      renderApp();
-    }
+    if (!readable("certificates") || !certificate ||
+      !window.confirm(`确定要删除此证书吗？\n${certificate.hosts?.join(", ") || certificate.id}`)) return;
+    await mutate("certificates", "deletingCertificateId", (zoneId) => removeCustomCertificate(zoneId, certificateId), {
+      value: certificateId, refresh: loadCertificates, message: "证书已删除",
+    });
   }
 
   async function submitCustomCertificate(event) {
     event.preventDefault();
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.savingCertificate) {
-      return;
-    }
-
-    state.savingCertificate = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      await uploadCustomCertificate(zoneId, readCertificateUploadForm());
-      state.notice = "自定义证书已上传";
-      await loadCertificates();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingCertificate = false;
-      renderApp();
-    }
+    const form = readCertificateUploadForm();
+    await mutate("certificates", "savingCertificate", (zoneId) => uploadCustomCertificate(zoneId, form), {
+      refresh: loadCertificates, message: "自定义证书已上传",
+    });
   }
 
   async function submitOriginCertificate(event) {
     event.preventDefault();
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || state.savingCertificate) {
-      return;
-    }
-
-    state.savingCertificate = true;
-    state.notice = "";
-    renderApp();
-
-    try {
-      const certificate = await createOriginCertificate(zoneId, readOriginCertificateForm());
-      state.originCertificateCreated = certificate;
-      state.notice = certificate.certificate
-        ? "Origin CA 证书已创建，请立即复制证书内容并妥善保存"
-        : "Origin CA 证书已创建";
-      await loadCertificates();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.savingCertificate = false;
-      renderApp();
-    }
+    const form = readOriginCertificateForm();
+    await mutate("certificates", "savingCertificate", (zoneId) => createOriginCertificate(zoneId, form), {
+      apply(certificate) { state.originCertificateCreated = certificate; },
+      refresh: loadCertificates,
+      message: (certificate) => certificate.certificate
+        ? "Origin CA 证书已创建，请立即复制证书内容并妥善保存" : "Origin CA 证书已创建",
+    });
   }
 
   async function deleteOriginCertificate(certificateId) {
-    const zoneId = readSelectedZoneId();
-
-    if (!zoneId || !certificateId || state.deletingCertificateId) {
-      return;
-    }
-
-    if (!window.confirm("确定删除这个 Origin CA 证书吗？")) {
-      return;
-    }
-
-    state.deletingCertificateId = certificateId;
-    renderApp();
-
-    try {
-      await removeOriginCertificate(zoneId, certificateId);
-      state.notice = "Origin CA 证书已删除";
-      await loadCertificates();
-    } catch (error) {
-      state.notice = error.message;
-    } finally {
-      state.deletingCertificateId = "";
-      renderApp();
-    }
+    if (!readable("certificates") || !certificateId ||
+      !state.originCertificates.some((certificate) => certificate.id === certificateId) ||
+      !window.confirm("确定删除这个 Origin CA 证书吗？")) return;
+    await mutate("certificates", "deletingCertificateId", (zoneId) => removeOriginCertificate(zoneId, certificateId), {
+      value: certificateId, refresh: loadCertificates, message: "Origin CA 证书已删除",
+    });
   }
 
   return {

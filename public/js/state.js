@@ -4,6 +4,7 @@ import {
   defaultPageRuleForm,
   defaultSpeedForm,
 } from "./constants.js";
+import { setCloudflareAccountId, setCsrfToken } from "./api.js";
 
 export function createCloudflareAccountDraft(cloudflareName = "主账号") {
   return { apiToken: "", authType: "api_token", cfApiKey: "", cfEmail: "", cloudflareName };
@@ -45,6 +46,8 @@ export const state = {
   mainSection: "domain",
   view: "domains",
   zoneSection: "dns",
+  zoneViewGeneration: 0,
+  zoneViewIdentity: "",
   zones: [],
   selectedZone: null,
   analytics: null,
@@ -194,6 +197,10 @@ export const state = {
 };
 
 export function resetSessionState() {
+  setCsrfToken("");
+  setCloudflareAccountId("");
+  state.checkingSession = false;
+  state.connectingSession = false;
   state.connected = false;
   state.sessionAuthenticated = false;
   state.sessionError = "";
@@ -228,11 +235,31 @@ export function resetSessionState() {
 
 export function resetCloudflareAccountData() {
   state.cloudflareDataGeneration += 1;
+  state.zoneViewIdentity = "";
+  resetZoneData();
   state.mainSection = "domain";
   state.view = "domains";
   state.zoneSection = "dns";
   state.selectedZone = null;
   state.zones = [];
+  state.loadingZones = true;
+  state.addingDomain = false;
+  state.domainDraft = "";
+  state.zoneError = "";
+  resetSpeedState();
+  resetAutomationState();
+  resetWorkersState();
+  resetDeveloperResourcesState();
+  resetOperationHistoryState();
+}
+
+export function resetDnsForm() {
+  state.dnsForm = { ...defaultDnsForm };
+  state.dnsFormOpen = false;
+}
+
+export function resetZoneData() {
+  state.zoneViewGeneration += 1;
   state.analytics = null;
   state.analyticsRange = "7d";
   state.analyticsStartDate = "";
@@ -251,59 +278,24 @@ export function resetCloudflareAccountData() {
   state.firewallRules = [];
   state.firewallRulesets = null;
   state.firewallWarnings = [];
-  state.loadingZones = true;
-  state.loadingAnalytics = false;
-  state.loadingPageRules = false;
-  state.loadingSslSettings = false;
-  state.loadingCertificates = false;
-  state.loadingDns = false;
-  state.loadingCacheSettings = false;
-  state.loadingFirewallRules = false;
-  state.addingDomain = false;
-  state.domainDraft = "";
-  state.zoneError = "";
-  state.analyticsError = "";
-  state.pageRulesError = "";
-  state.sslError = "";
-  state.certificateError = "";
-  state.dnsError = "";
-  state.cacheError = "";
-  state.firewallError = "";
-  state.notice = "";
-  state.dnsFormOpen = false;
-  state.dnsBulkFormOpen = false;
-  state.dnsBulkText = "";
-  state.dnsSearchQuery = "";
-  state.dnsSearchZoneId = "";
+  for (const key of [
+    "loadingAnalytics", "loadingPageRules", "loadingSslSettings", "loadingCertificates",
+    "loadingDns", "loadingCacheSettings", "loadingFirewallRules", "savingDns",
+    "savingDnsBulk", "deletingDnsBulk", "savingCacheSettings", "savingSslSettings",
+    "savingCertificate", "purgingCache", "savingFirewallRule", "savingRulesetRule",
+    "savingPageRule",
+  ]) state[key] = false;
+  for (const key of [
+    "analyticsError", "pageRulesError", "sslError", "certificateError", "dnsError",
+    "cacheError", "firewallError", "notice", "dnsSearchQuery", "dnsSearchZoneId",
+    "deletingFirewallRuleId", "deletingPageRuleId", "deletingCertificateId",
+    "updatingFirewallRuleId", "updatingPageRuleId",
+  ]) state[key] = "";
   state.selectedDnsRecordIds = [];
-  state.savingDns = false;
-  state.savingDnsBulk = false;
-  state.deletingDnsBulk = false;
-  state.savingCacheSettings = false;
-  state.savingSslSettings = false;
-  state.savingCertificate = false;
-  state.purgingCache = false;
-  state.savingFirewallRule = false;
-  state.savingRulesetRule = false;
-  state.savingPageRule = false;
-  state.deletingFirewallRuleId = "";
-  state.deletingPageRuleId = "";
-  state.deletingCertificateId = "";
-  state.updatingFirewallRuleId = "";
-  state.updatingPageRuleId = "";
   resetDnsForm();
+  resetDnsBulkForm();
   resetFirewallForm();
   resetPageRuleForm();
-  resetSpeedState();
-  resetAutomationState();
-  resetWorkersState();
-  resetDeveloperResourcesState();
-  resetOperationHistoryState();
-}
-
-export function resetDnsForm() {
-  state.dnsForm = { ...defaultDnsForm };
-  state.dnsFormOpen = false;
 }
 
 export function resetDnsBulkForm() {
@@ -334,6 +326,7 @@ export function resetSpeedState() {
   state.speedDeploying = false;
   state.speedDomainsOpen = false;
   state.speedDomainDeleteId = "";
+  state.speedDomainsLoading = false;
   state.speedAcceleratedDomains = [];
 }
 
