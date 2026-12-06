@@ -4,7 +4,7 @@
 
 本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。
 
-仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.8`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.9`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
 ## 功能
 
@@ -23,8 +23,8 @@
 | 新管理员 2FA | TOTP 密钥须为合法 Base32，解码后至少 128 位；密钥格式或验证码错误时不创建管理员 |
 | 登录限流 | 统一用户名规范化；每个账号与来源地址组合默认 15 分钟 8 次，同一来源地址共 30 次，成功登录也计入地址预算 |
 | 限流存储 | 过期清理，每个限流器最多 10,000 个桶；满额时拒绝新桶，保留已有计数 |
-| Cloudflare 凭据 | 默认使用 API Token；单次请求只采用一种认证方式，拒绝 API 重定向，响应与错误信息过滤凭据；已删除的账号选择可通过退出、重新登录或明确切换恢复 |
-| 加速配置 | 优选域名由用户填写；SaaS 回退源需属于当前 Zone，并已有开启代理的 A、AAAA 或 CNAME 记录 |
+| Cloudflare 凭据 | 默认使用 API Token；单次请求只采用一种认证方式，默认只向官方 HTTPS API 发送凭据，自定义 HTTPS 地址须显式启用；拒绝 API 重定向，响应与错误信息过滤凭据；已删除的账号选择可通过退出、重新登录或明确切换恢复 |
+| 加速配置 | 优选域名由用户填写；SaaS 回退源需属于当前 Zone，并已有开启代理的 A、AAAA 或 CNAME 记录；自定义主机名预检失败时停止全部写入 |
 | 默认入口 | 宿主机仅开放 `127.0.0.1:8443` 的 HTTPS 入口，远程管理通过 SSH 隧道 |
 | 公网入口 | 可选域名 HTTPS 配置，必须填写可信 IP/CIDR 白名单；未命中返回 403 |
 | 容器与密钥 | 应用以非 root 用户运行，根文件系统只读、移除 capabilities，数据库与加密密钥分卷保存；启动前校验已有密文，密钥缺失或错误时拒绝启动 |
@@ -44,7 +44,10 @@
 | Tunnel Token 与辅助页面 | 从成功 JSON 的字符串 result 读取连接 Token；加速部署保留提交快照与同域名操作锁，统计与历史仅采用当前请求结果 |
 | HTTP 输入 | 普通接口要求 JSON 对象；DNS 批量接口保留数组兼容，错误结构统一返回 400 |
 | 自动优化与删除 | 切换页面规则仅修改状态，防火墙仅管理面板标识规则；加速域名查询发生非 404 错误或主机名删除失败时保留 DNS |
-| 构建与运行 | Node、Caddy 镜像及 GitHub Actions 固定摘要或提交；本地构建、PR 与非发布 ref 的手动运行不推送镜像；`main` 与 `v*` 标签的 push 或手动运行可发布 |
+| 敏感写入错误 | Worker Secret、含 Secret 的设置、脚本上传、Tunnel 密钥和证书私钥的上游失败使用固定文案，操作历史保留状态码 |
+| 新版 WAF | 使用实际 ruleset ID 新增规则，以唯一 ref 核对结果；保留零秒缓解时长；旧版防火墙接口停用时现代 WAF 与速率限制规则仍可管理 |
+| 构建来源 | 本地与 CI 从同一个完整 Git 提交生成允许列表归档；未提交运行代码拒绝正式构建，应用文件归 root 所有 |
+| 构建与发布 | Node、Caddy 镜像及 Actions 固定摘要或提交；测试和镜像构建使用独立 runner，Dockerfile RUN 禁用网络；仅允许 `main` 与 `v*` 标签发布，实际 Docker Hub Token 仅在登录步骤读取 |
 
 ## 界面预览
 
@@ -79,7 +82,7 @@ sh scripts/build-hardened.sh
 docker compose --env-file .env.image up -d --wait
 ```
 
-构建脚本将本机生成的不可变镜像 ID 写入 `.env.image`，Compose 使用该 ID 启动。该文件与当前机器上的本地镜像配套使用。
+构建需在 Git checkout 中执行；修改运行代码或构建脚本后先提交，再运行构建。脚本只归档该提交中允许的文件，忽略文件和工作目录中的额外内容不进入镜像。生成的不可变镜像 ID 写入 `.env.image`，Compose 使用该 ID 启动，该文件与当前机器上的本地镜像配套使用。
 
 默认地址为 **`https://localhost:8443`**，证书由该部署的 Caddy 本地 CA 签发。导出公共 CA 证书，导入访问端浏览器或操作系统的受信任根证书：
 
@@ -246,25 +249,24 @@ DEPLOYMENT.md               # 部署、迁移、备份与回退
 ```bash
 npm run check
 npm test
+sh test/build-context.sh
 ```
 
 测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。`npm run check` 逐文件检查 `src`、`public`、`test` 和 `scripts` 中的 JavaScript，发现语法错误即以非零状态退出。
 
-**`0.1.1-hardened.8` 于 2026-12-06 的验证结果：**
+**`0.1.1-hardened.9` 于 2026-12-06 的验证结果：**
 
 | 验证 | 结果与条件 |
 | --- | --- |
-| Node.js 回归测试 | **473 项通过，0 失败**（含子测试，377 个顶级测试）；官方 Node 24.23.0 容器、网络禁用、源码只读、非 root 运行 |
-| 本地 Docker Compose 实测 | **13 项检查全部通过**；Linux/amd64、Docker Compose v5.8.1，核对运行包版本为本版，临时容器与卷已清理 |
-| HTTPS 与会话 | 本地 CA 证书校验、HTTPS 初始化、Secure Cookie、错误 Origin 拒绝、CSRF 拒绝、未登录业务请求拒绝 |
-| 数据与重启 | 无邮箱 API Token 初始化、凭据加密与独立密钥卷、重启后管理员和 Token 可读 |
-| 部署入口 | 静态资源完整、容器限制与回环绑定；本地来源固定且无效来源配置失败关闭；公网白名单允许/拒绝与伪造转发头拒绝 |
-| 动态端口 | `PORT=0` 的真实初始化 POST 使用绑定后的来源成功，攻击者 Host/Origin 返回 403 |
-| 前端数据保存 | Chromium 140 的 **9/9 场景通过、22 次原生表单提交**；核对 Pages 变更字段、KV 特殊文本及失败读取、Worker 单项绑定；55 个前端 JavaScript 摘要与冻结代码一致 |
-| 初始化与 Worker 并发 | 补充 4 项真实 HTTP 初始化与 14 项独立 Worker 契约/队列探针通过；核对写前拒绝、Secret/静态资源保留、串行与账号隔离、失败释放及原请求凭据 |
-| 多标签页账号 | 同一 Cookie 切换账号后，旧账号身份的读取、Zone 创建、同名 Worker 保存及 R2 删除返回 409；本地模拟上游调用次数为 0，匹配账号正常创建 |
-| 上游请求与发布 | Cloudflare 挂起响应体超时、未消费预取块到期失败、流错误和未使用响应清理有测试；PR CI 运行，只有 `main` 与 `v*` 标签可发布镜像 |
-| 语法与配置 | 逐文件语法检查、actionlint、两套 Compose 原生配置解析、补丁空白检查通过；隔离错误文件验证语法检查返回非零状态 |
+| Node.js 回归测试 | **485 项通过，0 失败**；固定摘要的官方 Node 24.23.0 容器、网络禁用、源码只读、非 root |
+| 前端请求与表单 | Chromium 140 的 **3/3 场景通过**；1 次原生表单提交、1 次选择变更，55 个前端 JavaScript 摘要与冻结代码一致，真实 API 网络请求为 0 |
+| 镜像内容与权限 | **145 个应用文件**与产品提交逐字节一致，9 层摘要重算通过；应用为 root 所有，非 root 写入被拒绝 |
+| 隔离 HTTPS 部署 | **13/13 通过**；初始化、会话与加密存储、重启恢复、回环入口、公网白名单允许/拒绝及伪造转发头拒绝；临时项目已清理 |
+| 敏感错误与历史 | 真实本地 HTTP 回归覆盖 Worker Secret、含 Secret 的设置、源码上传、Tunnel 密钥及证书私钥；保留错误状态，响应与历史均不含合成敏感值 |
+| SaaS 预检 | 13 项独立探针通过：查询拒绝、限流、超时及损坏记录均零写入；合法创建与更新仅查询一次主机名 |
+| WAF 契约 | 新增规则使用实际 ruleset ID 与唯一 ref，表单零秒保存为 0，旧接口停用后新版仍可提交 |
+| 构建上下文 | 临时 Git fixture 验证精确提交归档、导出属性隔离、未提交与忽略的运行代码拒绝、未知类型及符号链接拒绝、构建失败保留原镜像配置 |
+| 语法与配置 | JavaScript 逐文件语法、四个 shell 脚本语法、actionlint、本地和公网两套 Compose 配置、补丁空白检查通过 |
 
 当前版本三次复核的修复内容、来源核对与重现方法见[安全复核与验证记录](./docs/SECURITY-REVIEW.md)。Cloudflare 写操作通过本地模拟 API 回归，部署检查使用合成管理员和 API Token。
 

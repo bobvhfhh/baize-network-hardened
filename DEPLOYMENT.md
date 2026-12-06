@@ -2,7 +2,7 @@
 
 默认链路为 `浏览器 → 本机或 SSH 隧道 → 127.0.0.1:8443 的 HTTPS 入口 → Docker 私网中的面板`。应用不发布宿主机端口，SQLite 与加密密钥分别保存在 `panel-data`、`panel-key` 卷中。
 
-需要 Docker Engine 和支持 `!override` 的 Docker Compose 2.24.4 或更新版本。
+需要 Git、Docker Engine 和支持 `!override` 的 Docker Compose 2.24.4 或更新版本。
 
 ## 本地 HTTPS 与 SSH 访问
 
@@ -13,7 +13,7 @@ sh scripts/build-hardened.sh
 docker compose --env-file .env.image up -d --wait
 ```
 
-Node 基础镜像和 Caddy 镜像均固定 SHA256。构建脚本将本次构建的不可变镜像 ID 写入 `.env.image`，该文件随当前机器上的本地镜像使用。
+Node 基础镜像和 Caddy 镜像均固定 SHA256。构建需在 Git checkout 中执行；自定义的运行代码和构建脚本先提交，再运行构建。脚本从完整提交 SHA 导出允许的运行文件，不打包工作目录里的额外文件；未提交、新增或被忽略的运行代码会使构建停止。Docker 构建失败时保留原 `.env.image`，成功后将不可变镜像 ID 写入该文件。应用程序和静态文件归 root 所有，数据与密钥目录归非 root 的 `node` 用户所有。
 
 默认入口为 `https://localhost:8443`，使用 Caddy 本地 CA。取出公共 CA 证书并导入浏览器或操作系统的受信任根证书：
 
@@ -56,6 +56,12 @@ DNS Token 可按以下方式创建：
 
 其他功能按实际需求增加对应权限。API 请求不会自动扩大 Token 权限。客户端按 Token 或 Global Key 选择单一认证方式，并拒绝 API 重定向。
 
+## Cloudflare API 地址
+
+默认 `CLOUDFLARE_API_ENDPOINT_MODE=official`，凭据只发送到 `https://api.cloudflare.com/client/v4`。启动时拒绝其他接收地址、用户信息、查询参数、片段和歧义路径，请求不能跳出配置的路径前缀。
+
+需要自有 HTTPS API 网关时，明确设置 `CLOUDFLARE_API_ENDPOINT_MODE=custom-https` 及 `CLOUDFLARE_API_BASE_URL`。该网关会收到 Cloudflare 凭据，应由你控制。离线测试可显式使用 `loopback-http`，仅接受字面地址 `127.0.0.1` 或 `[::1]` 的本机 HTTP 服务。Compose 需在 `services.panel.environment` 中声明这两个变量；仅在宿主机 export 不会传入容器。
+
 ## 公网域名 HTTPS 与 IP 白名单
 
 有真实域名和固定管理出口 IP 时，可使用 `compose.https.yaml`。先把域名解析到目标服务器，填写实际面板域名与可信 IP/CIDR；多个地址使用空格分隔：
@@ -79,7 +85,7 @@ docker compose --env-file .env.image -f compose.yaml -f compose.https.yaml up -d
 
 - 优选域名是访问域名 CNAME 的目标，应由你控制或明确决定信任。
 - 回退源必须属于当前 Zone，且已有代理开启的 A、AAAA 或 CNAME 记录，不能与访问域名相同。
-- 服务端查询权威 Zone 与 DNS 记录，校验通过后才进行 Cloudflare 写入。
+- 服务端先查询权威 Zone、DNS 记录和当前自定义主机名，校验通过后才进行 Cloudflare 写入。自定义主机名查询被拒绝、超时或结果损坏时，DNS、SSL 与 Zone 回退源保持原样。
 - 面板不再自动创建 `saas.<zone> → 6.6.6.6`，也不预填第三方优选域名。
 
 现存加速记录仍可查看和删除。变更 SaaS fallback origin 会影响该 Zone 中使用默认回退源的 custom hostname，填写前应确认这些站点使用的回源配置。
