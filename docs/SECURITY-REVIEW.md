@@ -55,6 +55,16 @@ sha256:6d50276af88a379adc84dc99f90770438175aa8a70d6747c4491cbc35964c561
 
 前两次部署验收在本机内存与 I/O 压力下等待容器健康状态超时，失败记录已保留。串行执行并将 Compose 就绪等待延长到 180 秒后完成；镜像内 5 秒健康检查及全部验证断言保持不变。
 
+## 安装向导补充复核
+
+同日新增的安装向导与统一管理命令来自提交 [`08b8abfb9a3feab4d62fb72715c65bf96fe7173d`](https://github.com/bobvhfhh/baize-network-hardened/commit/08b8abfb9a3feab4d62fb72715c65bf96fe7173d)。面板运行代码与上述 `.9` 验证版本相同，新增入口复用原有固定提交构建和两套 Compose 配置。
+
+1. **安装入口与输入检查**：Git clone 后执行本地脚本；先检查工具、Compose 版本、干净的安装文件与已有部署。逐字段解析 `.env.install`，不执行配置内容；校验域名、IP/CIDR、端口、完整镜像 ID 与安装提交。管理命令固定项目及 Compose 文件，采用保存的域名、白名单和端口。
+2. **独立交叉复核**：修复首次启动过早读取 CA 的竞态、公网 HTTP 错误误报成功，以及读取初始化口令失败后仍显示完成的问题。本地入口须返回 200；公网入口须验证本机域名 TLS，且仅接受健康面板的 200 或白名单拒绝的 403。
+3. **回归与真实安装**：`bash test/installer.sh` 的 **91/91 场景通过**，覆盖本地/公网选择、配置注入拒绝、已有部署保护、失败恢复、HTTPS 状态与固定配置管理。Linux/amd64、Compose v5.8.1 的全新临时 checkout 完成真实本地 HTTPS **18/18 检查**，包括初始化口令、受信任 CA、镜像 revision、重复运行、日志、重启、停止再启动、数据/密钥卷保留及回环监听。临时容器、网络和卷均清理成功。
+
+本轮安装实测镜像为 `sha256:c849811b1a05f6860ce94c5854e95ce107f85ea590f224a69ac6643515812c3b`，revision 与安装提交一致。公网向导的输入、配置、TLS 失败及 200/403/404/500/502 响应路径由 fixture 覆盖。八个 shell 文件语法、Python fixture 语法、actionlint 和补丁空白检查通过；安装回归已接入 GitHub Actions。
+
 ## 契约与来源
 
 - [Cloudflare Ruleset 追加规则](https://developers.cloudflare.com/ruleset-engine/rulesets-api/add-rule/)：使用实际规则集 ID 的 `/rulesets/{ruleset_id}/rules` 接口。
