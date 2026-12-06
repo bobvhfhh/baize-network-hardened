@@ -8,7 +8,7 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.3` |
+| 当前版本 | `0.1.1-hardened.4` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
@@ -26,7 +26,10 @@
 - Automation 页面转义 Cloudflare Zone 名称；非回环监听强制 HTTPS `PUBLIC_ORIGIN` 与 Secure Cookie。
 - 本地来源固定到配置的 loopback `HOST:PORT`，无效显式来源配置拒绝启动；Cloudflare 超时覆盖响应体读取。
 - GitHub Actions 为 pull request 运行检查，只允许 `main` 和 `v*` 标签发布镜像，并关闭 checkout 凭据持久化。
+- 动态端口绑定后，路由按最新的本地来源校验真实写请求；Cloudflare 原始响应流到期立即失败并取消上游读取。
+- KV/R2 列表操作对资源键编码传递，KV 控制字符键通过 JSON 字符串编辑，读取和再次保存保持原始键。
+- 增加逐文件 JavaScript 语法检查脚本，使语法错误能够阻止 CI 后续构建。
 
-加固实现提交为 [`453645921b3629e6ad020922acc9d9c482c0ee06`](https://github.com/bobvhfhh/baize-network-hardened/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交记录文档与维护变更；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/baize-network-hardened/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
+首批加固实现提交为 [`453645921b3629e6ad020922acc9d9c482c0ee06`](https://github.com/bobvhfhh/baize-network-hardened/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交继续修复问题并完善测试、部署与文档；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/baize-network-hardened/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
 
 使用方法见 [README](../README.md) 和[部署文档](../DEPLOYMENT.md)。功能问题与本复刻版的改进建议在[本仓库 Issues](https://github.com/bobvhfhh/baize-network-hardened/issues)反馈。

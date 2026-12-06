@@ -325,8 +325,10 @@ export class CloudflareClient {
     const abortController = new AbortController();
     let timedOut = false;
     let responseReader = null;
+    let responseController = null;
     const timeout = setTimeout(() => {
       timedOut = true;
+      responseController?.error(new HttpError(504, requestTimeoutMessage));
       abortController.abort();
       responseReader?.cancel().catch(() => {});
     }, this.requestTimeoutMs);
@@ -370,6 +372,9 @@ export class CloudflareClient {
 
       responseReader = response.body.getReader();
       const timedBody = new ReadableStream({
+        start(controller) {
+          responseController = controller;
+        },
         async pull(controller) {
           try {
             const { done, value } = await responseReader.read();

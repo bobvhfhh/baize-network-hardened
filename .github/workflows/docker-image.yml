@@ -37,7 +37,7 @@ jobs:
           node-version: "24"
 
       - name: Check JavaScript syntax
-        run: find src public test -name '*.js' -print -exec node --check {} \;
+        run: npm run check
 
       - name: Run tests
         run: node --test test/*.test.js

@@ -140,6 +140,29 @@ test("ephemeral loopback ports update the derived public origin after binding", 
       sameOriginRequest({ headers: { host: `127.0.0.1:${port}`, origin } }, config.server),
       true
     );
+
+    const response = await fetch(`${origin}/api/setup/secret`, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({ setupToken: "test-setup-token" }),
+    });
+    const payload = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.ok(payload.secret);
+
+    const reboundResponse = await fetch(`${origin}/api/setup/secret`, {
+      method: "POST",
+      headers: {
+        Host: `panel.attacker.test:${port}`,
+        Origin: `http://panel.attacker.test:${port}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ setupToken: "test-setup-token" }),
+    });
+
+    assert.equal(reboundResponse.status, 403);
+    assert.equal(Object.hasOwn(await reboundResponse.json(), "secret"), false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(dataDir, { recursive: true, force: true });

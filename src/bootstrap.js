@@ -165,6 +165,7 @@ export function createContainer(config) {
       pageRulesController,
       panelAuthService,
       publicOrigin: config.server.publicOrigin,
+      getPublicOrigin: () => config.server.publicOrigin,
       setupGuardService,
       speedDeployController,
       sslSettingsController,

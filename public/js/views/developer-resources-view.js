@@ -1,5 +1,6 @@
 import { navFeatureMeta, navItems } from "../constants.js";
 import { icon } from "../icons.js";
+import { formatResourceKey, usesJsonKeyEncoding } from "../resource-key.js";
 import { state } from "../state.js";
 import { escapeHtml } from "../utils.js";
 import { renderShell } from "./shell-view.js";
@@ -379,9 +380,9 @@ function renderR2Detail(detail) {
       <h3>对象列表</h3>
       ${renderSimpleList(objects, "暂无对象", (object) => `
         <div class="devres-detail-row">
-          <span>${escapeHtml(object.key)}</span>
+          <span>${escapeHtml(formatResourceKey(object.key))}</span>
           <em>${escapeHtml(`${object.size || 0} B`)}</em>
-          <button class="devres-icon-danger r2-object-delete" type="button" data-object-key="${escapeHtml(object.key)}">${icon("trash")}</button>
+          <button class="devres-icon-danger r2-object-delete" type="button" data-object-key="${escapeHtml(encodeURIComponent(object.key))}">${icon("trash")}</button>
         </div>
       `)}
     </section>
@@ -390,13 +391,15 @@ function renderR2Detail(detail) {
 
 function renderKvDetail(detail) {
   const keys = detail.extras?.keys || [];
+  const jsonKey = usesJsonKeyEncoding(state.developerResourceKvKey);
 
   return `
     <form class="devres-detail-form" id="kv-value-form">
       <label class="devres-field">
-        <span>Key</span>
-        <input name="key" value="${escapeHtml(state.developerResourceKvKey)}" placeholder="config:main" />
+        <span>${jsonKey ? "Key（JSON 字符串）" : "Key"}</span>
+        <input name="key" value="${escapeHtml(formatResourceKey(state.developerResourceKvKey))}" placeholder="config:main" />
       </label>
+      ${jsonKey ? '<input type="hidden" name="keyEncoding" value="json" />' : ""}
       <label class="devres-field">
         <span>Value</span>
         <textarea name="value">${escapeHtml(state.developerResourceKvValue)}</textarea>
@@ -407,9 +410,9 @@ function renderKvDetail(detail) {
       <h3>Key 列表</h3>
       ${renderSimpleList(keys, "暂无 Key", (item) => `
         <div class="devres-detail-row">
-          <span>${escapeHtml(item.name)}</span>
-          <button class="devres-outline-button kv-key-read" type="button" data-kv-key="${escapeHtml(item.name)}">读取</button>
-          <button class="devres-icon-danger kv-key-delete" type="button" data-kv-key="${escapeHtml(item.name)}">${icon("trash")}</button>
+          <span>${escapeHtml(formatResourceKey(item.name))}</span>
+          <button class="devres-outline-button kv-key-read" type="button" data-kv-key="${escapeHtml(encodeURIComponent(item.name))}">读取</button>
+          <button class="devres-icon-danger kv-key-delete" type="button" data-kv-key="${escapeHtml(encodeURIComponent(item.name))}">${icon("trash")}</button>
         </div>
       `)}
     </section>

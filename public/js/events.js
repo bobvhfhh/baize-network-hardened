@@ -222,13 +222,19 @@ export function bindEvents(actions) {
     ?.addEventListener("submit", actions.submitTunnelConfiguration);
   document.querySelector("#tunnel-token-load")?.addEventListener("click", actions.loadTunnelToken);
   document.querySelectorAll(".r2-object-delete").forEach((button) => {
-    button.addEventListener("click", () => actions.deleteR2Object(button.dataset.objectKey));
+    button.addEventListener("click", () =>
+      actions.deleteR2Object(decodeURIComponent(button.dataset.objectKey))
+    );
   });
   document.querySelectorAll(".kv-key-read").forEach((button) => {
-    button.addEventListener("click", () => actions.readKvValue(button.dataset.kvKey));
+    button.addEventListener("click", () =>
+      actions.readKvValue(decodeURIComponent(button.dataset.kvKey))
+    );
   });
   document.querySelectorAll(".kv-key-delete").forEach((button) => {
-    button.addEventListener("click", () => actions.deleteKvValue(button.dataset.kvKey));
+    button.addEventListener("click", () =>
+      actions.deleteKvValue(decodeURIComponent(button.dataset.kvKey))
+    );
   });
   document
     .querySelector("#devres-delete-confirm-input")

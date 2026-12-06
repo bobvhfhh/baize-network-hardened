@@ -2,7 +2,9 @@
 
 一个通过 Docker 部署的 Cloudflare 第三方管理面板，支持多账号切换、DNS、域名配置、Workers、Pages、D1、R2、KV、Tunnels 和 SaaS 加速工作流。
 
-本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。仓库名 `baize-network-hardened` 保留上游项目标识，并以 `hardened` 说明此复刻版增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.2`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。
+
+仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.4`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
 ## 功能
 
@@ -25,8 +27,9 @@
 | 默认入口 | 宿主机仅开放 `127.0.0.1:8443` 的 HTTPS 入口，远程管理通过 SSH 隧道 |
 | 公网入口 | 可选域名 HTTPS 配置，必须填写可信 IP/CIDR 白名单；未命中返回 403 |
 | 容器与密钥 | 应用以非 root 用户运行，根文件系统只读、移除 capabilities，数据库与加密密钥分卷保存 |
-| 来源与 Cookie | 本地来源固定到配置的 `HOST:PORT`；无效 `PUBLIC_ORIGIN` 拒绝启动；非回环监听强制 HTTPS 来源和 Secure Cookie |
-| Cloudflare 请求 | 请求超时覆盖响应头及完整响应体读取；响应流错误按上游网关错误处理 |
+| 来源与 Cookie | 本地来源固定到配置的 `HOST:PORT`，动态端口在监听后同步到路由校验；无效 `PUBLIC_ORIGIN` 拒绝启动；非回环监听强制 HTTPS 来源和 Secure Cookie |
+| Cloudflare 请求 | 请求超时覆盖响应头及完整响应体读取；到期立即使响应流失败并取消上游读取；流错误按上游网关错误处理 |
+| KV/R2 资源键 | 读取、保存与删除保留原始键名；控制字符键以 JSON 字符串显示和编辑，避免浏览器规范化后操作其他键 |
 | 构建与运行 | Node、Caddy 镜像及 GitHub Actions 固定摘要或提交；本地构建、PR 与非发布 ref 的手动运行不推送镜像；`main` 与 `v*` 标签的 push 或手动运行可发布 |
 
 ## 界面预览
@@ -207,7 +210,7 @@ src/
   lib/                      # HTTP、安全头与通用工具
 public/                     # 浏览器静态资源
 deploy/                     # 本地与公网 Caddy 配置
-scripts/build-hardened.sh    # 构建并记录不可变镜像 ID
+scripts/                    # 镜像构建与 JavaScript 语法检查
 test/                       # Node.js 回归测试
 compose.yaml                # 回环 HTTPS + SSH 访问
 compose.https.yaml          # 公网 HTTPS 与 IP 白名单覆盖配置
@@ -219,22 +222,25 @@ DEPLOYMENT.md               # 部署、迁移、备份与回退
 使用 Node.js 24，在项目根目录运行：
 
 ```bash
+npm run check
 npm test
 ```
 
-测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。
+测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。`npm run check` 逐文件检查 `src`、`public`、`test` 和 `scripts` 中的 JavaScript，发现语法错误即以非零状态退出。
 
-**`0.1.1-hardened.3` 于 2026-12-05 的验证结果：**
+**`0.1.1-hardened.4` 于 2026-12-06 的验证结果：**
 
 | 验证 | 结果与条件 |
 | --- | --- |
-| Node.js 回归测试 | **111 项通过，0 失败**；官方 Node 24 容器、网络禁用、源码只读、非 root 运行 |
-| 本地 Docker Compose 实测 | **13 项检查全部通过**；Linux/amd64，Docker Compose v5.8.1 |
+| Node.js 回归测试 | **115 项通过，0 失败**；官方 Node 24 容器、网络禁用、源码只读、非 root 运行 |
+| 本地 Docker Compose 实测 | **13 项检查全部通过**；Linux/amd64、Docker Compose v5.8.1，核对运行包版本为本版，临时容器与卷已清理 |
 | HTTPS 与会话 | 本地 CA 证书校验、HTTPS 初始化、Secure Cookie、错误 Origin 拒绝、CSRF 拒绝、未登录业务请求拒绝 |
 | 数据与重启 | 无邮箱 API Token 初始化、凭据加密与独立密钥卷、重启后管理员和 Token 可读 |
 | 部署入口 | 静态资源完整、容器限制与回环绑定；本地来源固定且无效来源配置失败关闭；公网白名单允许/拒绝与伪造转发头拒绝 |
-| 上游请求与发布 | Cloudflare 挂起响应体超时、流错误和未使用响应清理有测试；PR CI 运行，只有 `main` 与 `v*` 标签可发布镜像 |
-| 语法与配置 | JavaScript 语法检查、HTTPS Compose 配置解析、补丁空白检查通过 |
+| 动态端口 | `PORT=0` 的真实初始化 POST 使用绑定后的来源成功，攻击者 Host/Origin 返回 403 |
+| 前端资源键 | Chromium 140 验证 **36 种键、108 次点击**保持原键，CR/NUL/LF 混合键通过表单往返；Node 测试覆盖读取、编辑与再次保存 |
+| 上游请求与发布 | Cloudflare 挂起响应体超时、未消费预取块到期失败、流错误和未使用响应清理有测试；PR CI 运行，只有 `main` 与 `v*` 标签可发布镜像 |
+| 语法与配置 | 逐文件语法检查、actionlint、两套 Compose 原生配置解析、补丁空白检查通过；隔离错误文件验证语法检查返回非零状态 |
 
 ## 许可与致谢
 

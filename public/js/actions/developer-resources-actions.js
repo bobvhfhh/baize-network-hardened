@@ -14,6 +14,7 @@ import {
   savePagesBuildConfig,
   saveTunnelConfiguration,
 } from "../api.js";
+import { parseResourceKey } from "../resource-key.js";
 import { state } from "../state.js";
 
 const cloudflareResourceTypes = new Set(["pages", "d1", "r2", "kv", "tunnels"]);
@@ -319,15 +320,17 @@ export function createDeveloperResourcesActions({ renderApp }) {
   async function submitKvValue(event) {
     event.preventDefault();
     const formData = readForm("#kv-value-form");
-    const key = String(formData.get("key") ?? "");
     const value = String(formData.get("value") || "");
 
     try {
+      const key = parseResourceKey(formData.get("key"), formData.get("keyEncoding"));
       await putKvValue(state.developerResourceActiveId, {
         accountId: activeAccountId(),
         key,
         value,
       });
+      state.developerResourceKvKey = key;
+      state.developerResourceKvValue = value;
       state.developerResourceDetailNotice = "KV Value 已保存";
       await openDeveloperResourceDetail(state.developerResourceActiveId);
     } catch (error) {

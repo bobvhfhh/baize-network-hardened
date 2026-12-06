@@ -575,6 +575,7 @@ export function createApiRouter({
   pageRulesController,
   panelAuthService,
   publicOrigin = "",
+  getPublicOrigin = () => publicOrigin,
   speedDeployController,
   sslSettingsController,
   trustProxyHeaders = false,
@@ -775,7 +776,7 @@ export function createApiRouter({
 
           if (
             stateChangingMethods.has(context.request.method) &&
-            !sameOriginRequest(context.request, { publicOrigin, trustProxyHeaders })
+            !sameOriginRequest(context.request, { publicOrigin: getPublicOrigin(), trustProxyHeaders })
           ) {
             return {
               statusCode: 403,

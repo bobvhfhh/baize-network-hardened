@@ -9,6 +9,7 @@ data/
 .env.image
 .secrets/
 artifacts/
+.planning/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

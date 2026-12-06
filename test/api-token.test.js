@@ -230,6 +230,36 @@ test("Cloudflare request timeout remains active until the response body complete
   }
 });
 
+test("raw Cloudflare deadlines error unread response bodies and discard prefetched chunks", { timeout: 1000 }, async () => {
+  let requestSignal;
+  let cancelCount = 0;
+  const client = new CloudflareClient({
+    apiBaseUrl: "https://api.cloudflare.com/client/v4",
+    apiToken: firstToken,
+    authType: "api_token",
+    requestTimeoutMs: 30,
+    async fetchImpl(_url, options) {
+      requestSignal = options.signal;
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("prefetched response"));
+        },
+        cancel() {
+          cancelCount += 1;
+        },
+      }));
+    },
+  });
+
+  const response = await client.getRaw("/zones");
+  const reader = response.body.getReader();
+
+  await assert.rejects(reader.closed, (error) => error.statusCode === 504);
+  await assert.rejects(reader.read(), (error) => error.statusCode === 504);
+  assert.equal(requestSignal.aborted, true);
+  assert.equal(cancelCount, 1);
+});
+
 test("Cloudflare response stream failures surface as upstream gateway errors", async () => {
   const client = new CloudflareClient({
     apiBaseUrl: "https://api.cloudflare.com/client/v4",
