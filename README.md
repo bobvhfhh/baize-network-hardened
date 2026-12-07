@@ -172,16 +172,29 @@ DEPLOYMENT.md               # 部署、迁移、备份与回退
 
 ## 开发与验证
 
-开发验证需要 Node.js 24、Python 3、Git 和 Bash，在项目根目录运行：
+### 本地检查
+
+本地检查需要 Node.js 24，在项目根目录运行：
 
 ```bash
 npm run check
 npm test
+```
+
+**`npm run check`：JavaScript 语法检查。** 执行 `node scripts/check-syntax.js`，递归查找 `src`、`public`、`test` 和 `scripts` 中的 `.js` 文件，逐个调用 `node --check` 检查语法。成功时除 npm 的脚本信息外通常没有额外输出，退出码为 `0`；发现语法错误时输出错误位置，并以非零状态退出。适合修改 JavaScript 后快速检查。
+
+**`npm test`：自动化回归测试。** 执行 `node --test test/*.test.js`，使用 Node.js 内置测试运行器执行 `test` 目录下的 `*.test.js` 测试。测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。运行时输出用例结果，结束时汇总测试总数、通过数和失败数；全部通过时失败数为 `0`、退出码为 `0`，失败时输出用例详情并以非零状态退出。
+
+修改完成后、提交前，建议依次运行这两条命令，检查语法和功能行为。
+
+部署脚本验证还需要 Python 3、Git 和 Bash，在项目根目录运行：
+
+```bash
 sh test/build-context.sh
 bash test/installer.sh
 ```
 
-测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。`npm run check` 逐文件检查 `src`、`public`、`test` 和 `scripts` 中的 JavaScript，发现语法错误即以非零状态退出。
+### 版本验证记录
 
 **`0.1.1-hardened.14` 的验证结果（2026-12-07）：**
 
