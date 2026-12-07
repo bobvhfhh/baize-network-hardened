@@ -174,7 +174,7 @@ DEPLOYMENT.md               # 部署、迁移、备份与回退
 
 ### 本地检查
 
-本地检查需要 Node.js 24，在项目根目录运行：
+完整本地检查使用 Linux 环境和 Node.js 24；Windows 用户可在 WSL 发行版中安装 Node.js 24 后运行。回归测试包含 Unix 路径和文件权限校验，CI 使用 Ubuntu 与 Node.js 24.23.0。在项目根目录运行：
 
 ```bash
 npm run check
@@ -182,6 +182,8 @@ npm test
 ```
 
 **`npm run check`：JavaScript 语法检查。** 执行 `node scripts/check-syntax.js`，递归查找 `src`、`public`、`test` 和 `scripts` 中的 `.js` 文件，逐个调用 `node --check` 检查语法。成功时除 npm 的脚本信息外通常没有额外输出，退出码为 `0`；发现语法错误时输出错误位置，并以非零状态退出。适合修改 JavaScript 后快速检查。
+
+语法检查也可在 Windows 原生 Node.js 24 环境运行；PowerShell 中使用 `npm.cmd run check`，可避免 `npm.ps1` 被执行策略拦截。
 
 **`npm test`：自动化回归测试。** 执行 `node --test test/*.test.js`，使用 Node.js 内置测试运行器执行 `test` 目录下的 `*.test.js` 测试。测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。运行时输出用例结果，结束时汇总测试总数、通过数和失败数；全部通过时失败数为 `0`、退出码为 `0`，失败时输出用例详情并以非零状态退出。
 
