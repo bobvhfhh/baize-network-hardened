@@ -711,18 +711,25 @@ export class WorkersService {
     };
   }
 
-  async uploadWorker(accountId, scriptName, input = {}) {
+  async createWorker(accountId, scriptName, input = {}) {
+    return this.uploadWorker(accountId, scriptName, input, { createOnly: true });
+  }
+
+  async uploadWorker(accountId, scriptName, input = {}, { createOnly = false } = {}) {
     const resolved = await this.resolveAccountId(accountId);
     const workerName = assertWorkerName(scriptName);
-    const script = assertScriptContent(input.script ?? defaultWorkerScript);
+    const script = assertScriptContent(input.script ?? (createOnly ? defaultWorkerScript : ""));
     return this.withWorkerMutation(resolved.accountId, workerName, async () => {
       const currentSettings = await this.getSettings(resolved.accountId, workerName, { strict: true }).catch((error) => {
-        if (error.statusCode === 404) {
+        if (createOnly && error.statusCode === 404) {
           return null;
         }
 
         throw error;
       });
+      if (createOnly && currentSettings) {
+        throw new HttpError(409, "同名 Worker 已存在，请更换名称；修改现有脚本请使用编辑功能。");
+      }
       const requestedCompatibilityDate = String(input.compatibilityDate ?? "").trim();
 
       if (requestedCompatibilityDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedCompatibilityDate)) {

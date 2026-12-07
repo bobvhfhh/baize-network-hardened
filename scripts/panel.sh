@@ -59,9 +59,9 @@ case "$command" in
       done
       [[ $ca_ready == true ]] || fail '代理已重建，但本地 CA 尚未生成；查看 bash scripts/panel.sh logs。'
       compose cp proxy:/data/caddy/pki/authorities/local/root.crt artifacts/panel-local-ca.crt
-      status=$(curl --disable --noproxy '*' --fail --silent --show-error --max-time 10 --retry 5 --retry-connrefused \
-        --cacert artifacts/panel-local-ca.crt --output /dev/null --write-out '%{http_code}' \
-        "https://localhost:$PANEL_HTTPS_PORT/api/session/status") || fail '代理已重建，但本地 HTTPS 检查失败。'
+      wait_for_https_status "https://localhost:$PANEL_HTTPS_PORT/api/session/status" --cacert artifacts/panel-local-ca.crt \
+        || fail '代理已重建，但本地 HTTPS 检查失败。'
+      status=$HTTPS_STATUS
       [[ $status == 200 ]] || fail "代理已重建，但面板状态接口返回 $status。"
     else
       ready=false

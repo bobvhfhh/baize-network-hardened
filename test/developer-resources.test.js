@@ -608,7 +608,7 @@ test("KV and R2 object operations reject dot path segments before building Cloud
       requests.push({ method: "PUT RAW", path });
       return path.includes("/storage/kv/")
         ? Response.json({ success: true, result: null })
-        : new Response(null, { status: 204 });
+        : Response.json({ success: true, result: { etag: "object-etag" } });
     },
   };
   const service = new DeveloperResourcesService({ cloudflareClient });
@@ -707,35 +707,25 @@ test("KV and R2 object operations reject dot path segments before building Cloud
   ));
 });
 
-test("KV writes consume confirmation and R2 writes cancel unused bodies after retaining headers", async () => {
+test("KV and R2 writes consume their JSON confirmations and retain uploaded metadata", async () => {
   const accountId = "1".repeat(32);
   const namespaceId = "2".repeat(32);
-  const cancelledPaths = [];
   const consumedPaths = [];
   const cloudflareClient = {
     async get() {
       return { result: [{ id: accountId, name: "Test account", type: "standard" }] };
     },
     async putRaw(path) {
-      if (path.includes("/storage/kv/")) {
-        const response = Response.json({ success: true, result: null });
-        const readJson = response.json.bind(response);
-        response.json = async () => {
-          const payload = await readJson();
-          assert.equal(response.bodyUsed, true);
-          consumedPaths.push(path);
-          return payload;
-        };
-        return response;
-      }
-
-      return new Response(new ReadableStream({
-        cancel() {
-          cancelledPaths.push(path);
-        },
-      }), {
-        headers: { etag: "object-etag" },
-      });
+      const response = Response.json({ success: true,
+        result: path.includes("/storage/kv/") ? null : { etag: "object-etag" } });
+      const readJson = response.json.bind(response);
+      response.json = async () => {
+        const payload = await readJson();
+        assert.equal(response.bodyUsed, true);
+        consumedPaths.push(path);
+        return payload;
+      };
+      return response;
     },
   };
   const service = new DeveloperResourcesService({ cloudflareClient });
@@ -750,10 +740,8 @@ test("KV writes consume confirmation and R2 writes cancel unused bodies after re
   });
 
   assert.equal(r2Result.etag, "object-etag");
-  assert.deepEqual(cancelledPaths, [
-    `accounts/${accountId}/r2/buckets/assets-bucket/objects/object`,
-  ]);
   assert.deepEqual(consumedPaths, [
+    `accounts/${accountId}/r2/buckets/assets-bucket/objects/object`,
     `accounts/${accountId}/storage/kv/namespaces/${namespaceId}/values/value`,
   ]);
 });

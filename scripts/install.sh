@@ -107,9 +107,9 @@ if [[ $PANEL_INSTALL_MODE == local ]]; then
   [[ $ca_ready == true ]] || fail '本地 CA 证书尚未生成。用 bash scripts/panel.sh logs 查看原因，再运行 bash scripts/install.sh 继续。'
   compose cp proxy:/data/caddy/pki/authorities/local/root.crt artifacts/panel-local-ca.crt
   address="https://localhost:$PANEL_HTTPS_PORT"
-  http_status=$(curl --disable --noproxy '*' --fail --silent --show-error --max-time 10 --retry 5 --retry-connrefused \
-    --cacert artifacts/panel-local-ca.crt --output /dev/null --write-out '%{http_code}' "$address/api/session/status") \
+  wait_for_https_status "$address/api/session/status" --cacert artifacts/panel-local-ca.crt \
     || fail '本地 HTTPS 检查失败。用 bash scripts/panel.sh logs 查看原因，再运行 bash scripts/install.sh 继续。'
+  http_status=$HTTPS_STATUS
   [[ $http_status == 200 ]] || fail "本地 HTTPS 返回 $http_status，请用 bash scripts/panel.sh logs 查看原因。"
 else
   address="https://$PANEL_DOMAIN"

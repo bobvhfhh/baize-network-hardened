@@ -116,23 +116,21 @@ function encodeR2ObjectKey(key) {
   return key.split("/").map((segment) => encodeURIComponent(segment)).join("/");
 }
 
-async function discardResponseBody(response) {
-  await response?.body?.cancel().catch(() => {});
-}
-
-async function assertKvWriteResponse(response) {
+async function readResourceWriteResponse(response, label) {
   try {
     const payload = await response.json();
 
     if (payload?.success !== true) {
-      throw new HttpError(502, "Cloudflare KV 写入响应异常或操作失败。");
+      throw new HttpError(502, `Cloudflare ${label} 写入响应异常或操作失败。`);
     }
+
+    return payload;
   } catch (error) {
     if (error instanceof HttpError) {
       throw error;
     }
 
-    throw new HttpError(502, "Cloudflare KV 写入响应异常或操作失败。");
+    throw new HttpError(502, `Cloudflare ${label} 写入响应异常或操作失败。`);
   }
 }
 
@@ -778,10 +776,15 @@ export class DeveloperResourcesService {
       content,
       {
         "Content-Type": String(input.contentType || "application/octet-stream"),
-      }
+      },
+      { sensitive: true }
     );
-    const etag = response.headers.get("etag") || "";
-    await discardResponseBody(response);
+    const payload = await readResourceWriteResponse(response, "R2");
+    if (!payload.result || typeof payload.result !== "object" || Array.isArray(payload.result) ||
+        (payload.result.etag !== undefined && typeof payload.result.etag !== "string")) {
+      throw new HttpError(502, "Cloudflare R2 上传元数据返回格式异常。");
+    }
+    const etag = payload.result.etag || "";
 
     return {
       accountId: resolved.accountId,
@@ -887,9 +890,10 @@ export class DeveloperResourcesService {
     const response = await this.cloudflareClient.putRaw(
       `accounts/${resolved.accountId}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`,
       value,
-      { "Content-Type": "text/plain; charset=utf-8" }
+      { "Content-Type": "text/plain; charset=utf-8" },
+      { sensitive: true }
     );
-    await assertKvWriteResponse(response);
+    await readResourceWriteResponse(response, "KV");
 
     return { accountId: resolved.accountId, namespaceId, key };
   }
@@ -935,7 +939,8 @@ export class DeveloperResourcesService {
 
     const payload = await this.cloudflareClient.put(
       `accounts/${resolved.accountId}/cfd_tunnel/${tunnelId}/configurations`,
-      { config }
+      { config },
+      { sensitive: true }
     );
 
     return {

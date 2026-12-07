@@ -28,7 +28,7 @@ export class WorkersController {
       throw new HttpError(400, "缺少 Worker 名称");
     }
 
-    const worker = await this.workersService.uploadWorker(body.accountId, body.name, body);
+    const worker = await this.workersService.createWorker(body.accountId, body.name, body);
     return { statusCode: 201, body: { worker } };
   };
 

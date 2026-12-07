@@ -626,5 +626,31 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
         assert ('代理配置已应用' in output) == success, output
         ok(name + (' accepts the allowlist denial' if success else ' reports a failed HTTPS acceptance check'))
 
+    for action in ['install', 'apply']:
+        for case, sequence, expected, probes, status in [
+            ('TLS-startup-recovers', '35,0', 0, 2, '200'),
+            ('TLS-startup-exhausted', '35', 1, 30, '200'),
+            ('invalid-certificate', '60,0', 1, 1, '200'),
+            ('HTTP-error', '0', 1, 1, '500'),
+            ('HTTP-redirect', '0', 1, 1, '302'),
+        ]:
+            target = fixture(f'local-{action}-{case}')
+            if action == 'apply':
+                run(target, ['--local'])
+                target[1].unlink()
+            output = run(target, ['--local'] if action == 'install' else ['apply'],
+                         script='install.sh' if action == 'install' else 'panel.sh', expected=expected,
+                         overrides={'FIXTURE_CURL_SEQUENCE': sequence, 'FIXTURE_HTTP_STATUS': status})
+            curl_rows = [row for row in records(target[1]) if row['tool'] == 'curl']
+            assert len(curl_rows) == probes, (case, len(curl_rows), output)
+            for row in curl_rows:
+                assert '--insecure' not in row['args'] and '-k' not in row['args']
+                assert '--location' not in row['args'] and '-L' not in row['args']
+                assert 0 < int(row['args'][row['args'].index('--max-time') + 1]) <= 5
+                assert '--cacert' in row['args'] and '--resolve' not in row['args']
+            if case.startswith('HTTP-'):
+                assert status in output, output
+            ok(f'local {action} {case}: {probes} verified HTTPS probe(s)')
+
     print(f'1..{passed}\n# {passed} installer regression scenarios passed', flush=True)
 PY

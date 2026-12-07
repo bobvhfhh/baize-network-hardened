@@ -338,3 +338,29 @@ prepare_artifacts() {
   [[ ! -L artifacts && ! -L artifacts/panel-local-ca.crt ]] || fail '证书输出路径不能是符号链接，请检查 artifacts 目录。'
   mkdir -p artifacts
 }
+
+wait_for_https_status() {
+  local address=$1 attempt deadline=$((SECONDS + 30)) remaining timeout curl_status
+  shift
+  HTTPS_STATUS=
+  for ((attempt = 1; attempt <= 30; attempt++)); do
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    timeout=5
+    if (( remaining < timeout )); then timeout=$remaining; fi
+    if HTTPS_STATUS=$(curl --disable --noproxy '*' --silent --show-error --connect-timeout 3 \
+      --max-time "$timeout" "$@" --output /dev/null --write-out '%{http_code}' "$address"); then
+      # Return every HTTP response for the caller's exact status check.
+      return 0
+    else
+      curl_status=$?
+    fi
+    case "$curl_status" in
+      7|28|35|52|55|56) ;; # Connection, timeout and TLS-startup transport failures.
+      *) return "$curl_status" ;;
+    esac
+    (( attempt < 30 && SECONDS < deadline )) || break
+    sleep 1
+  done
+  return 1
+}

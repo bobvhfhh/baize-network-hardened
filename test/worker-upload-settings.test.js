@@ -80,18 +80,18 @@ function createMock({ existing = true, settingsError, bindings, settingsResult }
   return { controller, service, requests, deployed, previousBindings };
 }
 
-test("Worker create and update retain all existing binding types and compatibility settings during code uploads", async () => {
-  for (const [index, operation] of ["create", "update"].entries()) {
+test("Worker updates retain all existing binding types and compatibility settings for module and classic uploads", async () => {
+  for (const [index, script] of scripts.entries()) {
     const { controller, deployed, previousBindings, requests } = createMock();
-    const result = await controller[operation]({
+    const result = await controller.update({
       params: { scriptName },
       url: new URL("https://panel.test/worker"),
       request: Readable.from([Buffer.from(JSON.stringify({
-        accountId, name: scriptName, script: scripts[index],
+        accountId, name: scriptName, script,
       }))]),
     });
 
-    assert.equal(result.statusCode, operation === "create" ? 201 : 200);
+    assert.equal(result.statusCode, 200);
     assert.deepEqual(deployed.bindings, previousBindings);
     assert.equal(deployed.compatibility_date, "2024-09-23");
     assert.deepEqual(deployed.compatibility_flags, ["nodejs_compat", "streams_enable_constructors"]);
@@ -125,10 +125,10 @@ test("Worker settings read failures stop uploads before any PUT", async () => {
   assert.equal(requests.some((request) => request.method === "PUT"), false);
 });
 
-test("new Worker uploads accept settings 404 and choose today's date only for missing settings", async () => {
+test("new Worker creation accepts settings 404 and chooses today's date only for missing settings", async () => {
   for (const script of scripts) {
     const { service, requests } = createMock({ existing: false });
-    await service.uploadWorker(accountId, scriptName, { script });
+    await service.createWorker(accountId, scriptName, { script });
     const metadata = requests.at(-1).metadata;
     assert.equal(metadata.compatibility_date, new Date().toISOString().slice(0, 10));
     assert.deepEqual(metadata.compatibility_flags, []);

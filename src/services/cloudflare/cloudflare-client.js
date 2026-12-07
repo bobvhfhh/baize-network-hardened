@@ -7,6 +7,7 @@ import { hasCloudflareCredentials, normalizeCloudflareCredentials } from "../clo
 const missingCredentialMessage =
   "缺少 Cloudflare 凭据。请在面板中保存限定权限的 API Token，或兼容的 Global API Key 账号。";
 const requestTimeoutMessage = "Cloudflare API 请求超时，请稍后重试。";
+const sensitiveWriteFailureMessage = "Cloudflare 拒绝了敏感数据写入或返回了异常响应。";
 
 async function readJsonResponse(response) {
   const text = await readResponseText(response);
@@ -27,7 +28,7 @@ function upstreamFailureStatus(response) {
 }
 
 async function readWriteResponse(response, sensitive) {
-  const safeError = () => new HttpError(upstreamFailureStatus(response), "Cloudflare 拒绝了敏感数据写入或返回了异常响应。");
+  const safeError = () => new HttpError(upstreamFailureStatus(response), sensitiveWriteFailureMessage);
   if (sensitive && !response.ok) {
     await response.body?.cancel().catch(() => {});
     throw safeError();
@@ -220,11 +221,11 @@ export class CloudflareClient {
     return this.sendRaw("POST", path, { body, headers });
   }
 
-  async putRaw(path, body, headers = {}) {
-    return this.sendRaw("PUT", path, { body, headers });
+  async putRaw(path, body, headers = {}, { sensitive = false } = {}) {
+    return this.sendRaw("PUT", path, { body, headers, sensitive });
   }
 
-  async sendRaw(method, path, { searchParams = {}, body, headers = {} } = {}) {
+  async sendRaw(method, path, { searchParams = {}, body, headers = {}, sensitive = false } = {}) {
     if (!this.hasCredentials()) {
       throw new HttpError(412, missingCredentialMessage);
     }
@@ -237,6 +238,11 @@ export class CloudflareClient {
     });
 
     if (!response.ok) {
+      if (sensitive) {
+        await response.body?.cancel().catch(() => {});
+        throw new HttpError(response.status, sensitiveWriteFailureMessage);
+      }
+
       throw new HttpError(
         response.status,
         await this.readErrorMessage(response, `Cloudflare API 请求失败 (${response.status})`)

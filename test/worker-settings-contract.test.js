@@ -122,7 +122,7 @@ test("code-only Worker saves retain static assets, bindings and existing configu
 
 test("new Worker creation avoids asset inheritance without a previous upload", async () => {
   const { service, requests } = mockApi({ existing: false });
-  await service.uploadWorker(accountId, workerName, { script });
+  await service.createWorker(accountId, workerName, { script });
   assert.equal(writes(requests).length, 1);
   assert.equal(Object.hasOwn(writes(requests)[0].metadata, "keep_assets"), false);
   assert.deepEqual(writes(requests)[0].metadata.keep_bindings, []);

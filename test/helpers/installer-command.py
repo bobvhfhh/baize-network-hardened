@@ -29,6 +29,14 @@ if name == 'sleep':
 
 if name == 'curl':
     status = int(os.environ.get('FIXTURE_HTTP_STATUS', '200'))
+    if os.environ.get('FIXTURE_CURL_SEQUENCE'):
+        sequence = [int(value) for value in os.environ['FIXTURE_CURL_SEQUENCE'].split(',')]
+        with open(os.environ['INSTALL_FIXTURE_LOG'], encoding='utf-8') as log:
+            attempt = sum(json.loads(line)['tool'] == 'curl' for line in log)
+        curl_status = sequence[min(attempt - 1, len(sequence) - 1)]
+        if curl_status:
+            print('000', end='')
+            raise SystemExit(curl_status)
     if os.environ.get('FIXTURE_CURL_FAIL') == 'true':
         raise SystemExit(60)
     if ('--fail' in args or '-f' in args or '--fail-with-body' in args) and status >= 400:
