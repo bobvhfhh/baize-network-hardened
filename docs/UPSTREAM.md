@@ -8,12 +8,17 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.11` |
+| 当前版本 | `0.1.1-hardened.12` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
 
 本复刻版在此基础上增加以下改动：
+
+- Tunnel 和 Worker Cron 读取失败时停止全量替换；本地管理的 Tunnel 配置只读，完整保留已读取配置字段。
+- Cron 按官方数组正文提交，严格检查读取与更新确认，缺少配置不再推断为清空。
+- Worker 脚本格式检测只编译、不执行，区分注释或字符串中的导出文本，并使用正确的 module MIME。
+- 多行 Worker Secret 可通过带遮罩的 JSON 字符串模式输入，保存换行和空白。
 
 - KV/R2/Tunnel 配置写入的错误不回显提交正文；KV/R2 消费完整 JSON 成功确认，R2 从返回元数据读取 ETag。
 - Worker 创建拒绝同名覆盖；编辑不存在脚本或缺少代码时停止上传，相关检查与写入共用原资源队列。

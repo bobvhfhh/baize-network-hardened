@@ -1,39 +1,38 @@
-# 0.1.1-hardened.11 安全复核与验证
+# 0.1.1-hardened.12 安全复核与验证
 
-复核日期：2026-12-07。起点为本仓库 `main` 的 `9259db46082424b03873250a120135f9404706c2`；本轮产品提交为 `dc076e0b2d5f51e3962934df42673dac38ac75a7`。上游为 `baize-projects/network` 的 `main`，基线提交 `9ec46c492c9a6053019ad5529fa63b96d628b97d`，详见[复刻来源](./UPSTREAM.md)。上一轮记录原样保存在 [HARDENED10](./SECURITY-REVIEW-HARDENED10.md)。
+复核日期：2026-12-07。起点为本仓库 `main` 的 `48e46c2acb11fafbcf68d944422ff28186720cfe`；本轮产品提交为 `84821734f2b88f554b06e02267f91d49762f0381`。上游是 `baize-projects/network` 的 `main`，基线提交仍为 `9ec46c492c9a6053019ad5529fa63b96d628b97d`，详见[复刻来源](./UPSTREAM.md)。上一轮记录原样保存在 [HARDENED11](./SECURITY-REVIEW-HARDENED11.md)。
 
 ## 三轮复核
 
-1. **复现旧行为**：在已发布 `.10` 代码上，用本地模拟 API 复现 KV/R2/Tunnel 写入错误的正文回显、R2 错误响应被当成成功、同名 Worker 创建覆盖等问题。使用真实本地 TLS 服务，确认原 curl 参数在首次握手关闭时以 35/000 退出，立即再次请求则通过 CA 校验并返回 200。
-2. **修复并独立交叉检查**：分别修订敏感写入与成功确认、Worker 创建和编辑语义、本地 HTTPS 就绪探测，再由其他审阅者交叉核对。新写入测试在旧代码上得到 25 项失败、8 项通过；另选 3 项 Worker 关键回归均复现旧缺陷。
-3. **冻结提交并验收**：固定 205 个源码、测试与部署输入；以固定摘要 Node 24.23.0 容器在禁网、源码与根文件系统只读、非 root 环境运行全部测试，完成安装回归、真实 Docker 安装、TLS、构建与配置检查。
+1. **复现旧行为**：在已发布 `.11` 源码上，用实际服务模块和真实 Chromium 复现失败读取后的空配置替换、多行 Secret 换行丢失、Worker 上传格式误判；再对照 Cloudflare 官方 SDK 核对 Cron 请求正文。
+2. **修复与独立交叉检查**：后端、前端与安装边界分别审查，修复由其他审阅者交叉验证。新增 76 项回归在旧代码上有 67 项失败、9 项通过；成功读取的空数组、完整配置和既有账号/资源身份与写锁继续覆盖。
+3. **冻结源码并验收**：记录 210 个源码、测试与部署输入的 SHA256，在固定摘要 Node 24.23.0 容器中完成全量测试；真实 Chromium 检查表单、失败零写入与源码摘要，并从产品提交归档构建镜像验证部署。
 
 ## 修复与行为
 
 | 问题与触发条件 | 当前行为 | 主要回归 |
 | --- | --- | --- |
-| KV 值、R2 内容或 Tunnel 配置写入失败，上游错误正文回显提交内容 | 启用敏感错误模式；非成功原始响应先取消流，保留 HTTP 错误状态并返回固定文案；HTTP 响应与操作历史不保留回显正文 | `test/resource-write-confirmation.test.js` |
-| R2 HTTP 200 携带 `success:false`、HTML 或损坏响应，原逻辑仍显示完成 | KV/R2 读取完整 JSON 确认；要求 `success === true`；R2 要求对象类型 result 及合法可选 ETag，从 `result.etag` 返回元数据 | 同上及 `test/developer-resources.test.js` |
-| 创建 Worker 使用更新接口，可能覆盖同名脚本；编辑无代码时部署默认模板；编辑已删除脚本时重新创建 | 创建专用入口拒绝同名并返回 409；编辑缺少、null、空白代码返回 400，不存在返回 404；以上均不上传脚本 | `test/worker-create-safety.test.js` |
-| 本地 CA 已生成，但代理首次 TLS 握手仍短暂失败 | 本地安装与 `panel.sh apply` 共用 30 秒总预算、最多 30 次、单次最多 5 秒的 CA 校验探测；短暂传输失败可恢复；错 CA 立即拒绝，HTTP 500/302 交给严格状态检查拒绝 | `test/installer.sh`、真实 TLS 探针 |
+| Tunnel 配置读取失败或本地管理时，界面生成空 ingress 并允许全量替换 | 明确保留 `configSrc`；本地管理不请求远程配置。读取失败或畸形结果保持不可编辑；视图与动作双重检查两个配置源字段，失败时不派发 PUT；Token 读取独立可用 | `test/tunnel-configuration-safety.test.js`、`test/frontend-configuration-safety.test.js` |
+| Tunnel 更新请求缺少配置，默认补成空 ingress | 写入前要求显式配置对象及 ingress 数组，或显式兼容格式 ingress 数组；无效请求在凭据解析与上游请求前返回 400；已读取的 originRequest、warp_routing 和其他配置字段原样保留 | 同上 |
+| Worker Cron 读取失败或返回损坏数据时，被当成空计划并允许覆盖 | 详情使用 `schedules:null` 表示读取失败，显示提示并禁用输入与保存；动作再次拒绝。成功读取的 `[]` 仍可显式提交清空 | `test/worker-schedules-contract.test.js`、`test/frontend-configuration-safety.test.js` |
+| Cron 上游 PUT 使用对象包装，与官方数组正文不一致；写入确认异常时回退输入 | 按 `[{cron:...}]` 发送；读取与更新确认要求合法数组及条目，畸形响应返回 502；缺失或无效输入返回 400，不派发写入 | `test/worker-schedules-contract.test.js` |
+| 注释或字符串出现 export default 时误判 module；合法导出形式未被识别 | 用 `vm.Script` 仅编译源码：classic 可解析时使用 body_part，否则交给 module 上传；module 文件使用 application/javascript+module。格式检测不执行上传代码，配置、绑定和资产继承继续保留 | `test/worker-script-format.test.js` |
+| 单行 Secret 控件移除多行内容的换行 | 默认密码框遮罩，增加显式 JSON 字符串模式，以 `\n`、`\r` 等转义输入原值；严格检查字符串与 Unicode，重绘前采集字段，错误不回显值 | `test/frontend-configuration-safety.test.js` |
 
-Worker 的存在性检查与写入在本面板单进程的同账号、同 Worker 队列内执行；并发创建、创建与编辑或删除共用此队列，失败后释放。Cloudflare 上传接口尚未应用已核实的跨客户端原子创建前置条件，与其他工具同时操作同名脚本时需协调写入。[官方上传 API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/) 与 [TypeScript SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/workers/scripts/scripts.ts) 为契约核对来源。
-
-R2 上传确认按[官方上传接口](https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/upload/)及[官方 SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/r2/buckets/objects.ts)核对。响应体超时仍返回 504、中断返回 502，取消与中止检查保留。公网 ACME 证书申请保留原有等待循环。
+Tunnel 配置更新是完整替换，因此成功读取的配置作为整体保留；成功读取的显式空数组仍可提交，上游继续校验具体 ingress 规则。官方契约见 [Tunnel SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/zero-trust/tunnels/cloudflared/configurations.ts) 与 [Cron SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/workers/scripts/schedules.ts)。Worker multipart MIME 见[官方上传接口](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/)；纯编译行为见 [Node vm.Script](https://nodejs.org/docs/latest-v24.x/api/vm.html#class-vmscript)。
 
 ## 验证结果
 
 | 检查 | 结果 |
 | --- | --- |
-| 全量 Node.js 回归 | **593/593 通过，0 失败、0 跳过**；固定摘要 Node 24.23.0，禁网、只读源码及根文件系统、运行用户 node |
-| 新增资源写入回归 | **33 项通过**，计入全量；含三类资源各四种错误的真实 HTTP/历史检查、R2 格式、超时、中断与流取消 |
-| 新增 Worker 回归 | **16 项通过**，计入全量；含创建冲突、缺失资源与代码、模式字段伪造、并发队列、失败释放与前端草稿保留 |
-| 安装器回归 | **133/133 场景通过**；新增本地安装与 apply 的握手恢复、持续失败、错 CA、500 和 302 |
-| 真实 Docker 安装 | **45/45 通过**。从干净的产品提交检出，校验本地 CA 和 HTTPS，确认跨目录安装被拒且原资源保持不变、配置损坏后可恢复、apply 仅重建代理、重跑保留数据与密钥卷。结束后复查临时容器、卷、网络和安装归属卷均已清理 |
-| 真实 TLS 与独立交叉 | **5/5 + 5/5 通过**；首次握手失败后恢复，持续失败约 30 秒内退出，错 CA 单次拒绝，HTTP 500/302 单次保留；独立模拟确认剩余预算收紧单次超时 |
-| 本地镜像 | `sha256:402b05642b02539ced5d706327a4208244ba3b34fda1b76142cfecc080b01067`；145 个应用文件 SHA256、Git blob、root:root 0644 全部匹配产品提交；9 层 DiffID 重算通过，前 4 层匹配固定 Node 基础镜像；额外、重复文件及 whiteout 为 0，运行用户 node |
-| 构建与配置 | 提交归档 fixture、JavaScript 逐文件语法、8 个 shell 文件语法、Python AST、actionlint、本地/公网 Compose 配置、补丁空白检查通过 |
+| 全量 Node.js 回归 | **669/669 通过，0 失败、0 跳过**，524 个顶层测试；固定摘要 Node 24.23.0，禁网、源码与根文件系统只读、运行用户 node |
+| 新增回归 | **76 项通过**，计入全量；Worker 后端 23、前端 26、Tunnel 后端 27 项；旧版分别有 19、23、25 项失败 |
+| 原生 Chromium | **16/16 场景通过，16 次原生表单提交**；API 网络请求 0、浏览器错误 0；56 个前端 JS 的 SHA256 在运行前后及冻结清单中一致，服务和临时 profile 已清理 |
+| 独立交叉验证 | Tunnel 矩阵 **53/53**、相关专项 **126/126**；前端专项 **113/113**；Worker 格式矩阵 **15/15**，含上传代码未执行检查 |
+| 构建输入 | Git 提交归档、文件允许列表、源码字节、本地漂移和镜像 pin 失败保护 fixture 通过 |
+| 隔离 HTTPS 部署 | **15/15 通过**；本地 CA 校验、初始化与 Secure Cookie、CSRF、TOTP 防重放、加密与重启持久化、回环入口、公网白名单拒绝/允许、新前端模块可用和精确产品镜像检查通过；清理退出码 0，并独立确认临时容器、卷和网络均为空 |
+| 镜像源码审计 | `sha256:cd3275adc15433e2cc0bebb632a2de8e296e4f7cea61418b4e067df18ad9b111`；146 个应用文件的 Git blob 与 SHA256 一致，均为 root:root 0644；9 层 DiffID 重算通过，前 4 层匹配固定基础镜像；额外/重复文件、whiteout 与未知成员为 0，运行用户 node |
 
-首次 Docker 验收停在容器快照比较。首轮仅保存摘要，具体差异字段无法追溯。另行检查发现 Docker 返回的挂载数组顺序会变化。验收脚本按挂载目标和来源排序后，使用同一产品提交重跑，45 项全部通过。脚本保留挂载字段、镜像、配置、容器标识与启动和重启状态的比较。
+本轮安装脚本独立检查的 8 项配置边界全部通过。一条安装命令、续装、入口切换与回退说明与实现一致；上一轮 **133 项安装器回归及 45 项真实安装验收**保留在 [.11 记录](./SECURITY-REVIEW-HARDENED11.md)。
 
-在项目根目录运行 `npm run check`、`npm test`、`bash test/installer.sh`、`sh test/build-context.sh` 可复查自动化测试。Cloudflare 写操作使用本地模拟 API。安装与恢复步骤见 [README](../README.md#一条命令安装) 和[部署文档](../DEPLOYMENT.md)。
+在项目根目录运行 `npm run check`、`npm test`、`sh test/build-context.sh`、`bash test/installer.sh` 可复查自动化测试。Cloudflare 写操作使用本地模拟 API；HTTPS 部署验收使用临时容器和合成账号。安装命令见 [README](../README.md#一条命令安装)，升级、备份与回退见[部署文档](../DEPLOYMENT.md)。

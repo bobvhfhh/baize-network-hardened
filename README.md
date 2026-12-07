@@ -4,7 +4,7 @@
 
 本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。
 
-仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.11`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.12`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
 ## 一条命令安装
 
@@ -59,7 +59,9 @@ bash baize-network-hardened/scripts/install.sh
 | KV 列表 | 支持游标分页、空页后继续加载与失败重试；精确键名去重，切换资源后丢弃旧响应 |
 | Worker 绑定与代码 | 名称区分大小写，变量与 Secret 值保留空白；设置按官方 multipart 契约提交，既有 Secret 与高级绑定通过继承保留；代码上传保留静态资源、绑定及兼容配置，读取失败时停止写入 |
 | Worker 创建与更新 | 同名创建返回 409；编辑不存在的脚本返回 404，缺少代码返回 400；存在性检查与写入在本面板同一 Worker 队列内执行 |
-| Worker 编辑格式 | 单文件 JavaScript 编辑器；按官方脚本类型读取，拒绝把多文件 MIME 响应作为单个脚本部署 |
+| Worker 编辑格式 | 单文件 JavaScript 编辑器；按语法编译结果选择 classic 或 module，模块文件使用官方 MIME；格式检测不执行代码，多文件 MIME 响应停止编辑 |
+| Worker Secret 文本 | 默认密码框遮罩；多行内容选择 JSON 字符串模式，以 `\n`、`\r` 保留原始换行 |
+| Cron 与 Tunnel 配置 | 成功读取后才能保存；读取失败或本地管理的 Tunnel 配置禁止替换，成功读取的显式空数组仍可提交；Cron 按官方数组正文发送并检查确认 |
 | Worker 并发写入 | 绑定表单提交单项变更，服务端基于最新配置继承其余绑定；代码、设置、Secret 增删与删除按账号和 Worker 串行，失败后释放队列 |
 | Pages 构建配置 | 从成功读取的配置预填，仅提交实际变更；单独修改生产分支保留构建命令与目录，支持明确清空字段 |
 | KV 文本保真 | 前导换行、CRLF、CR 和 NUL 用 JSON 字符串编辑；读取保留 UTF-8 BOM，无效 UTF-8 停止文本读取，失败读取清空保存目标 |
@@ -176,18 +178,18 @@ bash test/installer.sh
 
 测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。`npm run check` 逐文件检查 `src`、`public`、`test` 和 `scripts` 中的 JavaScript，发现语法错误即以非零状态退出。
 
-**`0.1.1-hardened.11` 的验证结果（2026-12-07）：**
+**`0.1.1-hardened.12` 的验证结果（2026-12-07）：**
 
 | 验证 | 结果 |
 | --- | --- |
-| Node.js 全量回归 | **593/593 通过**；固定摘要 Node 24.23.0 容器，禁网、源码只读、非 root |
-| 安装器回归 | **133/133 通过**，覆盖交互、续装、部署归属、故障恢复与 HTTPS 检查 |
-| 真实 Docker 安装 | **45/45 通过**，覆盖本地 HTTPS、跨目录拒绝、配置恢复、仅重建代理和数据卷保留。临时容器、卷和网络已清理 |
-| D1 只读门禁 | **59 项专项通过**，计入全量；真实内存 SQLite 验证查询兼容与写操作拒绝 |
-| HTTPS 就绪与错误处理 | 真实 TLS 5 项与独立交叉 5 项通过；短暂握手失败可重试，错 CA 立即停止，500/302 不作为就绪 |
-| 构建与配置 | 提交归档 fixture、JavaScript/shell/Python 语法、actionlint、两套 Compose 配置及补丁空白检查通过 |
+| Node.js 全量回归 | **669/669 通过**；固定摘要 Node 24.23.0 容器，禁网、源码只读、非 root |
+| 真实 Chromium | **16/16 场景通过**，16 次原生表单提交；失败读取零写入、多行 Secret 精确提交，56 个前端文件摘要匹配 |
+| 独立交叉检查 | Tunnel **53/53**、前端专项 **113/113**、Worker 格式 **15/15** 通过 |
+| 隔离 HTTPS 部署 | **15/15 通过**；含初始化、权限、重启持久化、白名单及新增前端模块，临时资源已清理 |
+| 镜像源码审计 | **146 个文件、9 层全部匹配**；应用归 root 所有，以 node 用户运行 |
+| 构建输入 | 提交归档、允许列表、源码字节、漂移拒绝和失败后镜像 pin 保留检查通过 |
 
-三轮复核的修复内容及重现方法见[安全复核记录](./docs/SECURITY-REVIEW.md)；上一轮安装与镜像验证见 [.10 记录](./docs/SECURITY-REVIEW-HARDENED10.md)。Cloudflare 写操作使用本地模拟 API。
+三轮复核的修复内容与验证方法见[安全复核记录](./docs/SECURITY-REVIEW.md)。安装器 **133/133** 及真实 Docker 安装 **45/45** 的上一轮结果见 [.11 记录](./docs/SECURITY-REVIEW-HARDENED11.md)。Cloudflare 写操作使用本地模拟 API。
 
 ## 许可与致谢
 
