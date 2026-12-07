@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { Script } from "node:vm";
 
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
@@ -199,11 +200,29 @@ function normalizeSecret(secret = {}) {
 }
 
 function normalizeCronSchedule(schedule = {}) {
+  if (!schedule || typeof schedule !== "object" || Array.isArray(schedule) ||
+      typeof schedule.cron !== "string" || !schedule.cron.trim() || schedule.cron.length > 100 ||
+      [schedule.created_on, schedule.modified_on].some((value) => value != null && typeof value !== "string")) {
+    throw new HttpError(502, "Cloudflare Worker Cron 返回格式异常，请重新读取计划后重试。");
+  }
+
   return {
-    cron: schedule.cron || "",
+    cron: schedule.cron,
     createdOn: schedule.created_on || "",
     modifiedOn: schedule.modified_on || "",
   };
+}
+
+function readCronSchedules(payload) {
+  const schedules = Array.isArray(payload?.result)
+    ? payload.result
+    : payload?.result?.schedules;
+
+  if (!Array.isArray(schedules)) {
+    throw new HttpError(502, "Cloudflare Worker Cron 返回格式异常，请重新读取计划后重试。");
+  }
+
+  return schedules.map(normalizeCronSchedule);
 }
 
 function normalizeDeployment(deployment = {}) {
@@ -399,27 +418,57 @@ function normalizeSettingsInput(input = {}, currentSettings = {}) {
 }
 
 function normalizeCronInput(input = {}) {
-  const schedules = (Array.isArray(input.schedules) ? input.schedules : [input])
-    .map((item) => String(item.cron || item || "").trim())
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "Cron Triggers 配置必须是对象");
+  }
+
+  const values = Object.hasOwn(input, "schedules")
+    ? input.schedules
+    : Object.hasOwn(input, "cron") ? [input] : null;
+
+  if (!Array.isArray(values)) {
+    throw new HttpError(400, "Cron Triggers 必须提供 schedules 数组");
+  }
+
+  const schedules = values
+    .map((item) => {
+      const cron = typeof item === "string"
+        ? item
+        : item && typeof item === "object" && !Array.isArray(item) ? item.cron : undefined;
+
+      if (typeof cron !== "string") {
+        throw new HttpError(400, "Cron 表达式必须是字符串");
+      }
+
+      return cron.trim();
+    })
     .filter(Boolean);
 
   if (schedules.length > 10) {
     throw new HttpError(400, "Cron Triggers 最多配置 10 条");
   }
 
-  return {
-    schedules: schedules.map((cron) => {
-      if (cron.length > 100) {
-        throw new HttpError(400, "Cron 表达式过长");
-      }
+  return schedules.map((cron) => {
+    if (cron.length > 100) {
+      throw new HttpError(400, "Cron 表达式过长");
+    }
 
-      return { cron };
-    }),
-  };
+    return { cron };
+  });
 }
 
 function hasModuleSyntax(script) {
-  return /\bexport\s+default\b/.test(script);
+  try {
+    // Compile only: uploaded source must never execute in the panel process.
+    new Script(script);
+    return false;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return true;
+    }
+
+    throw error;
+  }
 }
 
 function currentCompatibilityDate() {
@@ -446,7 +495,7 @@ function buildWorkerUploadForm(script, { compatibilityDate, compatibilityFlags, 
   );
   formData.append(
     scriptPartName,
-    new Blob([script], { type: "application/javascript" }),
+    new Blob([script], { type: isModule ? "application/javascript+module" : "application/javascript" }),
     scriptPartName
   );
 
@@ -679,7 +728,7 @@ export class WorkersService {
       }),
       this.listSchedules(resolved.accountId, workerName).catch((error) => {
         warnings.push(error.message);
-        return [];
+        return null;
       }),
       this.listDeployments(resolved.accountId, workerName).catch((error) => {
         warnings.push(error.message);
@@ -866,13 +915,7 @@ export class WorkersService {
     const payload = await this.cloudflareClient.get(
       `accounts/${accountId}/workers/scripts/${workerName}/schedules`
     );
-    const schedules = Array.isArray(payload.result)
-      ? payload.result
-      : Array.isArray(payload.result?.schedules)
-        ? payload.result.schedules
-        : [];
-
-    return schedules.map(normalizeCronSchedule);
+    return readCronSchedules(payload);
   }
 
   async updateSchedules(accountId, scriptName, input = {}) {
@@ -882,15 +925,9 @@ export class WorkersService {
       `accounts/${resolved.accountId}/workers/scripts/${workerName}/schedules`,
       normalizeCronInput(input)
     );
-    const schedules = Array.isArray(payload.result)
-      ? payload.result
-      : Array.isArray(payload.result?.schedules)
-        ? payload.result.schedules
-        : normalizeCronInput(input).schedules;
-
     return {
       accountId: resolved.accountId,
-      schedules: schedules.map(normalizeCronSchedule),
+      schedules: readCronSchedules(payload),
     };
   }
 

@@ -18,6 +18,7 @@ import {
   saveWorkerSubdomain,
 } from "../api.js";
 import { state } from "../state.js";
+import { parseResourceValue } from "../resource-value.js";
 
 const defaultWorkerScript = `addEventListener('fetch', event => {
   event.respondWith(new Response('Hello World!'));
@@ -526,16 +527,24 @@ export function createWorkersActions({ renderApp }) {
     event.preventDefault();
     const formData = readForm("#worker-secret-form");
     const name = String(formData.get("name") ?? "");
-    const value = String(formData.get("value") || "");
+    const encodedValue = String(formData.get("value") ?? "");
+    const encoding = String(formData.get("valueEncoding") ?? "");
 
     await updateWorker({
       key: "secret",
       requestKey: `secret:${name}`,
-      perform: (identity) => saveWorkerSecret(identity.workerName, {
-        accountId: identity.accountId,
-        name,
-        value,
-      }),
+      perform: (identity) => {
+        if (!["", "json"].includes(encoding)) {
+          throw new Error("Secret 输入格式无效");
+        }
+
+        const value = parseResourceValue(encodedValue, encoding, "Secret");
+        return saveWorkerSecret(identity.workerName, {
+          accountId: identity.accountId,
+          name,
+          value,
+        });
+      },
       apply(secret) {
         state.workersActiveDetail = {
           ...state.workersActiveDetail,
@@ -569,6 +578,12 @@ export function createWorkersActions({ renderApp }) {
 
   async function submitWorkerSchedules(event) {
     event.preventDefault();
+    if (!Array.isArray(state.workersActiveDetail?.schedules)) {
+      setNotice("Cron Triggers 尚未成功读取，请重新打开 Worker 后编辑。");
+      renderApp();
+      return;
+    }
+
     const formData = readForm("#worker-cron-form");
     const schedules = String(formData.get("schedules") || "")
       .split(/\n+/)

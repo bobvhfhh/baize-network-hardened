@@ -18,6 +18,7 @@ import { loadedPagesBuildConfig, pagesBuildFields } from "../pages-build-config.
 import { parseResourceKey } from "../resource-key.js";
 import { parseResourceValue } from "../resource-value.js";
 import { state } from "../state.js";
+import { loadedTunnelConfiguration, tunnelConfigurationNotice } from "../tunnel-config.js";
 
 const cloudflareResourceTypes = new Set(["pages", "d1", "r2", "kv", "tunnels"]);
 const templatesStorageKey = "cloudflare-panel-worker-templates";
@@ -547,6 +548,16 @@ export function createDeveloperResourcesActions({ renderApp }) {
 
   async function submitTunnelConfiguration(event) {
     event.preventDefault();
+    if (!canStartDetailOperation("tunnels", false)) {
+      return;
+    }
+
+    if (!loadedTunnelConfiguration(state.developerResourceDetail)) {
+      state.developerResourceDetailNotice = tunnelConfigurationNotice(state.developerResourceDetail);
+      renderApp();
+      return;
+    }
+
     const formData = readForm("#tunnel-config-form");
 
     await runDetailOperation("tunnels", ({ resourceId, accountId }) => {

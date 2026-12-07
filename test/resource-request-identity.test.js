@@ -308,10 +308,11 @@ test("a Tunnel token read cannot take over a pending configuration write", async
   const { actions, fields } = setup(t, async (url, options = {}) => {
     if (options.method === "PUT") { writes += 1; return pendingWrite.promise; }
     if (url.includes("/token?")) { reads += 1; return Response.json({ token: "other token" }); }
-    return Response.json(resource("tunnel-a"));
+    return Response.json({ resource: { id: "tunnel-a", item: { configSrc: "cloudflare" },
+      extras: { configuration: { source: "cloudflare", config: { ingress: [] } } } } });
   }, "tunnels");
   await actions.openDeveloperResourceDetail("tunnel-a");
-  fields.set("config", "{}");
+  fields.set("config", '{"ingress":[]}');
   const saving = actions.submitTunnelConfiguration(submitEvent);
   try {
     await actions.loadTunnelToken();

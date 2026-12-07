@@ -287,6 +287,7 @@ function normalizeTunnel(tunnel = {}) {
     id: tunnel.id || "",
     name: tunnel.name || tunnel.id || "",
     badge: tunnel.config_src || "cloudflared",
+    configSrc: tunnel.config_src || "",
     createdOn: tunnel.created_at || tunnel.created_on || "",
     modifiedOn: tunnel.conns_active_at || "",
     status: tunnel.status || (activeConnections ? "active" : "inactive"),
@@ -617,6 +618,11 @@ export class DeveloperResourcesService {
     }
 
     detail.item = await this.getTunnel(resolved.accountId, id);
+    if (detail.item.configSrc === "local") {
+      detail.extras.configuration = null;
+      warnings.push("此 Tunnel 使用本地配置，请在 cloudflared 配置文件中修改 ingress。");
+      return detail;
+    }
     detail.extras.configuration = await this.getTunnelConfiguration(resolved.accountId, id).catch(
       (error) => {
         warnings.push(`Tunnel ingress 配置读取失败：${error.message}`);
@@ -921,22 +927,36 @@ export class DeveloperResourcesService {
     const payload = await this.cloudflareClient.get(
       `accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`
     );
+    const configuration = payload.result;
+    const config = configuration?.config;
 
-    return payload.result || null;
+    if (!configuration || typeof configuration !== "object" || Array.isArray(configuration) ||
+        !config || typeof config !== "object" || Array.isArray(config) ||
+        !Array.isArray(config.ingress)) {
+      throw new HttpError(502, "Cloudflare Tunnel 配置返回格式异常，请重新读取后再编辑。");
+    }
+
+    return configuration;
   }
 
   async updateTunnelConfiguration(accountId = "", tunnelId = "", input = {}) {
-    const resolved = await this.resolveAccountId(accountId);
     assertCloudflareResourceId(tunnelId, "Tunnel ID");
-    const config = input.config || {
-      ingress: Array.isArray(input.ingress) ? input.ingress : [],
-      warp_routing: input.warpRouting || input.warp_routing || { enabled: false },
-    };
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new HttpError(400, "请提供完整的 Tunnel 配置对象。");
+    }
+    const config = Object.hasOwn(input, "config")
+      ? input.config
+      : {
+          ingress: input.ingress,
+          warp_routing: input.warpRouting || input.warp_routing || { enabled: false },
+        };
 
-    if (!Array.isArray(config.ingress)) {
+    if (!config || typeof config !== "object" || Array.isArray(config) ||
+        !Array.isArray(config.ingress)) {
       throw new HttpError(400, "Tunnel ingress 配置必须是数组");
     }
 
+    const resolved = await this.resolveAccountId(accountId);
     const payload = await this.cloudflareClient.put(
       `accounts/${resolved.accountId}/cfd_tunnel/${tunnelId}/configurations`,
       { config },

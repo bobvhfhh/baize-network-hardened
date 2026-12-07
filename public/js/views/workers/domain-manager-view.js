@@ -255,10 +255,16 @@ function renderSecretsPanel() {
           <span>名称（区分大小写）</span>
           <input name="name" placeholder="API_TOKEN" autocapitalize="none" spellcheck="false" />
         </label>
-        <label class="workers-field">
-          <span>Secret 值</span>
-          <input name="value" type="password" placeholder="不会回显" />
-        </label>
+        <div class="workers-field">
+          <label for="worker-secret-value">Secret 值</label>
+          <input id="worker-secret-value" name="value" type="password" placeholder="不会回显" autocomplete="new-password" />
+          <label for="worker-secret-encoding">输入格式</label>
+          <select id="worker-secret-encoding" name="valueEncoding">
+            <option value="">普通文本</option>
+            <option value="json">JSON 字符串（保留换行）</option>
+          </select>
+          <small>多行内容可用带双引号的 JSON 字符串输入，以 \\n、\\r 表示换行。</small>
+        </div>
         <button class="workers-primary-button" type="submit" ${state.workersPendingKey === "secret" ? "disabled" : ""}>保存 Secret</button>
       </form>
       <div class="workers-resource-list">
@@ -286,7 +292,9 @@ function renderSecretsPanel() {
 }
 
 function renderCronPanel() {
-  const schedules = state.workersActiveDetail?.schedules || [];
+  const loaded = Array.isArray(state.workersActiveDetail?.schedules);
+  const schedules = loaded ? state.workersActiveDetail.schedules : [];
+  const disabled = !loaded || state.workersPendingKey === "cron";
 
   return `
     <section class="workers-domain-section">
@@ -296,14 +304,15 @@ function renderCronPanel() {
           <p>每行一个 Cron 表达式，保存后整体覆盖当前 Worker 的计划任务。</p>
         </div>
       </div>
+      ${!loaded ? '<p class="workers-muted">Cron Triggers 尚未成功读取，请重新打开 Worker 后编辑。</p>' : ""}
       <form class="workers-cron-form" id="worker-cron-form">
         <label class="workers-field">
           <span>Cron 表达式</span>
-          <textarea name="schedules" placeholder="*/5 * * * *">${escapeHtml(
+          <textarea name="schedules" placeholder="*/5 * * * *" ${disabled ? "disabled" : ""}>${escapeHtml(
             schedules.map((item) => item.cron).join("\n")
           )}</textarea>
         </label>
-        <button class="workers-primary-button" type="submit" ${state.workersPendingKey === "cron" ? "disabled" : ""}>保存 Cron</button>
+        <button class="workers-primary-button" type="submit" ${disabled ? "disabled" : ""}>保存 Cron</button>
       </form>
     </section>
   `;

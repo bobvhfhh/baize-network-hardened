@@ -4,6 +4,7 @@ import { loadedPagesBuildConfig, pagesBuildFields } from "../pages-build-config.
 import { formatResourceKey, usesJsonKeyEncoding } from "../resource-key.js";
 import { formatResourceValue, usesJsonValueEncoding } from "../resource-value.js";
 import { state } from "../state.js";
+import { loadedTunnelConfiguration, tunnelConfigurationNotice } from "../tunnel-config.js";
 import { escapeHtml } from "../utils.js";
 import { renderShell } from "./shell-view.js";
 
@@ -428,15 +429,20 @@ function renderKvDetail(detail) {
 }
 
 function renderTunnelDetail(detail) {
-  const config = detail.extras?.configuration || { config: { ingress: [] } };
+  const config = loadedTunnelConfiguration(detail);
+  const disabled = state.developerResourceDetailLoading || !config;
+  const displayedConfig = config || detail.extras?.configuration?.config;
+  const configText = displayedConfig && typeof displayedConfig === "object" && !Array.isArray(displayedConfig)
+    ? JSON.stringify(displayedConfig, null, 2) : "";
 
   return `
+    ${!config ? `<div class="devres-notice">${escapeHtml(tunnelConfigurationNotice(detail))}</div>` : ""}
     <form class="devres-detail-form" id="tunnel-config-form">
       <label class="devres-field">
         <span>Ingress 配置 JSON</span>
-        <textarea name="config">${escapeHtml(JSON.stringify(config.config || config, null, 2))}</textarea>
+        <textarea name="config" ${disabled ? "disabled" : ""}>${escapeHtml(configText)}</textarea>
       </label>
-      <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>保存配置</button>
+      <button class="devres-primary-button" type="submit" ${disabled ? "disabled" : ""}>保存配置</button>
     </form>
     <section class="devres-token-box">
       <div>
