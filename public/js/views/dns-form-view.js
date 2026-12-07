@@ -22,7 +22,11 @@ function renderTtlOptions(currentTtl) {
 }
 
 function renderTypeOptions(currentType) {
-  return dnsTypes
+  const placeholder = dnsTypes.includes(currentType)
+    ? ""
+    : `<option value="" selected disabled>${escapeHtml(currentType)}（暂不支持编辑，请选择类型）</option>`;
+
+  return placeholder + dnsTypes
     .map(
       (type) => `<option value="${type}" ${currentType === type ? "selected" : ""}>${type}</option>`
     )
@@ -48,7 +52,7 @@ export function renderDnsForm() {
       <div class="dns-form-grid">
         <label class="field-label">
           <span>记录类型</span>
-          <select name="type">
+          <select name="type" required>
             ${renderTypeOptions(form.type)}
           </select>
         </label>

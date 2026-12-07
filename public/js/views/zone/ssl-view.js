@@ -16,8 +16,9 @@ const tlsVersions = [
   ["1.3", "TLS 1.3"],
 ];
 
-function sslBusy() {
-  return Boolean(state.loadingSslSettings || state.sslError || state.savingSslSettings);
+function sslBusy(key) {
+  return Boolean(state.loadingSslSettings || state.sslError || state.savingSslSettings ||
+    state.sslSettings?.[key]?.editable === false);
 }
 
 function settingValue(key, fallback = "") {
@@ -49,7 +50,7 @@ function renderModeOptions() {
               type="button"
               data-ssl-setting="ssl"
               value="${escapeHtml(value)}"
-              ${sslBusy() ? "disabled" : ""}
+              ${sslBusy("ssl") ? "disabled" : ""}
             >
               <strong>${escapeHtml(label)}</strong>
               <span>${escapeHtml(desc)}</span>
@@ -75,7 +76,7 @@ function renderToggle(key, label, desc) {
         type="checkbox"
         data-ssl-setting="${escapeHtml(key)}"
         ${enabled ? "checked" : ""}
-        ${sslBusy() ? "disabled" : ""}
+        ${sslBusy(key) ? "disabled" : ""}
       />
     </label>
   `;
@@ -114,7 +115,7 @@ function renderContent(zone) {
           <h3>最低 TLS 版本</h3>
           <p>控制访客连接 Cloudflare 边缘时允许的最低 TLS 协议。</p>
         </div>
-        <select data-ssl-setting="minTlsVersion" ${sslBusy() ? "disabled" : ""}>
+        <select data-ssl-setting="minTlsVersion" ${sslBusy("minTlsVersion") ? "disabled" : ""}>
           ${tlsVersions
             .map(
               ([value, label]) => `

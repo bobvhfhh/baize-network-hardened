@@ -4,7 +4,7 @@ import { state } from "../state.js";
 export function collectDnsForm() {
   const form = document.querySelector("#dns-record-form");
   const formData = new FormData(form);
-  const type = String(formData.get("type") || "A").toUpperCase();
+  const type = String(formData.get("type") || "").toUpperCase();
 
   return {
     id: state.dnsForm.id,

@@ -23,7 +23,7 @@ export function updateRoute() {
   }
 
   const zoneId = match[1];
-  const section = zoneSectionTitles[match[2]] ? match[2] : "dns";
+  const section = Object.hasOwn(zoneSectionTitles, match[2]) ? match[2] : "dns";
   const zone = state.zones.find((item) => item.id === zoneId);
   syncZoneView(zoneId, section);
   state.view = "zone";
@@ -34,13 +34,14 @@ export function updateRoute() {
 }
 
 export function routeToZone(zone, section = "dns") {
+  section = Object.hasOwn(zoneSectionTitles, section) ? section : "dns";
   syncZoneView(zone.id, section);
   state.selectedZone = zone;
   location.hash = `#/zones/${zone.id}/${section}`;
 }
 
 export function routeToZoneSection(section) {
-  if (!state.selectedZone?.id || !zoneSectionTitles[section]) {
+  if (!state.selectedZone?.id || !Object.hasOwn(zoneSectionTitles, section)) {
     return;
   }
 

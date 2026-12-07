@@ -104,6 +104,7 @@ function makeCustomHostname(overrides = {}) {
       method: "http",
       status: "pending_validation",
       type: "dv",
+      settings: { min_tls_version: "1.2" },
     },
     ...overrides,
   };
@@ -171,6 +172,11 @@ function createCloudflareMock({
         record.id === recordId ? nextRecord : record
       );
       jsonResponse(response, 200, cloudflareSuccess(nextRecord));
+      return;
+    }
+
+    if (request.method === "GET" && url.pathname === `/zones/${zoneId}/settings/ssl`) {
+      jsonResponse(response, 200, cloudflareSuccess({ id: "ssl", value: "full", editable: true }));
       return;
     }
 
@@ -333,6 +339,8 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
         ["GET", `/zones/${zoneId}`],
         ["GET", `/zones/${zoneId}/dns_records`],
         ["GET", `/zones/${zoneId}/custom_hostnames`],
+        ["GET", `/zones/${zoneId}/settings/ssl`],
+        ["GET", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
         ["POST", `/zones/${zoneId}/dns_records`],
         ["PATCH", `/zones/${zoneId}/settings/ssl`],
         ["PUT", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
@@ -340,7 +348,7 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
       ]
     );
 
-    assert.deepEqual(cloudflareMock.requests[3].body, {
+    assert.deepEqual(cloudflareMock.requests[5].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "saas.sin.fan",
@@ -348,12 +356,12 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
       proxied: false,
       comment: "一键加速优选域名",
     });
-    assert.deepEqual(cloudflareMock.requests[4].body, { value: "strict" });
-    assert.deepEqual(cloudflareMock.requests[5].body, {
+    assert.deepEqual(cloudflareMock.requests[6].body, { value: "strict" });
+    assert.deepEqual(cloudflareMock.requests[7].body, {
       origin: "fallback.alpha.example",
     });
     assert.equal(cloudflareMock.requests[2].query.hostname, "cdn.alpha.example");
-    assert.deepEqual(cloudflareMock.requests[6].body, {
+    assert.deepEqual(cloudflareMock.requests[8].body, {
       hostname: "cdn.alpha.example",
       custom_origin_server: "origin.alpha.example",
       ssl: {
@@ -422,7 +430,7 @@ test("preserves user fallback DNS while updating an existing custom hostname", a
       accessDomain: "cdn.alpha.example",
       targetDomain: "origin.alpha.example",
       fallbackOrigin: "fallback.alpha.example",
-      cacheTtl: "120",
+      cacheTtl: "0",
       optimizedDomain: "saas.sin.fan",
       zoneName: "alpha.example",
     });
@@ -439,13 +447,15 @@ test("preserves user fallback DNS while updating an existing custom hostname", a
         ["GET", `/zones/${zoneId}`],
         ["GET", `/zones/${zoneId}/dns_records`],
         ["GET", `/zones/${zoneId}/custom_hostnames`],
+        ["GET", `/zones/${zoneId}/settings/ssl`],
+        ["GET", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
         ["PATCH", `/zones/${zoneId}/dns_records/${"2".repeat(32)}`],
         ["PATCH", `/zones/${zoneId}/settings/ssl`],
         ["PUT", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
         ["PATCH", `/zones/${zoneId}/custom_hostnames/${customHostnameId}`],
       ]
     );
-    assert.deepEqual(cloudflareMock.requests[3].body, {
+    assert.deepEqual(cloudflareMock.requests[5].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "saas.sin.fan",
@@ -458,7 +468,7 @@ test("preserves user fallback DNS while updating an existing custom hostname", a
       cloudflareMock.requests.some((request) => request.path.endsWith(`/dns_records/${fallbackRecordId}`)),
       false
     );
-    assert.deepEqual(cloudflareMock.requests[6].body, {
+    assert.deepEqual(cloudflareMock.requests[8].body, {
       custom_origin_server: "origin.alpha.example",
       ssl: {
         method: "http",
@@ -512,7 +522,7 @@ test("uses an explicitly supplied optimized domain", async () => {
 
     assert.equal(response.status, 200);
     assert.equal(payload.deployment.optimizedDomain, "custom.optimized.example");
-    assert.deepEqual(cloudflareMock.requests[3].body, {
+    assert.deepEqual(cloudflareMock.requests[5].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "custom.optimized.example",
@@ -635,6 +645,8 @@ function createDeploymentFixture({ records = [makeDnsRecord()], zoneName = "alph
   const writes = [];
   const cloudflareClient = {
     async get(path) {
+      if (path.endsWith("/settings/ssl")) return cloudflareSuccess({ id: "ssl", value: "full", editable: true });
+      if (path.endsWith("/fallback_origin")) return cloudflareSuccess({ origin: "fallback.alpha.example", status: "active" });
       if (path === `zones/${"a".repeat(32)}`) {
         return cloudflareSuccess({ name: zoneName });
       }

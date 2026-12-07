@@ -30,6 +30,7 @@ function readActionValue(actions, actionId) {
 }
 
 function normalizePageRule(rule = {}) {
+  assertCurrentPageRule(rule, rule?.id);
   const targets = Array.isArray(rule.targets) ? rule.targets : [];
   const actions = Array.isArray(rule.actions) ? rule.actions : [];
   const urlPattern =
@@ -97,7 +98,13 @@ function normalizePageRuleInput(input = {}) {
   }
 
   const forwardingType = String(input.forwardingType || "").trim();
+  if (input.alwaysUseHttps !== undefined && typeof input.alwaysUseHttps !== "string") {
+    throw new HttpError(400, "始终 HTTPS 设置值无效");
+  }
   const alwaysUseHttps = String(input.alwaysUseHttps || "").trim();
+  if (!["", "on"].includes(alwaysUseHttps)) {
+    throw new HttpError(400, "始终 HTTPS 设置值无效");
+  }
   const cacheLevel = validateOptionalValue(
     input,
     "cacheLevel",
@@ -238,7 +245,8 @@ function normalizePageRuleUpdate(input) {
 
 function assertCurrentPageRule(rule, ruleId) {
   const malformed = () => new HttpError(502, "Cloudflare 页面规则详情返回格式异常，已停止修改，请刷新后重试。");
-  if (!rule || typeof rule !== "object" || Array.isArray(rule) || rule.id !== ruleId ||
+  if (!rule || typeof rule !== "object" || Array.isArray(rule) ||
+      typeof rule.id !== "string" || !rule.id.trim() || rule.id !== ruleId ||
       !pageRuleStatusValues.has(rule.status) || !Array.isArray(rule.actions) || !rule.actions.length ||
       !Array.isArray(rule.targets) || !rule.targets.length) throw malformed();
   const names = new Set();

@@ -7,10 +7,6 @@ function currentSpeedForm() {
   return state.speedForm || {};
 }
 
-function cacheTtlLabel(cacheTtl) {
-  return String(cacheTtl) === "0" ? "不开启缓存" : `${escapeHtml(cacheTtl)} 秒`;
-}
-
 function speedDomainName(domain) {
   return domain.accessDomain || domain.domain || "";
 }
@@ -70,18 +66,7 @@ function renderSpeedConfigStep() {
           <small>请先在当前 Zone 创建此域名的 A、AAAA 或 CNAME 记录并开启 Cloudflare 代理；部署会将其设为 SaaS 回退源</small>
         </label>
 
-        <label class="speed-field" for="cacheTtl">
-          <span>缓存时间（秒）</span>
-          <input
-            id="cacheTtl"
-            name="cacheTtl"
-            type="number"
-            placeholder="0"
-            min="0"
-            value="${escapeHtml(form.cacheTtl || "0")}"
-          />
-          <small>0 表示不开启缓存，2592000 为一个月。默认：0</small>
-        </label>
+        <p class="speed-field">缓存请在域名缓存设置或页面规则中配置。</p>
 
         <label class="speed-field" for="optimizedDomain">
           <span>优选域名</span>
@@ -122,8 +107,8 @@ function renderSummaryRows(form) {
       <strong>${escapeHtml(form.optimizedDomain || "-")}</strong>
     </div>
     <div class="speed-summary-row">
-      <span>缓存时间：</span>
-      <strong>${cacheTtlLabel(form.cacheTtl || "0")}</strong>
+      <span>Zone 配置：</span>
+      <strong>SSL 严格模式、SaaS 回退源</strong>
     </div>
   `;
 }
@@ -139,6 +124,7 @@ function renderSpeedDeployStep() {
         <div class="speed-summary-box">
           <h3>配置摘要</h3>
           <div class="speed-summary-list">${renderSummaryRows(form)}</div>
+          <p>部署会将整个 Zone 的 SSL 模式设为严格，并更新该 Zone 的 SaaS 回退源。</p>
         </div>
 
         <div class="speed-progress-box">
@@ -166,12 +152,13 @@ function renderSpeedDeployStep() {
 
 function renderSpeedCompleteStep() {
   const form = currentSpeedForm();
+  const domain = state.speedAcceleratedDomains.find((item) => item.accessDomain === form.accessDomain);
 
   return `
     <section class="speed-card speed-complete-card">
       <div class="speed-success-icon">${icon("check")}</div>
       <h2>部署成功！</h2>
-      <p>您的网站加速已成功部署，约10-30秒生效</p>
+      <p>加速配置已提交，请核对 SaaS 主机状态与证书验证进度。</p>
 
       <div class="speed-success-summary">
         <div class="speed-success-row">
@@ -181,8 +168,8 @@ function renderSpeedCompleteStep() {
           </a>
         </div>
         <div class="speed-success-row">
-          <span>Worker 状态：</span>
-          <strong>运行中</strong>
+          <span>SaaS 主机状态：</span>
+          <strong>${escapeHtml(domain?.status || "待确认")}</strong>
         </div>
       </div>
 
@@ -298,7 +285,7 @@ function renderSpeedDeleteDialog() {
           <h2 id="speed-delete-title">确认删除</h2>
           <p>
             确定要删除加速域名 <strong>${escapeHtml(domainName || "-")}</strong> 吗？<br>
-            此操作会删除面板管理的访问域名 CNAME 和 SaaS 自定义主机名。
+            此操作会删除该域名的 SaaS 自定义主机名，以及带面板加速标记的 DNS 记录。
           </p>
         </div>
         <div class="speed-delete-actions">
@@ -351,7 +338,7 @@ function renderSpeedUsageGuide() {
     {
       title: "缓存使用说明",
       text:
-        '网站主要是"静态内容为主"，比如企业官网、博客建议开启缓存，网站加载更快、能节省服务器带宽、抵御流量攻击。缓存时间可根据你的需要填写。如果网站内容是实时变化的，论坛、电商、聊天系统、动态数据页面，缓存时间保持默认"0"，否则缓存后容易出现内容错乱、旧数据或隐私泄露。',
+        '企业官网、博客等静态内容可在域名缓存设置或页面规则中配置缓存时间，以加快加载并节省服务器带宽。论坛、电商、聊天系统等实时或个性化页面，应通过缓存设置或页面规则跳过缓存，避免内容错乱、旧数据或隐私泄露。',
     },
   ];
 

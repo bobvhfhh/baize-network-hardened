@@ -1,0 +1,176 @@
+# 两仪仓库查漏补缺记录
+
+2026-12-07，基于 `main` 的 `21de13043ddd123e4556e64ad9936fb458e8ff51` 审查。由 Claude 分析、审查并维护本记录，Codex 负责实际修改代码；所有改动先留在工作区，审查通过后再提交并推送。
+
+## 检查清单
+
+| 编号 | 范围 | 关键入口 | 已覆盖轮次 |
+| --- | --- | --- | --- |
+| C1 | 启动、配置与依赖组装 | `src/server.js`、`src/app.js`、`src/bootstrap.js`、`src/config/*` | 第 1 轮 |
+| C2 | HTTP 路由、请求体、来源、CSRF、静态文件与错误响应 | `src/routes/api-routes.js`、`src/lib/*`、`src/middleware/static-files.js` | 第 1 轮初查；第 2 轮复核 |
+| C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核 |
+| C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核 |
+| C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核 |
+| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复） |
+| C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复） |
+| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复） |
+| C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复） |
+| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复） |
+| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
+| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
+| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复） |
+| C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
+| C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核 |
+| C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复） |
+| C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核 |
+| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核 |
+
+## 第 1 轮记录
+
+修复由 Codex 在工作区完成，代码保持未提交状态，等待审查。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| Worker 合法脚本被正文上限拒绝 | 服务允许 1 MiB 脚本，但控制器只接受 1 MiB + 32 KiB JSON；转义字符使合法脚本的创建、更新提前返回 413。新增创建、更新用例在修复前均复现失败。 | JSON 上限按每个源码字节最多编码为 6 字节计算，保留服务层 1 MiB 脚本限制和有限正文限制；`worker-create-safety.test.js` 新增 4 项。 |
+| 统计自定义日期被静默改写或忽略 | `2026-02-29` 被 JavaScript 改成 3 月 1 日；无效月份或只填一侧时回退到预设范围。新增测试在修复前有 7 项未按预期拒绝。 | 检查日期解析后是否仍与原日期一致，自定义范围必须同时有两个有效端点；保留无日期时的预设行为、合法闰日和 90 天上限；`analytics-date-validation.test.js` 新增 11 项。 |
+| 自动优化预设全部失败仍返回成功 | 同一服务的单项设置会在全部写入失败时抛错，预设却在全部 PATCH 返回 403 后仍返回 200，前端显示已应用。两个预设均复现。 | 全部写入失败返回 502；部分成功继续返回 applied 与 warnings；`automation-preset-failures.test.js` 覆盖全部失败与部分成功。 |
+| 无效预设名触发内部错误 | 普通对象索引使 `constructor`、`toString`、`__proto__` 被当成有效预设，访问不存在的 settings 触发 TypeError。三个输入均复现。 | 使用自有属性校验，非法预设返回 400，并在调用 Cloudflare 前停止；上述预设测试共 7 项。 |
+| 受攻击模式关闭时改变原安全级别 | 界面明确说明再次关闭恢复上一个级别；从 off、essentially_off、low、medium 开启后实际都恢复到 high，修改其他设置也会丢失记忆。最初 8 项测试中 7 项复现。 | 按当前账号、域名和页面代次记住最近成功读取的普通安全级别；保存其他设置、刷新及失败重试保留该值，切账号后隔离；`automation-security-level.test.js` 新增 10 项。 |
+
+### 第 1 轮审查补充（第 2 轮已修复）
+
+| 问题 | 证据 | 处理 |
+| --- | --- | --- |
+| 自定义统计范围两个日期都为空时仍按 7 天查询 | `submitAnalyticsRange` 先设 `analyticsRange = "custom"`，两个日期为空时仍发送 `days=7`；服务端按预设返回 7 天，界面标签显示“自定义范围”。 | 第 2 轮已由 Codex 修复：前端提交前要求两个日期均为有效日历日期，无效时提示并保留原范围与结果；`analytics-range-form.test.js` 覆盖 8 项。 |
+
+### 第 1 轮检查结果
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0。 |
+| 14 个相关测试文件串行运行 | 174/174 通过，0 失败、0 跳过（Claude 复核运行确认）。 |
+| `npm test`（Windows 原生） | 798 项，784 通过、14 失败；失败集中在 Unix 路径/权限断言及 SQLite 临时目录清理。 |
+| `git diff --check` | 通过。 |
+| 本地模块与静态资源引用 | src/public/scripts 共 331 处引用的目标均存在。 |
+| Bash/sh 语法检查 | 安装器、管理脚本、共享脚本、构建脚本及构建 fixture 通过。 |
+| `sh test/build-context.sh`（Git Bash） | committed symlink 用例失败：`Unexpected build success: committed symlink`。 |
+| `bash test/installer.sh`（Git Bash + Windows Python） | 导入 Unix pty/termios 时中止：`ModuleNotFoundError: No module named 'termios'`。 |
+
+## 第 2 轮记录
+
+检查角度：认证/会话/初始化/限流/密钥、HTTP 请求体与来源/CSRF、SQLite 与操作历史、前端会话与状态边界；同时修复第 1 轮审查补充项。只改能从现有代码、文档和测试证实的问题。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| 自定义统计表单接受空日期、单侧日期或不存在的日期 | 原 `submitAnalyticsRange` 在校验前设置 custom 并直接发请求；新增 8 项测试中 7 项复现无效端点仍发请求，两侧为空时查询回退 7 天却显示“自定义范围”。 | 提交前校验两个日期的格式与真实日历日期；无效时提示错误，保留原范围与数据，停止请求；有效闰日正常查询；`analytics-range-form.test.js` 新增 8 项。 |
+| 域名路由把继承属性当成有效页面 | `zoneSectionTitles[section]` 接受 `constructor`、`toString`、`hasOwnProperty`，无效页面还会触发 `resetZoneData` 清空草稿；新增 10 项测试中 7 项复现。 | 路由读取与页面跳转改用 `Object.hasOwn`；无效 URL 页面回退 DNS，无效切换不跳转、不清空草稿；`router-section-validation.test.js` 新增 10 项。 |
+| 无效静态路径返回错误状态 | 实际 HTTP 请求 `/%`、`/%E0%A4` 原返回 500；`/app.js%00` 原因读取失败回退首页并返回 200；新增 4 项测试中 3 项复现。 | 静态文件解析在读取前捕获无效 URL 编码并拒绝 NUL，抛出 400，由应用错误处理返回 JSON；合法编码资源与目录越界对照项保持通过；`static-request-boundaries.test.js` 新增 4 项。 |
+| （复核项，非缺陷）请求体超限响应 | 128 KiB JSON 请求原实现即返回 JSON 413，且初始化状态保持未创建。 | 保持原行为，仅补 HTTP 级回归测试 1 项（`request-body.test.js`）。 |
+
+### 第 2 轮审查结论
+
+Claude 亲自复核了 4 个改动文件的实际 diff、3 个新测试文件及请求处理和错误映射链路：静态解析抛出的 400 会被 `src/app.js` 统一转为 JSON；前端校验与服务端日期规则一致；路由的三处入口均使用自有属性判断。未发现需要退回的问题。
+
+第 2 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 16 个相关测试文件串行运行 | 295/295 通过，0 失败、0 跳过（Claude 复核运行确认）。 |
+| `npm test`（Windows 原生） | 821 项，811 通过、10 失败；失败集中于 Unix 路径/权限断言及 SQLite 临时目录清理，与第 1 轮同类。 |
+| `git diff --check` | 通过。 |
+| 无效路径/请求体 HTTP 级验证 | 3 项无效路径均返回 JSON 400；128 KiB 请求体返回 JSON 413；对照项通过。 |
+
+## 第 3 轮记录
+
+检查角度：C5-C9 业务后端与 C16 对应前端交互，覆盖接口调用契约、输入校验、异常处理、边界情况与数据一致性；额外复核普通对象继承属性被外部字符串命中的同类风险。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| 自动优化布尔开关接受错误类型 | 12 个布尔开关均接受字符串 `false` 并写入 `on`；同一请求中的合法设置也会被写入。修复前 12 项失败。 | 按定义中的布尔默认值在转换与写入前要求布尔类型；合法 `true/false` 仍映射 `on/off`；`automation-setting-validation.test.js` 13 项。 |
+| 普通对象继承属性被当成有效键 | 统计范围 `constructor/toString/__proto__/hasOwnProperty` 被拼进 `days`；minify 继承属性触发额外 PATCH；域名状态与 DNS 提示返回继承函数。 | 统计范围与展示标签、minify 子项、状态与 DNS 提示均改为自有属性判断；新增范围、标签与编辑性测试。 |
+| 损坏统计数据被当成零流量或触发 TypeError | 缺失/非数组分组返回零流量，缺失日期被忽略，排行榜 null 条目触发 TypeError；安全事件异常无警告并可能暴露 TypeError 文本。修复前 14 项中 13 项失败。 | 校验分组数组、条目对象与日期；损坏排行榜返回 502；安全事件异常保留流量并给出格式警告；合法空数组继续返回零趋势；`analytics-data-contract.test.js` 14 项。 |
+| Zone/DNS 损坏资源结果没有业务错误映射 | 列表 null 条目、创建/更新空资源结果触发 TypeError，空对象还会被归一化为缺少关键字段的结果；修复前 5 项失败。 | normalizer 校验资源对象与关键字符串，统一抛 502；空列表与 SRV 等只读类型保持可读；`zone-dns-data-contract.test.js` 6 项。 |
+| 设置读取损坏响应被显示为可编辑默认值 | Cache、SSL、自动优化的缺失/null/空对象设置仍标记为 editable；SSL null 值触发 TypeError；修复前 6/6 失败。 | 在 `Promise.allSettled` 内完成校验与归一化；部分异常使用只读回退并给出警告，全部异常返回 502；`zone-setting-read-contract.test.js` 6 项。 |
+| 前端忽略只读与回退标记 | 自动优化、缓存、SSL 的只读控件仍启用，排队事件仍能发送 PATCH；6 项视图/动作测试均复现。 | 控件禁用，动作层再次阻止只读字段提交；可写字段正常保存；`zone-setting-editability.test.js` 10 项（含 minify 键名）。 |
+| Cache/SSL 批量 PATCH 首次失败后提前返回 | 一个 PATCH 立即 403、另一个仍未结束时，服务已拒绝请求并释放操作边界；2 项时序测试失败。 | 等待所有已启动写入结束再抛出原上游错误；成功路径继续读取最新状态；`zone-setting-write-settlement.test.js` 2 项。 |
+| 不支持的 DNS 类型被下拉框默认为 A | 编辑 SRV/CAA/HTTPS 后仅改备注，原生 select 无选中项会落到第一项 A，服务接受类型转换；3 项测试均复现。 | 显示禁用空值占位并要求显式选择类型；表单读取不再把缺失类型改成 A；无效提交不写入 Cloudflare；`dns-record-type-preservation.test.js` 3 项，Chromium 验证原生校验。 |
+| 速度预设与缓存页一年 TTL 不一致 | 速度预设实际写入 31536000，缓存页选中第一项 0，缓存接口也返回 400；2 项失败。 | 缓存页面与接口均支持 31536000；`cache-preset-ttl-consistency.test.js` 2 项。 |
+
+### 第 3 轮审查结论
+
+Claude 复核了 17 个业务文件的增量 diff、10 个新测试文件及关键调用链：统计范围回退、设置只读判定、批量写入收敛、DNS 类型占位与数据契约均与报告一致；`automation-setting-validation` 覆盖的 12 个布尔键与视图控件类型一致，未发现误伤字符串型设置。独立复跑 28 个专项文件 226/226 通过，`npm run check` 通过。未发现需要退回的问题。
+
+第 3 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 28 个相关测试文件串行运行 | 226/226 通过，0 失败、0 跳过（Claude 复核运行确认）。 |
+| HTTP 冒烟 | 5/5 通过：Zone 分页、创建 Zone、DNS、缓存/清除、统计。 |
+| Chromium 交互 | 5/5 通过：DNS 类型占位、缓存一年 TTL、SSL 只读、自动优化只读、统计范围回退。 |
+| `npm test`（Windows 原生） | 884 项，873 通过、11 失败；失败均为 Unix 路径/权限断言及 SQLite 临时清理，与既有环境限制同类。 |
+| `git diff --check` | 通过。 |
+| 已有改动保留 | 范围外原 5 个修改文件与基线一致；审计文档哈希与开始时一致。 |
+
+## 第 4 轮记录
+
+检查角度：C10-C14 与 C16 其余功能动作——证书、防火墙与 WAF、页面规则、加速部署、Workers、Pages/D1/R2/KV/Tunnels 及其前端交互；要求只改能从现有代码、文档和测试证实的问题，并补必要回归测试。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| 非布尔开关被隐式转换 | 字符串 false 可开启 WAF/Worker 子域；旧防火墙 paused 错误类型被忽略；修复前 5/7 失败。 | 创建/更新前校验布尔值，保留合法默认与显式 false；`cloudflare-switch-validation.test.js`。 |
+| WAF 更新缺 phase 后先写再报错 | Rate Limiting 规则默认按自定义 WAF 校验，PATCH 成功后 phase 不符返回 502。 | 更新要求显式阶段，缺失时写前 400；规则集契约测试。 |
+| 证书/规则/开发资源损坏响应变成空资源或 TypeError | 列表 null、缺失创建结果、空 id、损坏 targets/actions 被成功归一化或崩溃；17/19 失败。 | 校验资源对象/关键标识与规则结构并映射 502；移除用提交内容伪造创建结果；相关契约测试。 |
+| Origin CA 缺必填 CSR、有效期随意取整 | 官方 SDK 要求 csr；100 天等直接发给上游，界面称 CSR 可选。 | PEM CSR 必填；有效期限制为 7/30/90/365/730/1095/5475，前端改选择框；`certificate-origin-state`。 |
+| Universal SSL 读取失败仍显示激活 | 失败时硬编码 enabled=true，authority 元数据可覆盖明确 false。 | 失败返回 null 并显示未知，明确 enabled 优先；`certificate-origin-state`。 |
+| Worker 上游损坏条目/绑定进入前端 | 账号、脚本、路由、自定义域、部署、队列、Secret 的 null 项触发 TypeError；bindings:[null] 进入视图。 | normalizer 校验标识与绑定结构；路由/自定义域要求确认资源；`worker-resource-response-contract`。 |
+| 开发资源边界错误与 R2 只读第一页 | 无效 URL 编码 500；KV/Tunnel 缺结果伪造资源；D1 失败显示成功空结果；Pages 名称规则过宽；R2 忽略 next cursor。 | URL 编码 400；详情/查询异常 502；Pages 名称规则收紧；R2 跟随游标；`developer-resource-boundaries`。 |
+| 模板创建重复提交与旧账号提示覆盖 | 两次调用发两次请求；旧成功/失败写入新账号提示（4/4 失败）。 | 同账号待完成期间保持操作锁，以账号/会话/页面代次检查结果；`template-creation-request-identity`。 |
+| Worker 优选回滚删除并发成功请求的路由 | 第一个 DNS 写入挂起，第二个复用路由成功；第一个失败后删除同一路由（2/3 失败）。 | 同 Zone+pattern 串行至清理结束；清理失败返回残留路由与原因；`worker-preferred-route-consistency`。 |
+| 加速失败留下已修改配置 | SSL/fallback/hostname 失败后 DNS 与前序设置保持新值；确认超时后的已知资源未恢复。 | 写前读取 SSL/回退源；保存原 DNS；按相反顺序补偿；同 Zone 部署/删除串行；`speed-deploy-consistency`。 |
+| 加速会把非 CNAME 记录改型 | 访问域名的单条 A/AAAA/TXT/MX 记录被改为 CNAME。 | 任何写入前 409；`speed-deploy-consistency`。 |
+| 加速缓存输入与 Worker 状态展示不对应实际写入 | 非零 cacheTtl 只回显无写入；SaaS pending 也显示 Worker 运行中。 | 非零 TTL 提前 400；移除未实现输入；完成页显示实际 SaaS 状态；Chromium 验证。 |
+| 其他展示契约 | 页面规则 HTTPS 提供不支持的 off；Worker 绑定数固定为零；删除弹窗声称会删除路由/DNS。 | 移除无效 off；绑定提示查看详情；删除说明与实际范围一致；Chromium 验证。 |
+
+### 第 4 轮审查补充（F1-F6，已修复）
+
+| 问题 | 证据 | 修复与回归 |
+| --- | --- | --- |
+| F1 空回退源补偿把 DELETE 404 误报为恢复失败 | 原回退源不存在、PUT 403 时，补偿 DELETE 404 被加入失败列表。 | 404 视为资源已不存在；保持原 403；`speed-deploy-write-recovery.test.js`。 |
+| F2 自定义主机名/DNS 写入结果无法确认 | POST/PATCH 返回空对象、缺 result、null 时 502，但新主机名未删除或既有主机名未恢复；DNS 创建空响应无法按 ID 清理；旧快照缺 origin/SSL 字段。 | 按域名重查：新主机名删除、既有主机名恢复 origin/SSL；恢复响应核对 ID/域名/配置；写前校验可恢复字段；DNS 按名称仅清理匹配记录；新增 22 项恢复回归。 |
+| F3 DNS 预检不完整 | 多条同名记录时先对第一条 PATCH 才发现第二条冲突；已登记补偿。 | 写入前一次性检查全部同名记录，多条或非 CNAME 返回 409，写入列表为空。 |
+| F4 缓存说明仍写“填写缓存时间/默认 0” | 与已移除的缓存输入矛盾。 | 改为引导域名缓存设置或页面规则；Chromium 验证。 |
+| F5 页面规则创建忽略非法 alwaysUseHttps | off/布尔/对象等被静默忽略，更新路径却返回 400。 | 创建前类型与值校验，非法写前 400；合法省略/空/on 保留；新增 2 项。 |
+| F6 SaaS 未知状态显示“运行中” | customHostname 缺失或 status 为空时误导。 | 缺失/空显示“待确认”；pending/active 原样；新增 5 项前端回归。 |
+
+### 第 4 轮审查结论
+
+Claude 复核了第 4 轮实际 diff 与 F1-F6 跟进 diff，运行 `npm run check`、新增/相关五文件 100/100、全量回归；未发现新的阻塞问题。F1-F6 修复后，恢复路径在写入结果不确定时能按实际资源状态删除或还原，DNS 冲突在写入前拦截，页面规则创建与展示契约一致。
+
+第 4 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 第 4 轮专项（报告记录） | 34 文件 424/424；F1-F6 后 37 文件 526/526。 |
+| Claude 复跑新增/相关五文件 | 100/100 通过，0 失败。 |
+| `npm test`（Windows 原生） | 977 项，964 通过、13 失败、0 跳过；失败为 4 项 Unix 路径/权限断言及 9 项 SQLite/临时目录清理 EBUSY/ENOTEMPTY，均为既有环境限制；清理失败数量随运行波动。 |
+| Chromium | 3/3 场景通过（F1-F6 缓存说明与 SaaS 状态）；第 4 轮原 4/4 组。 |
+| `git diff --check` | 通过（workers-service.js 的 LF/CRLF 提示不影响）。 |
+| 工作区保全 | F1-F6 验证记录见 `artifacts/audit/round4/review-fixes/`；HEAD 保持 21de130。 |
+
+## 验证汇总
+
+- 第 1 轮专项回归：174/174 通过。
+- 第 2 轮专项回归：295/295 通过（Claude 复核）。
+- 第 3 轮专项回归：226/226 通过（Claude 复核）。
+- 第 4 轮专项回归：34 文件 424/424；F1-F6 后 37 文件 526/526；Claude 复跑新增/相关五文件 100/100。
+- 第 3 轮 Windows 全量：884 项，873 通过、11 项环境相关失败。
+- 第 4 轮 Windows 全量：977 项，964 通过、13 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
+- Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
+- 最终提交与推送：本轮完成后按主人要求在审查通过后提交并推送 `main`。
+
+## 环境限制
+
+本机没有已安装的 WSL 发行版和可用 Docker；Windows 原生全量回归的失败均落在 Unix 路径/权限断言及 SQLite 临时目录清理。README 要求完整回归在 Linux Node.js 24 环境运行；最终以 Linux CI 结果为准。本机检查日志与复核产物保存在工作区的 `artifacts/audit/`（由 `.gitignore` 排除）。

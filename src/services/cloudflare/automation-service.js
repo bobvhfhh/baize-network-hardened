@@ -19,7 +19,11 @@ function normalizeZone(zone = {}) {
 }
 
 function normalizeSetting(setting, definition) {
-  const value = setting?.value ?? definition.fallback;
+  if (!setting || typeof setting !== "object" || Array.isArray(setting) ||
+    !Object.hasOwn(setting, "value") || setting.value == null) {
+    throw new HttpError(502, "Cloudflare 自动优化设置返回格式异常，请稍后重试。");
+  }
+  const value = setting.value;
 
   return {
     id: definition.id,
@@ -41,6 +45,10 @@ function fallbackSetting(definition) {
 }
 
 function apiValueForDefinition(definition, value) {
+  if (typeof definition.fallback === "boolean" && typeof value !== "boolean") {
+    throw new HttpError(400, `${definition.key} 设置值必须是布尔值`);
+  }
+
   const apiValue = definition.toApi ? definition.toApi(value) : value;
 
   if (definition.validate) {
@@ -346,11 +354,10 @@ export class AutomationService {
   async applyPreset(zoneId, input = {}) {
     assertCloudflareId(zoneId, "区域 ID");
     const presetKey = String(input.preset || "").trim();
-    const preset = automationPresetDefinitions[presetKey];
-
-    if (!preset) {
+    if (!Object.hasOwn(automationPresetDefinitions, presetKey)) {
       throw new HttpError(400, "请选择优化方向");
     }
+    const preset = automationPresetDefinitions[presetKey];
 
     const updates = Object.entries(preset.settings).map(([settingId, value]) => {
       const definition = automationSettingsById.get(settingId);
@@ -363,6 +370,11 @@ export class AutomationService {
     });
     const applied = [];
     const warnings = await this.applySettingUpdates(zoneId, updates, { applied });
+
+    if (warnings.length === updates.length) {
+      throw new HttpError(502, warnings[0]);
+    }
+
     const state = await this.getState(zoneId);
 
     return {
@@ -384,9 +396,10 @@ export class AutomationService {
       : automationSettingDefinitions;
 
     const results = await Promise.allSettled(
-      definitions.map((definition) =>
-        this.cloudflareClient.get(`zones/${zoneId}/settings/${definition.id}`)
-      )
+      definitions.map(async (definition) => {
+        const payload = await this.cloudflareClient.get(`zones/${zoneId}/settings/${definition.id}`);
+        return normalizeSetting(payload?.result, definition);
+      })
     );
     const rejectedResults = results.filter((result) => result.status === "rejected");
 
@@ -401,7 +414,7 @@ export class AutomationService {
       const definition = definitions[index];
 
       if (result.status === "fulfilled") {
-        settings[definition.key] = normalizeSetting(result.value.result, definition);
+        settings[definition.key] = result.value;
         return;
       }
 

@@ -316,7 +316,8 @@ test("manages SSL settings, certificates, rulesets, and accelerated domain inven
     const originResponse = await fetch(`http://127.0.0.1:${panelPort}/api/zones/${zoneId}/origin-certificates`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ hostnames: "alpha.example", requestType: "origin-rsa" }),
+      body: JSON.stringify({ hostnames: "alpha.example", requestType: "origin-rsa",
+        csr: "-----BEGIN CERTIFICATE REQUEST-----data-----END CERTIFICATE REQUEST-----" }),
     });
     const originPayload = await originResponse.json();
     assert.equal(originResponse.status, 201);

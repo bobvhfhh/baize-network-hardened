@@ -217,3 +217,12 @@ test("JSON parsing preserves empty bodies, nested arrays and byte limits", async
   await assert.rejects(readJsonBody(request("{")),
     (error) => error.statusCode === 400 && /有效的 JSON/.test(error.message));
 });
+
+test("oversized HTTP JSON bodies return a JSON 413 response", async (t) => {
+  const panel = await startPanel(t);
+  const response = await panel.post("/api/setup/secret", { setupToken: "x".repeat(128 * 1024) });
+
+  assert.equal(response.status, 413);
+  assert.match(response.body.error, /请求体过大/);
+  assert.equal(panel.container.panelAuthService.isConfigured(), false);
+});

@@ -109,6 +109,44 @@ test("creating a missing Worker uploads the requested code and returns 201", asy
   assert.deepEqual(panel.writes().map(({ method, path }) => [method, path]), [["PUT", scriptPath()]]);
 });
 
+for (const operation of ["create", "update"]) {
+  test(`Worker ${operation} accepts a 1 MB script after JSON escaping`, async () => {
+    const panel = fixture({ existing: operation === "update" });
+    const script = `/*${"\u0001".repeat(1024 * 1024 - 4)}*/`;
+    const input = { accountId: accountA, name: workerName, script };
+    assert.equal(Buffer.byteLength(script), 1024 * 1024);
+    assert.ok(Buffer.byteLength(JSON.stringify(input)) > 6 * 1024 * 1024 - 32);
+
+    const result = await panel.controller[operation]({
+      request: requestBody(input),
+      params: { scriptName: workerName },
+      url: new URL("https://panel.test/api/workers/production-api"),
+    });
+
+    assert.equal(result.statusCode, operation === "create" ? 201 : 200);
+    assert.equal(panel.workers.get(keyFor()).script, script);
+    assert.equal(panel.writes().length, 1);
+  });
+}
+
+test("Worker requests still reject scripts larger than 1 MB before an upload", async () => {
+  const panel = fixture();
+  const script = `/*${"a".repeat(1024 * 1024 - 3)}*/`;
+
+  await assert.rejects(panel.controller.create({
+    request: requestBody({ accountId: accountA, name: workerName, script }),
+  }), (error) => error.statusCode === 413);
+  assert.deepEqual(panel.writes(), []);
+});
+
+test("Worker requests retain a finite limit for the encoded JSON body", async () => {
+  const panel = fixture();
+  const request = Readable.from([Buffer.alloc(6 * 1024 * 1024 + 32 * 1024 + 1, 32)]);
+
+  await assert.rejects(panel.controller.create({ request }), (error) => error.statusCode === 413);
+  assert.deepEqual(panel.requests, []);
+});
+
 test("creation without script code retains the default Worker template", async () => {
   const panel = fixture();
   const result = await panel.controller.create({ request: requestBody({ accountId: accountA, name: workerName }) });

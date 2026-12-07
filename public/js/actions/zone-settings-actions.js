@@ -339,12 +339,14 @@ export function createZoneSettingsActions({ renderApp }) {
   }
 
   async function updateCacheSetting(key, value) {
+    if (!Object.hasOwn(state.cacheSettings || {}, key) || state.cacheSettings[key]?.editable === false) return;
     await mutate("cache", "savingCacheSettings", (zoneId) => saveCacheSettings(zoneId, { [key]: value }), {
       apply: applyCachePayload, message: "缓存设置已保存",
     });
   }
 
   async function updateSslSetting(key, value) {
+    if (!Object.hasOwn(state.sslSettings || {}, key) || state.sslSettings[key]?.editable === false) return;
     await mutate("ssl", "savingSslSettings", (zoneId) => saveSslSettings(zoneId, { [key]: value }), {
       apply: applySslPayload, message: "SSL/TLS 设置已保存",
     });

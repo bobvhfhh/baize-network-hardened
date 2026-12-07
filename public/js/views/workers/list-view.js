@@ -33,18 +33,13 @@ export function renderWorkersToolbar() {
 }
 
 export function renderWorkersSummary() {
-  const bindingsCount = state.workersList.reduce(
-    (total, worker) => total + (Array.isArray(worker.bindings) ? worker.bindings.length : 0),
-    0
-  );
-
   return `
     <section class="workers-summary-grid">
       ${[
         ["脚本数量", state.workersList.length],
         ["自定义域", state.workersDomains.length],
         ["当前账号", accountName(activeAccountId()) || "未选择"],
-        ["绑定资源", bindingsCount],
+        ["资源绑定", "查看脚本详情"],
       ]
         .map(
           ([label, value]) => `

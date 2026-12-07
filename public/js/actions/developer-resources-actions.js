@@ -17,6 +17,7 @@ import {
 import { loadedPagesBuildConfig, pagesBuildFields } from "../pages-build-config.js";
 import { parseResourceKey } from "../resource-key.js";
 import { parseResourceValue } from "../resource-value.js";
+import { captureAccountContext, isAccountContextCurrent } from "../request-context.js";
 import { state } from "../state.js";
 import { loadedTunnelConfiguration, tunnelConfigurationNotice } from "../tunnel-config.js";
 
@@ -117,6 +118,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
   let detailActionId = 0;
   let pendingDetailRead = null;
   let modalRequestId = 0;
+  let templateCreation = null;
   const kvCursorHistory = new WeakMap();
 
   function captureScope() {
@@ -772,6 +774,9 @@ export function createDeveloperResourcesActions({ renderApp }) {
   }
 
   async function createWorkerFromTemplate(templateId) {
+    if (state.selectingCloudflareAccount ||
+        (templateCreation && isAccountContextCurrent(templateCreation))) return;
+
     const template = allTemplates().find((item) => item.id === templateId);
 
     if (!template) {
@@ -786,16 +791,26 @@ export function createDeveloperResourcesActions({ renderApp }) {
       return;
     }
 
+    const context = {
+      ...captureAccountContext(),
+      viewGeneration: state.zoneViewGeneration,
+      section: activeType(),
+    };
+    templateCreation = context;
+    const isCurrent = () => templateCreation === context && isAccountContextCurrent(context) &&
+      context.viewGeneration === state.zoneViewGeneration && context.section === activeType();
     state.workerTemplateNotice = "正在创建 Worker...";
     renderApp();
 
     try {
       await createWorker({ name: name.trim().toLowerCase(), script: template.script });
+      if (!isCurrent()) return;
       state.workerTemplateNotice = `Worker "${name}" 已创建`;
     } catch (error) {
-      state.workerTemplateNotice = error.message;
+      if (isCurrent()) state.workerTemplateNotice = error.message;
     } finally {
-      renderApp();
+      if (isCurrent()) renderApp();
+      if (templateCreation === context) templateCreation = null;
     }
   }
 

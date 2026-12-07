@@ -42,6 +42,10 @@ function fixture({ rule = original, getStatus = 200, getResult, beforeGet, befor
       if (path === `zones/${zoneId}/pagerules` && options.method === "GET") {
         return Response.json({ success: true, result: [stored], result_info: { total_pages: 1 } });
       }
+      if (path === `zones/${zoneId}/pagerules` && options.method === "POST") {
+        stored = { id: ruleId, ...structuredClone(body) };
+        return Response.json({ success: true, result: structuredClone(stored) });
+      }
       assert.equal(path, rulePath);
       if (options.method === "GET") {
         if (beforeGet) await beforeGet();
@@ -59,7 +63,7 @@ function fixture({ rule = original, getStatus = 200, getResult, beforeGet, befor
     service, controller: new PageRulesController({ pageRulesService: service }), requests,
     stored: () => structuredClone(stored),
     changeCurrent(update) { stored = { ...stored, ...structuredClone(update) }; },
-    writes: () => requests.filter(({ method }) => method === "PATCH"),
+    writes: () => requests.filter(({ method }) => method === "PATCH" || method === "POST"),
   };
 }
 
@@ -197,6 +201,28 @@ test("page-rule updates reject unknown fields and invalid explicit values before
     const api = fixture();
     await assert.rejects(api.service.updateRule(zoneId, ruleId, input), (error) => error.statusCode === 400, JSON.stringify(input));
     assert.deepEqual(api.writes(), []);
+  }
+});
+
+test("page-rule creation rejects invalid explicit HTTPS settings before any write", async () => {
+  for (const alwaysUseHttps of ["off", "unexpected", false, true, 0, null, {}, [], { toString: null }]) {
+    const api = fixture();
+    await assert.rejects(api.service.createRule(zoneId, { urlPattern: "alpha.test/*",
+      cacheLevel: "bypass", alwaysUseHttps }), { statusCode: 400 }, JSON.stringify(alwaysUseHttps));
+    assert.deepEqual(api.writes(), []);
+  }
+});
+
+test("page-rule creation retains omitted, empty and enabled HTTPS behavior", async () => {
+  for (const [extra, actions] of [
+    [{ cacheLevel: "bypass" }, [{ id: "cache_level", value: "bypass" }]],
+    [{ cacheLevel: "bypass", alwaysUseHttps: "" }, [{ id: "cache_level", value: "bypass" }]],
+    [{ alwaysUseHttps: "on" }, [{ id: "always_use_https" }]],
+  ]) {
+    const api = fixture();
+    const created = await api.service.createRule(zoneId, { urlPattern: "alpha.test/*", ...extra });
+    assert.deepEqual(created.actions, actions);
+    assert.deepEqual(api.writes()[0].body.actions, actions);
   }
 });
 

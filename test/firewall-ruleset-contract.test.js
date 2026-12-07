@@ -68,7 +68,7 @@ test("a write that cannot be verified reports the uncertainty without guessing a
   });
   const uncertain = { statusCode: 502, message: /先刷新/ };
   await assert.rejects(api.createRulesetRule(zone, input), uncertain);
-  await assert.rejects(api.updateRulesetRule(zone, rulesetId, createdId, input), uncertain);
+  await assert.rejects(api.updateRulesetRule(zone, rulesetId, createdId, { ...input, phase }), uncertain);
   const wrongRuleset = service({
     async get() { return { result: ruleset() }; },
     async post(path, body) { return { result: { ...ruleset([{ ...body, id: createdId }]), id: "different" } }; },

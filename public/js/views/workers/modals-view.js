@@ -129,7 +129,7 @@ export function renderDeleteWorkerModal() {
         <div class="workers-dialog-header">
           <div>
             <h2 id="worker-delete-title">确认删除 Worker</h2>
-            <p>此操作将永久删除 Worker 及其相关的路由和 DNS 记录。请输入 Worker 名称确认删除。</p>
+            <p>此操作将删除 Worker 脚本。请先在域名管理中核对关联路由，并输入 Worker 名称确认删除。</p>
           </div>
           <button class="workers-dialog-close workers-modal-close" type="button" aria-label="关闭">
             ${icon("x")}

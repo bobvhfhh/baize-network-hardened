@@ -7,6 +7,7 @@ import { createHistoryActions } from "../public/js/actions/history-actions.js";
 import { createSpeedActions } from "../public/js/actions/speed-actions.js";
 import { routeToZone } from "../public/js/router.js";
 import { resetCloudflareAccountData, state } from "../public/js/state.js";
+import { renderSpeedView } from "../public/js/views/speed-view.js";
 
 const zoneA = { id: "a".repeat(32), name: "alpha.test" };
 const zoneB = { id: "b".repeat(32), name: "beta.test" };
@@ -164,6 +165,24 @@ test("speed: the request and completed summary use the submitted form snapshot",
   assert.equal(state.speedForm.accessDomain, formA.accessDomain);
   assert.equal(state.speedStep, "complete");
 });
+
+for (const [label, customHostname, expected] of [
+  ["missing hostname", undefined, "待确认"], ["missing status", {}, "待确认"],
+  ["empty status", { status: "" }, "待确认"],
+  ["pending", { status: "pending" }, "pending"], ["active", { status: "active" }, "active"],
+]) {
+  test(`speed: completed SaaS state reflects ${label}`, async (t) => {
+    const browser = setup(t);
+    const pending = browser.speed.startSpeedDeploy();
+    browser.requests[0].reply({ deployment: { customHostname } });
+    await pending;
+    assert.equal(state.speedAcceleratedDomains[0].status, expected);
+    const app = { innerHTML: "" };
+    setGlobal(t, "document", { querySelector: () => app });
+    renderSpeedView();
+    assert.match(app.innerHTML, new RegExp(`SaaS 主机状态：[\\s\\S]*?<strong>${expected}</strong>`));
+  });
+}
 
 test("speed: duplicate deploys and returning to the form do not release an outstanding target write", async (t) => {
   const browser = setup(t);

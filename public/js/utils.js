@@ -10,7 +10,7 @@ export function escapeHtml(value) {
 }
 
 export function statusLabel(status) {
-  return statusText[status] || status || "未知";
+  return Object.hasOwn(statusText, status) ? statusText[status] : status || "未知";
 }
 
 export function planLabel(zone) {
@@ -22,7 +22,7 @@ export function ttlLabel(ttl) {
 }
 
 export function getTypeHint(type) {
-  return recordTypeHints[type] || recordTypeHints.A;
+  return Object.hasOwn(recordTypeHints, type) ? recordTypeHints[type] : recordTypeHints.A;
 }
 
 export function topbarTitle(view, section = "dns", mainSection = "domain") {

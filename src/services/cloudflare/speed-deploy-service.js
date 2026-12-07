@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
 
@@ -50,6 +52,10 @@ function normalizeCacheTtl(value) {
     throw new HttpError(400, "缓存时间必须是非负整数");
   }
 
+  if (cacheTtl !== 0) {
+    throw new HttpError(400, "SaaS 加速不支持设置缓存时间，请在域名缓存设置或页面规则中配置。");
+  }
+
   return cacheTtl;
 }
 
@@ -96,6 +102,11 @@ function isManagedAccessRecord(record, config) {
 }
 
 function normalizeCustomHostname(hostname) {
+  if (!hostname || typeof hostname !== "object" || Array.isArray(hostname) ||
+      typeof hostname.id !== "string" || !hostname.id.trim() ||
+      typeof hostname.hostname !== "string" || !hostname.hostname.trim()) {
+    throw new HttpError(502, "Cloudflare 自定义主机名返回格式异常。");
+  }
   return {
     id: hostname.id,
     hostname: hostname.hostname,
@@ -140,14 +151,55 @@ function customHostnameUpdateBody(config) {
   return body;
 }
 
+function assertRestorableCustomHostname(hostname) {
+  if (!hostname) return;
+  if (typeof hostname.custom_origin_server !== "string" || !hostname.custom_origin_server.trim() ||
+      !hostname.ssl || typeof hostname.ssl !== "object" || Array.isArray(hostname.ssl) ||
+      typeof hostname.ssl.method !== "string" || !hostname.ssl.method ||
+      typeof hostname.ssl.type !== "string" || !hostname.ssl.type ||
+      !hostname.ssl.settings || typeof hostname.ssl.settings !== "object" || Array.isArray(hostname.ssl.settings) ||
+      typeof hostname.ssl.settings.min_tls_version !== "string" || !hostname.ssl.settings.min_tls_version) {
+    throw new HttpError(502, "现有自定义主机名缺少可恢复的源站或 SSL 配置，已停止部署。请先在 Cloudflare 核对该主机名。");
+  }
+}
+
+function customHostnameConfiguration(hostname) {
+  const ssl = {};
+  for (const key of ["method", "type", "settings"]) {
+    if (Object.hasOwn(hostname.ssl || {}, key)) ssl[key] = hostname.ssl[key];
+  }
+  return { custom_origin_server: hostname.custom_origin_server, ssl };
+}
+
 export class SpeedDeployService {
   constructor({ cloudflareClient, dnsRecordsService }) {
     this.cloudflareClient = cloudflareClient;
     this.dnsRecordsService = dnsRecordsService;
+    this.zoneMutationLocks = new Map();
+  }
+
+  async withZoneMutation(zoneId, operation) {
+    const key = zoneId.toLowerCase();
+    const previous = this.zoneMutationLocks.get(key);
+    let release;
+    const current = new Promise((resolve) => { release = resolve; });
+    this.zoneMutationLocks.set(key, current);
+    if (previous) await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.zoneMutationLocks.get(key) === current) this.zoneMutationLocks.delete(key);
+    }
   }
 
   async deploy(zoneId, input) {
     const config = normalizeDeployInput(zoneId, input);
+    return this.withZoneMutation(zoneId, () => this.deployConfiguration(config));
+  }
+
+  async deployConfiguration(config) {
+    const zoneId = config.zoneId;
     const [zonePayload, records] = await Promise.all([
       this.cloudflareClient.get(`zones/${zoneId}`),
       this.dnsRecordsService.listRecords(config.zoneId),
@@ -160,10 +212,62 @@ export class SpeedDeployService {
     this.assertSourceDnsRecord(config, records);
     const fallbackRecord = this.assertFallbackDnsRecord(config, records);
     const existingHostname = await this.findCustomHostname(config.zoneId, config.accessDomain);
-    const accessRecord = await this.ensureAccessDnsRecord(config, records);
-    const sslSetting = await this.setStrictSsl(config);
-    const fallbackOrigin = await this.setFallbackOrigin(config);
-    const customHostname = await this.ensureCustomHostname(config, existingHostname);
+    const accessRecords = records.filter((record) => record.name === config.accessDomain);
+    if (accessRecords.length > 1) {
+      throw new HttpError(409, `${config.accessDomain} 存在多条解析，请先清理后再执行一键加速`);
+    }
+    const [existingAccess] = accessRecords;
+    if (existingAccess && existingAccess.type !== "CNAME") {
+      throw new HttpError(409, "访问域名已有非 CNAME 解析，请先核对并清理冲突记录。");
+    }
+    assertRestorableCustomHostname(existingHostname);
+    const [sslBefore, fallbackBefore] = await Promise.all([
+      this.cloudflareClient.get(`zones/${zoneId}/settings/ssl`).then((payload) => {
+        if (!payload.result || typeof payload.result.value !== "string" ||
+            !["off", "flexible", "full", "strict", "origin_pull"].includes(payload.result.value)) {
+          throw new HttpError(502, "Cloudflare SSL 状态返回格式异常，已停止加速部署。");
+        }
+        return payload.result;
+      }),
+      this.getFallbackOrigin(zoneId).catch((error) => {
+        if (error.statusCode === 404) return { origin: "" };
+        throw error;
+      }),
+    ]);
+    const rollback = [];
+    let accessRecord, sslSetting, fallbackOrigin, customHostname;
+    try {
+      if (existingAccess && (!isManagedAccessRecord(existingAccess, config) || existingAccess.proxied !== false)) {
+        rollback.push(["DNS", () => this.dnsRecordsService.updateRecord(zoneId, existingAccess.id, existingAccess)]);
+      }
+      if (!existingAccess) {
+        rollback.push(["DNS", () => this.removeCreatedAccessDnsRecord(config, accessRecord)]);
+      }
+      accessRecord = await this.ensureAccessDnsRecord(config, existingAccess);
+      if (sslBefore.value !== "strict") {
+        rollback.push(["SSL", () => this.cloudflareClient.patch(`zones/${zoneId}/settings/ssl`, { value: sslBefore.value })]);
+      }
+      sslSetting = await this.setStrictSsl(config);
+      if (fallbackBefore.origin !== config.fallbackOrigin) {
+        rollback.push(["SaaS 回退源", () => fallbackBefore.origin
+          ? this.cloudflareClient.put(`zones/${zoneId}/custom_hostnames/fallback_origin`, { origin: fallbackBefore.origin })
+          : this.cloudflareClient.deleteAny(`zones/${zoneId}/custom_hostnames/fallback_origin`).catch((error) => {
+            if (error.statusCode !== 404) throw error;
+          })]);
+      }
+      fallbackOrigin = await this.setFallbackOrigin(config);
+      rollback.push(["SaaS 自定义主机名", () => this.restoreCustomHostname(config, existingHostname)]);
+      customHostname = await this.ensureCustomHostname(config, existingHostname);
+    } catch (error) {
+      const failures = [];
+      for (const [label, restore] of rollback.reverse()) {
+        try { await restore(); } catch (restoreError) { failures.push(label + "：" + restoreError.message); }
+      }
+      if (failures.length) {
+        throw new HttpError(error.statusCode || 502, error.message + "；以下配置恢复失败，请核对：" + failures.join("；"));
+      }
+      throw error;
+    }
 
     return {
       accessRecord,
@@ -244,6 +348,10 @@ export class SpeedDeployService {
   async deleteManagedDomain(zoneId, accessDomain) {
     assertCloudflareId(zoneId, "区域 ID");
     const hostname = speedDomainIdentity(accessDomain);
+    return this.withZoneMutation(zoneId, () => this.deleteDomainResources(zoneId, hostname));
+  }
+
+  async deleteDomainResources(zoneId, hostname) {
     const [records, customHostname] = await Promise.all([
       this.dnsRecordsService.listRecords(zoneId),
       this.findCustomHostname(zoneId, hostname).catch((error) => {
@@ -301,18 +409,7 @@ export class SpeedDeployService {
     }
   }
 
-  async ensureAccessDnsRecord(config, records) {
-    const existingRecords = records.filter(
-      (record) => record.name === config.accessDomain
-    );
-
-    if (existingRecords.length > 1) {
-      throw new HttpError(
-        409,
-        `${config.accessDomain} 存在多条解析，请先清理后再执行一键加速`
-      );
-    }
-
+  async ensureAccessDnsRecord(config, record) {
     const recordBody = {
       type: "CNAME",
       name: config.accessDomain,
@@ -322,9 +419,7 @@ export class SpeedDeployService {
       comment: accessDomainComment,
     };
 
-    if (existingRecords.length === 1) {
-      const [record] = existingRecords;
-
+    if (record) {
       if (isManagedAccessRecord(record, config) && record.proxied === false) {
         return record;
       }
@@ -337,6 +432,44 @@ export class SpeedDeployService {
     }
 
     return this.dnsRecordsService.createRecord(config.zoneId, recordBody);
+  }
+
+  async removeCreatedAccessDnsRecord(config, accessRecord) {
+    if (accessRecord?.id) {
+      await this.dnsRecordsService.deleteRecord(config.zoneId, accessRecord.id);
+      return;
+    }
+    const records = (await this.dnsRecordsService.listRecords(config.zoneId))
+      .filter((record) => record.name === config.accessDomain);
+    if (records.some((record) => !isManagedAccessRecord(record, config))) {
+      throw new HttpError(409, `${config.accessDomain} 的 DNS 已发生变化，无法确认待清理的记录`);
+    }
+    for (const record of records) {
+      await this.dnsRecordsService.deleteRecord(config.zoneId, record.id);
+    }
+  }
+
+  async restoreCustomHostname(config, before) {
+    const current = await this.findCustomHostname(config.zoneId, config.accessDomain);
+    if (!before) {
+      if (current) {
+        await this.cloudflareClient.deleteAny(`zones/${config.zoneId}/custom_hostnames/${current.id}`);
+      }
+      return;
+    }
+    if (current?.id !== before.id) {
+      throw new HttpError(409, `${config.accessDomain} 的自定义主机名已发生变化，无法恢复原配置`);
+    }
+    const configuration = customHostnameConfiguration(before);
+    if (isDeepStrictEqual(customHostnameConfiguration(current), configuration)) return;
+    const payload = await this.cloudflareClient.patch(
+      `zones/${config.zoneId}/custom_hostnames/${before.id}`, configuration
+    );
+    normalizeCustomHostname(payload.result);
+    if (payload.result.id !== before.id || payload.result.hostname !== before.hostname ||
+        !isDeepStrictEqual(customHostnameConfiguration(payload.result), configuration)) {
+      throw new HttpError(502, "Cloudflare 自定义主机名恢复结果与原配置不一致。");
+    }
   }
 
   assertFallbackDnsRecord(config, records) {
@@ -374,6 +507,11 @@ export class SpeedDeployService {
       `zones/${zoneId}/custom_hostnames/fallback_origin`
     );
 
+    if (!payload.result || typeof payload.result !== "object" || Array.isArray(payload.result) ||
+        typeof payload.result.origin !== "string") {
+      throw new HttpError(502, "Cloudflare SaaS 回退源返回格式异常。");
+    }
+
     return {
       origin: payload.result?.origin || "",
       status: payload.result?.status || "unknown",
@@ -403,7 +541,7 @@ export class SpeedDeployService {
         customHostnameUpdateBody(config)
       );
 
-      return normalizeCustomHostname(payload.result || existingHostname);
+      return normalizeCustomHostname(payload.result);
     }
 
     const payload = await this.cloudflareClient.post(
@@ -411,7 +549,7 @@ export class SpeedDeployService {
       body
     );
 
-    return normalizeCustomHostname(payload.result || body);
+    return normalizeCustomHostname(payload.result);
   }
 
   async findCustomHostname(zoneId, hostname) {
@@ -448,6 +586,7 @@ export class SpeedDeployService {
         throw new HttpError(502, "Cloudflare API 返回自定义主机名格式异常");
       }
 
+      for (const hostname of payload.result) normalizeCustomHostname(hostname);
       hostnames.push(...payload.result);
 
       const pageCount = Number(payload.result_info?.total_pages);

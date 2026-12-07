@@ -323,7 +323,7 @@ test("manages developer platform resources through Cloudflare APIs", async () =>
       );
       const listPayload = await listResponse.json();
 
-      assert.equal(listResponse.status, 200);
+      assert.equal(listResponse.status, 200, type + ": " + JSON.stringify(listPayload));
       assert.equal(listPayload.resources.accountId, accountId);
       assert.equal(listPayload.resources.type, type);
       assert.equal(listPayload.resources.items.length, 1);

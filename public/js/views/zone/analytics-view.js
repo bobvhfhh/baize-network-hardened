@@ -37,7 +37,7 @@ function formatPercent(value) {
 }
 
 function rangeLabel() {
-  return rangeLabels[state.analyticsRange] || rangeLabels["7d"];
+  return Object.hasOwn(rangeLabels, state.analyticsRange) ? rangeLabels[state.analyticsRange] : rangeLabels["7d"];
 }
 
 function totals() {

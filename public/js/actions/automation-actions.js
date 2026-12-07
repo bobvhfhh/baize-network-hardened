@@ -22,15 +22,12 @@ function readSettingValue(key) {
   return state.automationState?.settings?.[key]?.value;
 }
 
-function applyAutomationPayload(payload) {
-  state.automationState = payload || null;
-}
-
 export function createAutomationActions({ renderApp }) {
   let loadSequence = 0;
   let zoneGeneration = 0;
   let loadedScope = null;
   let pendingWrite = null;
+  let previousSecurityLevel = null;
 
   function captureScope() {
     return {
@@ -47,6 +44,17 @@ export function createAutomationActions({ renderApp }) {
       state.mainSection === "automation" && state.view === "domains";
   }
 
+  function applyAutomationPayload(payload) {
+    const securityLevel = payload?.settings?.securityLevel?.value;
+    if (securityLevel && securityLevel !== "under_attack") {
+      previousSecurityLevel = { scope: captureScope(), value: securityLevel };
+    }
+    if (securityLevel === "under_attack" && previousSecurityLevel && isCurrent(previousSecurityLevel.scope)) {
+      payload = { ...payload, lastSecurityLevel: previousSecurityLevel.value };
+    }
+    state.automationState = payload || null;
+  }
+
   function currentWrite() {
     return pendingWrite && isCurrent(pendingWrite.scope) ? pendingWrite : null;
   }
@@ -55,7 +63,8 @@ export function createAutomationActions({ renderApp }) {
     const scope = captureScope();
 
     if (!scope.zoneId || !isCurrent(scope) || state.automationLoading || currentWrite() ||
-      !loadedScope || !isCurrent(loadedScope) || !state.automationState) {
+      !loadedScope || !isCurrent(loadedScope) || !state.automationState ||
+      state.automationState.settings?.[key]?.editable === false) {
       return null;
     }
 
@@ -247,7 +256,7 @@ export function createAutomationActions({ renderApp }) {
     const part = input.dataset.automationMinify;
     const current = readSettingValue("minify") || { html: true, css: true, js: true };
 
-    if (!part || !(part in current)) {
+    if (!["html", "css", "js"].includes(part)) {
       return;
     }
 

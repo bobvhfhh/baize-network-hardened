@@ -12,7 +12,7 @@ const cacheSettingDefinitions = [
     id: "browser_cache_ttl",
     key: "browserCacheTtl",
     fallback: 14400,
-    values: new Set([0, 1800, 3600, 7200, 14400, 28800, 43200, 86400, 604800, 2678400]),
+    values: new Set([0, 1800, 3600, 7200, 14400, 28800, 43200, 86400, 604800, 2678400, 31_536_000]),
   },
   {
     id: "development_mode",
@@ -45,7 +45,11 @@ const cacheSettingsByKey = new Map(
 );
 
 function normalizeSetting(setting, definition) {
-  const value = setting?.value ?? definition.fallback;
+  if (!setting || typeof setting !== "object" || Array.isArray(setting) ||
+    !Object.hasOwn(setting, "value") || setting.value == null) {
+    throw new HttpError(502, "Cloudflare 缓存设置返回格式异常，请稍后重试。");
+  }
+  const value = setting.value;
 
   return {
     id: definition.id,
@@ -146,9 +150,10 @@ export class CacheSettingsService {
     assertCloudflareId(zoneId, "区域 ID");
 
     const results = await Promise.allSettled(
-      cacheSettingDefinitions.map((definition) =>
-        this.cloudflareClient.get(`zones/${zoneId}/settings/${definition.id}`)
-      )
+      cacheSettingDefinitions.map(async (definition) => {
+        const payload = await this.cloudflareClient.get(`zones/${zoneId}/settings/${definition.id}`);
+        return normalizeSetting(payload?.result, definition);
+      })
     );
 
     const rejectedResults = results.filter((result) => result.status === "rejected");
@@ -164,7 +169,7 @@ export class CacheSettingsService {
       const definition = cacheSettingDefinitions[index];
 
       if (result.status === "fulfilled") {
-        settings[definition.key] = normalizeSetting(result.value.result, definition);
+        settings[definition.key] = result.value;
         return;
       }
 
@@ -179,11 +184,16 @@ export class CacheSettingsService {
     assertCloudflareId(zoneId, "区域 ID");
     const updates = normalizeCacheInput(input);
 
-    await Promise.all(
+    const results = await Promise.allSettled(
       updates.map(({ definition, value }) =>
         this.cloudflareClient.patch(`zones/${zoneId}/settings/${definition.id}`, { value })
       )
     );
+    const failure = results.find((result) => result.status === "rejected");
+
+    if (failure) {
+      throw failure.reason;
+    }
 
     return this.getSettings(zoneId);
   }

@@ -116,7 +116,8 @@ function renderWarnings() {
 
 export function renderCertificatesSettingsView() {
   const zone = state.selectedZone || { name: "Loading" };
-  const universalEnabled = state.universalSsl?.enabled !== false;
+  const universalKnown = typeof state.universalSsl?.enabled === "boolean";
+  const universalEnabled = state.universalSsl?.enabled === true;
 
   return `
     <div class="certificates-page">
@@ -193,12 +194,12 @@ export function renderCertificatesSettingsView() {
             <div class="certificate-universal-row">
               <span>Cloudflare Universal SSL</span>
               <strong class="${universalEnabled ? "enabled" : "disabled"}">
-                ${universalEnabled ? "● 已激活" : "● 未激活"}
+                ${!universalKnown ? "● 状态未知" : universalEnabled ? "● 已激活" : "● 未激活"}
               </strong>
             </div>
 
             <div class="certificate-universal-note">
-              <p>您的域名已自动启用 Cloudflare Universal SSL，提供免费的 HTTPS 加密。</p>
+              <p>Cloudflare Universal SSL 为域名提供免费的 HTTPS 加密，当前状态以读取结果为准。</p>
               <ul>
                 <li>自动颁发和续期</li>
                 <li>支持 TLS 1.2 和 TLS 1.3</li>
@@ -226,12 +227,15 @@ export function renderCertificatesSettingsView() {
               </label>
               <label>
                 <span>有效期（天）</span>
-                <input name="requestedValidity" type="number" min="7" max="5475" value="5475" ${certificatesBusy() ? "disabled" : ""} />
+                <select name="requestedValidity" ${certificatesBusy() ? "disabled" : ""}>
+                  ${[7, 30, 90, 365, 730, 1095, 5475].map((days) => '<option value="' + days + '"' + (days === 5475 ? ' selected' : '') + '>' + days + ' 天</option>').join("")}
+                </select>
               </label>
             </div>
             <label>
-              <span>CSR（可选）</span>
-              <textarea class="short" name="csr" placeholder="留空则由 Cloudflare 生成证书请求" ${certificatesBusy() ? "disabled" : ""}></textarea>
+              <span>CSR（证书签名请求）</span>
+              <textarea class="short" name="csr" placeholder="-----BEGIN CERTIFICATE REQUEST-----" required ${certificatesBusy() ? "disabled" : ""}></textarea>
+              <small>请在源站生成 CSR，并在源站保存对应私钥。</small>
             </label>
             <button class="secondary-button certificate-upload-button" type="submit" ${certificatesBusy() ? "disabled" : ""}>
               ${state.savingCertificate ? "处理中..." : "创建 Origin CA"}

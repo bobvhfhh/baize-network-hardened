@@ -28,6 +28,12 @@ function quoteExpressionValue(value) {
 }
 
 function normalizeFirewallRule(rule) {
+  if (!rule || typeof rule !== "object" || Array.isArray(rule) || !hasResourceId(rule.id) ||
+      typeof rule.action !== "string" || !rule.action ||
+      !rule.filter || typeof rule.filter !== "object" || Array.isArray(rule.filter) ||
+      typeof rule.filter.expression !== "string" || !rule.filter.expression.trim()) {
+    throw new HttpError(502, "Cloudflare 防火墙规则返回格式异常，请刷新后重试。");
+  }
   const filter = rule.filter || {};
 
   return {
@@ -46,6 +52,11 @@ function normalizeFirewallRule(rule) {
 }
 
 function normalizeRulesetRule(rule = {}, ruleset = {}) {
+  if (!rule || typeof rule !== "object" || Array.isArray(rule) || !hasResourceId(rule.id) ||
+      typeof rule.action !== "string" || !rule.action ||
+      typeof rule.expression !== "string" || !rule.expression.trim()) {
+    throw new HttpError(502, "Cloudflare Ruleset 规则返回格式异常，请刷新后重试。");
+  }
   return {
     id: rule.id || "",
     rulesetId: ruleset.id || rule.ruleset_id || "",
@@ -112,6 +123,10 @@ function writtenRulesetRule(result, phase, rulesetId, matches) {
 }
 
 function normalizeRulesetRuleInput(input = {}, phase = "http_request_firewall_custom") {
+  if (input.enabled !== undefined && typeof input.enabled !== "boolean") {
+    throw new HttpError(400, "Ruleset 启用状态必须是布尔值");
+  }
+
   const action = String(input.action || "block").trim();
   const expression = String(input.expression || input.target || "").trim();
   const description = String(input.description || "").trim();
@@ -191,6 +206,10 @@ function buildExpression(type, target) {
 }
 
 function normalizeInput(input = {}, { defaultPaused = false } = {}) {
+  if (input.paused !== undefined && typeof input.paused !== "boolean") {
+    throw new HttpError(400, "防火墙暂停状态必须是布尔值");
+  }
+
   const type = String(input.type || "").trim();
   const action = String(input.action || "").trim();
   const target = String(input.target || "").trim();
@@ -388,6 +407,9 @@ export class FirewallRulesService {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareResourceId(rulesetId, "Ruleset ID");
     assertCloudflareResourceId(ruleId, "Ruleset 规则 ID");
+    if (typeof input.phase !== "string" || !input.phase.trim()) {
+      throw new HttpError(400, "更新 Ruleset 规则时必须提供阶段 phase");
+    }
     const phase = normalizeRulesetPhase(input);
     const payload = await this.cloudflareClient.patch(
       `zones/${zoneId}/rulesets/${rulesetId}/rules/${ruleId}`,

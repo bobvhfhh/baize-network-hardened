@@ -161,6 +161,7 @@ export const browserCacheTtlOptions = [
   ["86400", "1 天"],
   ["604800", "1 周"],
   ["2678400", "1 个月"],
+  ["31536000", "1 年"],
 ];
 
 export const firewallRuleTypes = [
@@ -295,7 +296,6 @@ export const pageRuleSslModes = [
 export const pageRuleToggleOptions = [
   ["", "不设置"],
   ["on", "开启"],
-  ["off", "关闭"],
 ];
 
 export const pageRuleForwardingTypes = [

@@ -35,6 +35,7 @@ function assertResourceName(value, label, { r2 = false } = {}) {
 }
 
 function normalizeAccount(account = {}) {
+  assertResourceItem(account, account?.id);
   return {
     id: account.id || "",
     name: account.name || account.id || "Cloudflare Account",
@@ -157,6 +158,11 @@ function normalizePagesDomain(domain = {}) {
 }
 
 function normalizeD1QueryResult(result = {}) {
+  if (!result || typeof result !== "object" || Array.isArray(result) ||
+      result.success !== true || !Array.isArray(result.results) ||
+      result.results.some((row) => !row || typeof row !== "object" || Array.isArray(row))) {
+    throw new HttpError(502, "Cloudflare D1 查询结果返回格式异常。");
+  }
   return {
     success: result.success !== false,
     meta: result.meta || {},
@@ -166,6 +172,7 @@ function normalizeD1QueryResult(result = {}) {
 }
 
 function normalizeR2Object(object = {}) {
+  assertResourceItem(object, object?.key || object?.name, { allowWhitespace: true });
   return {
     key: object.key || object.name || "",
     size: object.size || 0,
@@ -177,6 +184,7 @@ function normalizeR2Object(object = {}) {
 }
 
 function normalizeKvKey(key = {}) {
+  assertResourceItem(key, key?.name, { allowWhitespace: true });
   return {
     name: key.name || "",
     expiration: key.expiration || null,
@@ -206,7 +214,31 @@ function normalizePagesBuildConfig(project) {
   return normalized;
 }
 
+function assertResourceItem(item, id, { allowWhitespace = false } = {}) {
+  if (!item || typeof item !== "object" || Array.isArray(item) ||
+      typeof id !== "string" || !(allowWhitespace ? id : id.trim())) {
+    throw new HttpError(502, "Cloudflare 资源返回格式异常，请刷新后重试。");
+  }
+}
+
+function decodeResourceId(resourceId) {
+  try {
+    return decodeURIComponent(String(resourceId || ""));
+  } catch {
+    throw new HttpError(400, "资源 ID 的 URL 编码无效");
+  }
+}
+
+function assertPagesName(value) {
+  const name = assertResourceName(value, "Pages 项目名称");
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+    throw new HttpError(400, "Pages 项目名称只能包含小写字母、数字和连字符");
+  }
+  return name;
+}
+
 function normalizePagesProject(project = {}) {
+  assertResourceItem(project, project?.name || project?.id);
   const deployment = project.latest_deployment || project.canonical_deployment || {};
 
   return {
@@ -228,6 +260,7 @@ function normalizePagesProject(project = {}) {
 }
 
 function normalizeD1Database(database = {}) {
+  assertResourceItem(database, database?.uuid || database?.id);
   return {
     id: database.uuid || database.id || "",
     name: database.name || database.uuid || database.id || "",
@@ -245,6 +278,7 @@ function normalizeD1Database(database = {}) {
 }
 
 function normalizeR2Bucket(bucket = {}) {
+  assertResourceItem(bucket, bucket?.name);
   return {
     id: bucket.name || "",
     name: bucket.name || "",
@@ -262,6 +296,7 @@ function normalizeR2Bucket(bucket = {}) {
 }
 
 function normalizeKvNamespace(namespace = {}) {
+  assertResourceItem(namespace, namespace?.id);
   return {
     id: namespace.id || "",
     name: namespace.title || namespace.id || "",
@@ -279,6 +314,7 @@ function normalizeKvNamespace(namespace = {}) {
 }
 
 function normalizeTunnel(tunnel = {}) {
+  assertResourceItem(tunnel, tunnel?.id);
   const activeConnections = Array.isArray(tunnel.connections)
     ? tunnel.connections.filter((connection) => !connection.is_pending_reconnect).length
     : 0;
@@ -310,14 +346,14 @@ const definitions = {
     normalize: normalizePagesProject,
     listKeys: [],
     createBody(input) {
-      const name = assertResourceName(input.name, "Pages 项目名称");
+      const name = assertPagesName(input.name);
       return {
         name,
         production_branch: String(input.productionBranch || "main").trim() || "main",
       };
     },
     normalizeId(id) {
-      return assertResourceName(id, "Pages 项目名称");
+      return assertPagesName(id);
     },
     createMethod: "post",
   },
@@ -535,13 +571,13 @@ export class DeveloperResourcesService {
     const payload = await this.cloudflareClient[definition.createMethod](path, body, {
       sensitive: resourceType === "tunnels",
     });
-    const result = payload.result?.bucket || payload.result || { ...body, name: input.name };
+    const result = payload.result?.bucket || payload.result;
     const normalized = definition.normalize(result);
 
     return {
       accountId: resolved.accountId,
       type: resourceType,
-      item: normalized.id ? normalized : definition.normalize({ ...body, name: input.name }),
+      item: normalized,
     };
   }
 
@@ -549,7 +585,7 @@ export class DeveloperResourcesService {
     const resourceType = assertResourceType(type);
     const definition = definitions[resourceType];
     const resolved = await this.resolveAccountId(accountId);
-    const normalizedId = definition.normalizeId(decodeURIComponent(String(resourceId || "")));
+    const normalizedId = definition.normalizeId(decodeResourceId(resourceId));
 
     await this.cloudflareClient.deleteAny(
       definition.deletePath(resolved.accountId, normalizedId)
@@ -562,7 +598,7 @@ export class DeveloperResourcesService {
     const resourceType = assertResourceType(type);
     const definition = definitions[resourceType];
     const resolved = await this.resolveAccountId(accountId);
-    const id = definition.normalizeId(decodeURIComponent(String(resourceId || "")));
+    const id = definition.normalizeId(decodeResourceId(resourceId));
     const warnings = [];
     const detail = {
       accountId: resolved.accountId,
@@ -729,6 +765,9 @@ export class DeveloperResourcesService {
       }
     );
     const results = Array.isArray(payload.result) ? payload.result : [payload.result || {}];
+    if (results.length === 0) {
+      throw new HttpError(502, "Cloudflare D1 查询结果返回格式异常。");
+    }
 
     return {
       accountId: resolved.accountId,
@@ -753,21 +792,17 @@ export class DeveloperResourcesService {
       `accounts/${accountId}/r2/buckets/${normalizedBucketName}`
     );
 
-    return normalizeR2Bucket(payload.result || { name: normalizedBucketName });
+    return normalizeR2Bucket(payload.result);
   }
 
   async listR2Objects(accountId, bucketName, options = {}) {
     const normalizedBucketName = definitions.r2.normalizeId(bucketName);
-    const payload = await this.cloudflareClient.get(
-      `accounts/${accountId}/r2/buckets/${normalizedBucketName}/objects`,
-      {
-        prefix: options.prefix,
-        delimiter: options.delimiter,
-        cursor: options.cursor,
-        per_page: options.perPage || 50,
-      }
-    );
-    const objects = listFromPayload(payload, ["objects"]) || [];
+    const objects = await this.listResourceItems({
+      listPath: () => `accounts/${accountId}/r2/buckets/${normalizedBucketName}/objects`,
+      listKeys: ["objects"],
+      listQuery: { prefix: options.prefix, delimiter: options.delimiter },
+      perPage: options.perPage || 50,
+    }, accountId);
 
     return objects.map(normalizeR2Object);
   }
@@ -818,7 +853,7 @@ export class DeveloperResourcesService {
       `accounts/${accountId}/storage/kv/namespaces/${namespaceId}`
     );
 
-    return normalizeKvNamespace(payload.result || { id: namespaceId });
+    return normalizeKvNamespace(payload.result);
   }
 
   async listKvKeys(accountId, namespaceId, options = {}) {
@@ -919,7 +954,7 @@ export class DeveloperResourcesService {
     assertCloudflareResourceId(tunnelId, "Tunnel ID");
     const payload = await this.cloudflareClient.get(`accounts/${accountId}/cfd_tunnel/${tunnelId}`);
 
-    return normalizeTunnel(payload.result || { id: tunnelId });
+    return normalizeTunnel(payload.result);
   }
 
   async getTunnelConfiguration(accountId, tunnelId) {

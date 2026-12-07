@@ -8,6 +8,12 @@ const rangeDays = {
   "30d": 30,
 };
 
+function isValidDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 export function createAnalyticsActions({ renderApp }) {
   let requestId = 0;
 
@@ -20,9 +26,9 @@ export function createAnalyticsActions({ renderApp }) {
 
     const currentRequest = ++requestId;
     const isCurrent = () => currentRequest === requestId && isZoneContextCurrent(context);
-    const selectedRange = rangeDays[range] || range === "custom" ? range : "7d";
+    const selectedRange = Object.hasOwn(rangeDays, range) || range === "custom" ? range : "7d";
     const query = {
-      days: rangeDays[selectedRange] || 7,
+      days: selectedRange === "custom" ? 7 : rangeDays[selectedRange],
       startDate: state.analyticsStartDate,
       endDate: state.analyticsEndDate,
     };
@@ -55,9 +61,18 @@ export function createAnalyticsActions({ renderApp }) {
     event.preventDefault();
     const form = document.querySelector("#analytics-range-form");
     const formData = form ? new FormData(form) : new FormData();
+    const startDate = String(formData.get("startDate") || "").trim();
+    const endDate = String(formData.get("endDate") || "").trim();
+
+    if (!isValidDate(startDate) || !isValidDate(endDate)) {
+      state.analyticsError = "请同时提供有效的统计开始日期和结束日期，格式为 YYYY-MM-DD";
+      renderApp();
+      return;
+    }
+
     state.analyticsRange = "custom";
-    state.analyticsStartDate = String(formData.get("startDate") || "").trim();
-    state.analyticsEndDate = String(formData.get("endDate") || "").trim();
+    state.analyticsStartDate = startDate;
+    state.analyticsEndDate = endDate;
     await loadZoneAnalytics("custom");
   }
 

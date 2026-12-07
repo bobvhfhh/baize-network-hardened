@@ -1,7 +1,8 @@
 import { HttpError } from "../lib/http-error.js";
 import { readJsonBody } from "../lib/request-body.js";
 
-const maxWorkerJsonBodyBytes = 1024 * 1024 + 32 * 1024;
+// JSON can encode one source byte as a six-byte Unicode escape.
+const maxWorkerJsonBodyBytes = 6 * 1024 * 1024 + 32 * 1024;
 
 export class WorkersController {
   constructor({ workersService }) {

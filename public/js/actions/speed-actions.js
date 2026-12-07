@@ -90,7 +90,7 @@ function makeAcceleratedDomain(form, deployment) {
     cacheTtl: form.cacheTtl,
     cacheTtlLabel: cacheTtlLabel(form.cacheTtl),
     workerName: workerNameFromDomain(form.accessDomain),
-    status: deployment?.customHostname?.status || "运行中",
+    status: deployment?.customHostname?.status || "待确认",
     createdAt: new Date().toISOString(),
   };
 }

@@ -84,7 +84,8 @@ function settingValue(key, fallback = "") {
 }
 
 function isPending(key) {
-  return state.automationPendingKey === key || state.automationApplying || state.automationLoading;
+  return state.automationPendingKey === key || state.automationApplying || state.automationLoading ||
+    automation().settings?.[key]?.editable === false;
 }
 
 function renderZoneOptions() {

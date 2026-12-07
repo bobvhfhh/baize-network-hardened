@@ -99,7 +99,11 @@ const settingDefinitions = [
 const settingsByKey = new Map(settingDefinitions.map((definition) => [definition.key, definition]));
 
 function normalizeSetting(setting = {}, definition) {
-  const apiValue = setting.value ?? definition.fallback;
+  if (!setting || typeof setting !== "object" || Array.isArray(setting) ||
+    !Object.hasOwn(setting, "value") || setting.value == null) {
+    throw new HttpError(502, "Cloudflare SSL/TLS 设置返回格式异常，请稍后重试。");
+  }
+  const apiValue = setting.value;
 
   return {
     id: definition.id,
@@ -163,9 +167,10 @@ export class SslSettingsService {
     assertCloudflareId(zoneId, "区域 ID");
 
     const results = await Promise.allSettled(
-      settingDefinitions.map((definition) =>
-        this.cloudflareClient.get(`zones/${zoneId}/settings/${definition.id}`)
-      )
+      settingDefinitions.map(async (definition) => {
+        const payload = await this.cloudflareClient.get(`zones/${zoneId}/settings/${definition.id}`);
+        return normalizeSetting(payload?.result, definition);
+      })
     );
     const rejectedResults = results.filter((result) => result.status === "rejected");
 
@@ -180,7 +185,7 @@ export class SslSettingsService {
       const definition = settingDefinitions[index];
 
       if (result.status === "fulfilled") {
-        settings[definition.key] = normalizeSetting(result.value.result, definition);
+        settings[definition.key] = result.value;
         return;
       }
 
@@ -195,11 +200,16 @@ export class SslSettingsService {
     assertCloudflareId(zoneId, "区域 ID");
     const updates = normalizeUpdateInput(input);
 
-    await Promise.all(
+    const results = await Promise.allSettled(
       updates.map(({ definition, value }) =>
         this.cloudflareClient.patch(`zones/${zoneId}/settings/${definition.id}`, { value })
       )
     );
+    const failure = results.find((result) => result.status === "rejected");
+
+    if (failure) {
+      throw failure.reason;
+    }
 
     return this.getSettings(zoneId);
   }

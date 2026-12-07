@@ -47,6 +47,7 @@ function assertScriptContent(value) {
 }
 
 function normalizeAccount(account = {}) {
+  assertWorkerResource(account, account?.id);
   return {
     id: account.id || "",
     name: account.name || account.id || "Cloudflare Account",
@@ -55,6 +56,7 @@ function normalizeAccount(account = {}) {
 }
 
 function normalizeWorker(worker = {}) {
+  assertWorkerResource(worker, worker?.id || worker?.name);
   return {
     id: worker.id || worker.name || "",
     name: worker.id || worker.name || "",
@@ -72,6 +74,7 @@ function normalizeWorker(worker = {}) {
 }
 
 function normalizeRoute(route = {}) {
+  assertWorkerResource(route, route?.id);
   return {
     id: route.id || "",
     pattern: route.pattern || "",
@@ -80,6 +83,7 @@ function normalizeRoute(route = {}) {
 }
 
 function normalizeDomain(domain = {}) {
+  assertWorkerResource(domain, domain?.id);
   return {
     id: domain.id || "",
     certId: domain.cert_id || "",
@@ -193,6 +197,7 @@ function preservedSettingsMetadata(settings) {
 }
 
 function normalizeSecret(secret = {}) {
+  assertWorkerResource(secret, secret?.name);
   return {
     name: secret.name || "",
     type: secret.type || "secret_text",
@@ -226,6 +231,7 @@ function readCronSchedules(payload) {
 }
 
 function normalizeDeployment(deployment = {}) {
+  assertWorkerResource(deployment, deployment?.id);
   return {
     id: deployment.id || "",
     source: deployment.source || "",
@@ -238,12 +244,20 @@ function normalizeDeployment(deployment = {}) {
 }
 
 function normalizeQueue(queue = {}) {
+  assertWorkerResource(queue, queue?.queue_id || queue?.id);
   return {
     id: queue.queue_id || queue.id || "",
     name: queue.queue_name || queue.name || "",
     createdOn: queue.created_on || "",
     modifiedOn: queue.modified_on || "",
   };
+}
+
+function assertWorkerResource(resource, id) {
+  if (!resource || typeof resource !== "object" || Array.isArray(resource) ||
+      typeof id !== "string" || !id.trim()) {
+    throw new HttpError(502, "Cloudflare Worker 资源返回格式异常，请重新读取后重试。");
+  }
 }
 
 function assertBindingName(value) {
@@ -609,6 +623,24 @@ export class WorkersService {
     this.dnsRecordsService = dnsRecordsService;
     this.perPage = perPage;
     this.workerMutationLocks = new Map();
+    this.preferredRouteMutationLocks = new Map();
+  }
+
+  async withPreferredRouteMutation(zoneId, pattern, operation) {
+    const key = JSON.stringify([zoneId.toLowerCase(), pattern]);
+    const previous = this.preferredRouteMutationLocks.get(key);
+    let release;
+    const current = new Promise((resolve) => { release = resolve; });
+    this.preferredRouteMutationLocks.set(key, current);
+    if (previous) await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.preferredRouteMutationLocks.get(key) === current) {
+        this.preferredRouteMutationLocks.delete(key);
+      }
+    }
   }
 
   async withWorkerMutation(accountId, workerName, operation) {
@@ -827,9 +859,7 @@ export class WorkersService {
       `accounts/${accountId}/workers/scripts/${workerName}/settings`
     );
 
-    if (strict) {
-      assertCurrentSettings(payload?.result);
-    }
+    assertCurrentSettings(payload?.result);
 
     return {
       ...normalizeSettings(payload.result || {}),
@@ -984,6 +1014,11 @@ export class WorkersService {
   }
 
   async updateSubdomain(accountId, scriptName, input = {}) {
+    if (typeof input?.enabled !== "boolean" ||
+        (input.previewsEnabled !== undefined && typeof input.previewsEnabled !== "boolean")) {
+      throw new HttpError(400, "Worker 子域和预览的启用状态必须是布尔值");
+    }
+
     const resolved = await this.resolveAccountId(accountId);
     const workerName = assertWorkerName(scriptName);
     const enabled = Boolean(input.enabled);
@@ -1069,51 +1104,58 @@ export class WorkersService {
       throw new HttpError(400, "Worker 优选路由模式必须是访问域名 + /*");
     }
 
-    const existingRoute = (await this.listRoutes(zoneId)).find(
-      (route) => route.pattern === pattern
-    );
-
-    if (existingRoute && existingRoute.script !== workerName) {
-      throw new HttpError(
-        409,
-        `${pattern} 已绑定到 Worker ${existingRoute.script || "unknown"}，请先删除原路由`
+    return this.withPreferredRouteMutation(zoneId, pattern, async () => {
+      const existingRoute = (await this.listRoutes(zoneId)).find(
+        (route) => route.pattern === pattern
       );
-    }
 
-    const route =
-      existingRoute ||
-      (await this.createRoute(zoneId, {
-        pattern,
-        scriptName: workerName,
-        zoneName,
-      }));
-    let dnsRecord;
-
-    try {
-      dnsRecord = await this.dnsRecordsService.upsertCnameRecord(zoneId, {
-        name: accessHostname,
-        content: preferredHostname,
-        ttl: 1,
-        proxied: false,
-        comment: preferredRouteComment,
-      });
-    } catch (error) {
-      if (!existingRoute && route?.id) {
-        await this.deleteRoute(zoneId, route.id).catch(() => null);
+      if (existingRoute && existingRoute.script !== workerName) {
+        throw new HttpError(
+          409,
+          `${pattern} 已绑定到 Worker ${existingRoute.script || "unknown"}，请先删除原路由`
+        );
       }
 
-      throw error;
-    }
+      const route =
+        existingRoute ||
+        (await this.createRoute(zoneId, {
+          pattern,
+          scriptName: workerName,
+          zoneName,
+        }));
+      let dnsRecord;
 
-    return {
-      accessHostname,
-      dnsRecord,
-      preferredHostname,
-      route,
-      routePattern: pattern,
-      zoneId,
-      zoneName,
-    };
+      try {
+        dnsRecord = await this.dnsRecordsService.upsertCnameRecord(zoneId, {
+          name: accessHostname,
+          content: preferredHostname,
+          ttl: 1,
+          proxied: false,
+          comment: preferredRouteComment,
+        });
+      } catch (error) {
+        if (!existingRoute && route?.id) {
+          try {
+            await this.deleteRoute(zoneId, route.id);
+          } catch (cleanupError) {
+            throw new HttpError(error.statusCode || 502,
+              error.message + "；新建 Worker 路由 " + route.id + " 清理失败：" + cleanupError.message + "。请刷新路由列表后清理。");
+          }
+        }
+
+        throw error;
+      }
+
+      return {
+        accessHostname,
+        dnsRecord,
+        preferredHostname,
+        route,
+        routePattern: pattern,
+        zoneId,
+        zoneName,
+      };
+    });
   }
 
   async deleteRoute(zoneId, routeId) {

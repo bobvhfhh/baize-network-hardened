@@ -1,4 +1,11 @@
+import { HttpError } from "../../lib/http-error.js";
+
 export function normalizeCloudflareZone(zone) {
+  if (!zone || typeof zone !== "object" || Array.isArray(zone) ||
+    ["id", "name"].some((key) => typeof zone[key] !== "string" || !zone[key])) {
+    throw new HttpError(502, "Cloudflare 域名返回格式异常，请稍后重试。");
+  }
+
   return {
     id: zone.id,
     name: zone.name,

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 
 import { publicDir } from "../config/paths.js";
+import { HttpError } from "../lib/http-error.js";
 import { securityHeaders } from "../lib/security-headers.js";
 
 const mimeTypes = new Map([
@@ -14,7 +15,18 @@ const mimeTypes = new Map([
 
 function resolvePublicFile(pathname) {
   const requestPath = pathname === "/" ? "/index.html" : pathname;
-  const decodedPath = decodeURIComponent(requestPath);
+  let decodedPath;
+
+  try {
+    decodedPath = decodeURIComponent(requestPath);
+  } catch {
+    throw new HttpError(400, "请求路径不是有效的 URL 编码");
+  }
+
+  if (decodedPath.includes("\0")) {
+    throw new HttpError(400, "请求路径不能包含 NUL 字符");
+  }
+
   const relativePath = decodedPath.replace(/^[/\\]+/, "");
   const filePath = resolve(publicDir, relativePath);
   const publicRoot = resolve(publicDir);

@@ -4,8 +4,9 @@ import { state } from "../../state.js";
 import { escapeHtml } from "../../utils.js";
 import { renderZoneSummary } from "../dns-view.js";
 
-function cacheBusy() {
-  return Boolean(state.loadingCacheSettings || state.cacheError || state.savingCacheSettings || state.purgingCache);
+function cacheBusy(key) {
+  return Boolean(state.loadingCacheSettings || state.cacheError || state.savingCacheSettings || state.purgingCache ||
+    state.cacheSettings?.[key]?.editable === false);
 }
 
 function readSettingValue(key, fallback) {
@@ -22,7 +23,7 @@ function renderCacheLevelOptions() {
           class="option-item cache-level-option ${option.value === activeValue ? "active" : ""}"
           type="button"
           data-cache-level="${escapeHtml(option.value)}"
-          ${cacheBusy() ? "disabled" : ""}
+          ${cacheBusy("cacheLevel") ? "disabled" : ""}
         >
           <strong>${escapeHtml(option.label)}</strong>
           <span>${escapeHtml(option.description)}</span>
@@ -60,7 +61,7 @@ function renderSwitch({ key, title, description }) {
           type="checkbox"
           data-cache-toggle="${escapeHtml(key)}"
           ${enabled ? "checked" : ""}
-          ${cacheBusy() ? "disabled" : ""}
+          ${cacheBusy(key) ? "disabled" : ""}
         />
         <span class="settings-toggle ${enabled ? "on" : ""}" aria-hidden="true">
           <span></span>
@@ -102,7 +103,7 @@ function renderCacheContent() {
       </div>
       <label class="compact-select">
         <span class="visually-hidden">浏览器缓存过期时间</span>
-        <select id="browser-cache-ttl" ${cacheBusy() ? "disabled" : ""}>
+        <select id="browser-cache-ttl" ${cacheBusy("browserCacheTtl") ? "disabled" : ""}>
           ${renderTtlOptions()}
         </select>
       </label>

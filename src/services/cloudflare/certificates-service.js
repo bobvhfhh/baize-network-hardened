@@ -5,13 +5,14 @@ const certificatePemPattern = /-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIF
 const privateKeyPemPattern =
   /-----BEGIN (?:RSA |EC |PRIVATE |ENCRYPTED )?PRIVATE KEY-----[\s\S]+-----END (?:RSA |EC |PRIVATE |ENCRYPTED )?PRIVATE KEY-----/;
 const hostPattern = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+const csrPemPattern = /-----BEGIN CERTIFICATE REQUEST-----[\s\S]+-----END CERTIFICATE REQUEST-----/;
+const originValidityValues = new Set([7, 30, 90, 365, 730, 1095, 5475]);
 
 function normalizeUniversalSsl(result = {}) {
-  const enabled =
-    result.enabled === true ||
-    result.value === "auto" ||
-    result.certificate_authority === "lets_encrypt" ||
-    result.certificate_authority === "google";
+  if (!result || typeof result !== "object" || Array.isArray(result) || typeof result.enabled !== "boolean") {
+    throw new HttpError(502, "Cloudflare Universal SSL 返回格式异常");
+  }
+  const enabled = result.enabled;
 
   return {
     enabled,
@@ -23,6 +24,7 @@ function normalizeUniversalSsl(result = {}) {
 }
 
 function normalizeCustomCertificate(certificate = {}) {
+  assertCertificateResult(certificate);
   return {
     id: certificate.id || "",
     hosts: Array.isArray(certificate.hosts) ? certificate.hosts : [],
@@ -39,6 +41,7 @@ function normalizeCustomCertificate(certificate = {}) {
 }
 
 function normalizeOriginCertificate(certificate = {}) {
+  assertCertificateResult(certificate);
   return {
     id: certificate.id || "",
     certificate: certificate.certificate || "",
@@ -49,6 +52,15 @@ function normalizeOriginCertificate(certificate = {}) {
     requestedValidity: certificate.requested_validity || null,
     revokedAt: certificate.revoked_at || "",
   };
+}
+
+function assertCertificateResult(certificate) {
+  if (!certificate || typeof certificate !== "object" || Array.isArray(certificate) ||
+      typeof certificate.id !== "string" || !certificate.id.trim() ||
+      ["hosts", "hostnames"].some((key) => certificate[key] !== undefined &&
+        (!Array.isArray(certificate[key]) || certificate[key].some((host) => typeof host !== "string")))) {
+    throw new HttpError(502, "Cloudflare 证书返回格式异常，请刷新后重试。");
+  }
 }
 
 function normalizePem(value, label, pattern) {
@@ -125,23 +137,20 @@ function normalizeCustomCertificateInput(input = {}) {
 
 function normalizeOriginCertificateInput(input = {}) {
   const hostnames = normalizeCertificateHosts(input.hostnames);
-  const requestedValidity = Number(input.requestedValidity || 5475);
+  const requestedValidity = input.requestedValidity === undefined ? 5475 : Number(input.requestedValidity);
+  const csr = normalizePem(input.csr, "CSR", csrPemPattern);
+  if (!originValidityValues.has(requestedValidity)) {
+    throw new HttpError(400, "Origin CA 有效期必须为 7、30、90、365、730、1095 或 5475 天");
+  }
   const requestType = String(input.requestType || "origin-rsa").trim();
   const body = {
     hostnames,
-    requested_validity: Number.isInteger(requestedValidity)
-      ? Math.min(Math.max(requestedValidity, 7), 5475)
-      : 5475,
+    requested_validity: requestedValidity,
+    csr,
     request_type: ["origin-rsa", "origin-ecc", "keyless-certificate"].includes(requestType)
       ? requestType
       : "origin-rsa",
   };
-  const csr = String(input.csr || "").trim();
-
-  if (csr) {
-    body.csr = csr;
-  }
-
   return body;
 }
 
@@ -162,7 +171,7 @@ export class CertificatesService {
       };
     } catch (error) {
       return {
-        universalSsl: normalizeUniversalSsl({ enabled: true, value: "auto" }),
+        universalSsl: null,
         warning: `Universal SSL 状态读取失败：${error.message}`,
       };
     }

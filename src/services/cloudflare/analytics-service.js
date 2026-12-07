@@ -116,15 +116,21 @@ function normalizeDateInput(value) {
   }
 
   const date = new Date(`${text}T00:00:00.000Z`);
-  return Number.isNaN(date.getTime()) ? "" : isoDate(date);
+  return Number.isNaN(date.getTime()) || isoDate(date) !== text ? "" : text;
 }
 
 function buildDateRangeFromOptions(options = {}, now = new Date()) {
+  const hasCustomRange = [options.startDate, options.endDate].some((value) => value != null && value !== "");
+
+  if (!hasCustomRange) {
+    return buildDateRange(Number(options.days), now);
+  }
+
   const explicitStart = normalizeDateInput(options.startDate);
   const explicitEnd = normalizeDateInput(options.endDate);
 
   if (!explicitStart || !explicitEnd) {
-    return buildDateRange(Number(options.days), now);
+    throw new HttpError(400, "请同时提供有效的统计开始日期和结束日期，格式为 YYYY-MM-DD");
   }
 
   const start = new Date(`${explicitStart}T00:00:00.000Z`);
@@ -147,7 +153,25 @@ function buildDateRangeFromOptions(options = {}, now = new Date()) {
   };
 }
 
+function isDataObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readGroups(zone, field) {
+  const groups = zone?.[field];
+
+  if (!Array.isArray(groups) || groups.some((group) => !isDataObject(group))) {
+    throw new HttpError(502, "Cloudflare 统计数据返回格式异常，请稍后重试。");
+  }
+
+  return groups;
+}
+
 function mergeMetricMap(map, key, input) {
+  if (!isDataObject(input)) {
+    throw new HttpError(502, "Cloudflare 统计数据返回格式异常，请稍后重试。");
+  }
+
   const id = String(input[key] ?? "unknown") || "unknown";
   const current = map.get(id) || {
     id,
@@ -185,6 +209,10 @@ function emptyTotals() {
 }
 
 function normalizeGroup(group) {
+  if (!normalizeDateInput(group?.dimensions?.date)) {
+    throw new HttpError(502, "Cloudflare 统计数据返回格式异常，请稍后重试。");
+  }
+
   const sum = group?.sum || {};
 
   return {
@@ -315,9 +343,7 @@ export class AnalyticsService {
       throw new HttpError(404, "未找到该域名的统计数据");
     }
 
-    const groups = Array.isArray(zone.httpRequests1dGroups)
-      ? zone.httpRequests1dGroups.map(normalizeGroup)
-      : [];
+    const groups = readGroups(zone, "httpRequests1dGroups").map(normalizeGroup);
 
     const analytics = normalizeAnalytics(groups, range);
     const datetimeStart = `${range.startDate}T00:00:00Z`;
@@ -330,9 +356,7 @@ export class AnalyticsService {
         datetimeEnd,
       });
       const securityZone = pickZone(securityData);
-      const securityGroups = Array.isArray(securityZone?.firewallEventsAdaptiveGroups)
-        ? securityZone.firewallEventsAdaptiveGroups
-        : [];
+      const securityGroups = readGroups(securityZone, "firewallEventsAdaptiveGroups");
       analytics.securityEvents = securityGroups.map(normalizeSecurityEventGroup);
     } catch (error) {
       analytics.securityEvents = [];
