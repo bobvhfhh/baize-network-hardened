@@ -62,8 +62,8 @@ function normalizeRecordInput(input, { partial = false } = {}) {
   if (!partial || input.ttl !== undefined) {
     const ttl = Number(input.ttl ?? 1);
 
-    if (!Number.isInteger(ttl) || (ttl !== 1 && (ttl < 60 || ttl > 86400))) {
-      throw new HttpError(400, "TTL 必须为 1（自动）或 60 到 86400 秒");
+    if (!Number.isInteger(ttl) || (ttl !== 1 && (ttl < 30 || ttl > 86400))) {
+      throw new HttpError(400, "TTL 必须为 1（自动）或 30 到 86400 秒（非 Enterprise 最低 60 秒）");
     }
 
     record.ttl = ttl;

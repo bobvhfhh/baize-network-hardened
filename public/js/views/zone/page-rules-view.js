@@ -16,7 +16,11 @@ function pageRulesBusy() {
 }
 
 function optionList(options, selectedValue) {
-  return options
+  const value = String(selectedValue ?? "");
+  const entries = value && !options.some(([option]) => String(option) === value)
+    ? [[value, `当前值：${value}`], ...options]
+    : options;
+  return entries
     .map(
       ([value, label]) => `
         <option value="${escapeHtml(value)}" ${String(selectedValue) === String(value) ? "selected" : ""}>

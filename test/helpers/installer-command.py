@@ -251,7 +251,11 @@ for kind, collection, identifier in [
         state[collection].setdefault(identifier, resource)
 save()
 
-if args == ['compose', 'version', '--short']:
+if args == ['version', '--format', '{{.Server.Version}}']:
+    if os.environ.get('FIXTURE_ENGINE_VERSION_FAIL') == 'true':
+        raise SystemExit(1)
+    print(os.environ.get('FIXTURE_ENGINE_VERSION', '28.0.0'))
+elif args == ['compose', 'version', '--short']:
     if os.environ.get('FIXTURE_COMPOSE_MISSING') == 'true':
         raise SystemExit(1)
     print(os.environ.get('FIXTURE_COMPOSE_VERSION', '2.24.4'))

@@ -1834,6 +1834,12 @@ test("manages page rules through Cloudflare page rules API", async () => {
       return;
     }
 
+    if (request.method === "GET" && url.pathname === `/zones/${zoneId}/pagerules/${ruleId}`) {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ success: true, errors: [], messages: [], result: makePageRule({ id: ruleId }) }));
+      return;
+    }
+
     if (request.method === "POST" && url.pathname === `/zones/${zoneId}/pagerules`) {
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(
@@ -1928,6 +1934,8 @@ test("manages page rules through Cloudflare page rules API", async () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           urlPattern: "*.alpha.example/old/*",
+          cacheLevel: "",
+          browserCacheTtl: "",
           forwardingType: "301",
           forwardingUrl: "https://alpha.example/new",
           status: "disabled",

@@ -19,6 +19,8 @@ command=${1:-help}
 case "$command" in help|--help|-h) usage; exit 0 ;; start|stop|restart|status|logs|token|ca|apply) ;; *) usage >&2; exit 1 ;; esac
 if [[ $command == status || $command == logs || $command == stop ]]; then
   check_docker_engine
+elif [[ $command == start || $command == restart || $command == apply ]]; then
+  check_docker_startup
 else
   check_docker
 fi

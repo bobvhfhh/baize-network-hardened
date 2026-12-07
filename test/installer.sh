@@ -142,6 +142,88 @@ with tempfile.TemporaryDirectory(prefix='panel-installer-fixture-') as temporary
     clean_failure('daemon', ['--local'], {'FIXTURE_DAEMON_FAIL': 'true'})
     ok('unavailable Docker daemon stops before writes')
 
+    for index, version in enumerate([
+        '0.0.0', '20.10.24', '26.1.5+dfsg1', '27.5.1', '27.999.999',
+        '28.0.0-rc.1', '28.1.0-beta.1', '29.0.0-dev', 'unknown', '',
+        '028.0.0', '28.0', '28.0.0+', '28.0.0+..', '28.0.0\n29.0.0',
+        '999999999999999999.0.0',
+    ]):
+        target, output = clean_failure('engine-version-' + str(index), ['--local'],
+                                       {'FIXTURE_ENGINE_VERSION': version})
+        state = daemon_state(target)
+        assert all(not state.get(key) for key in ['containers', 'volumes', 'networks', 'images', 'events'])
+        rows = records(target[1])
+        assert any(row['args'] == ['version', '--format', '{{.Server.Version}}'] for row in rows)
+        assert '28.0.0' in output
+        ok('startup rejects an unsafe or unrecognized Engine version before resources ' + str(index + 1))
+
+    target, output = clean_failure('engine-version-query-failed', ['--local'],
+                                   {'FIXTURE_ENGINE_VERSION_FAIL': 'true'})
+    assert all(not daemon_state(target).get(key) for key in ['containers', 'volumes', 'networks', 'images', 'events'])
+    assert '服务端版本' in output
+    ok('failed Engine server version query stops before configuration or resource creation')
+
+    for index, version in enumerate(['28.0.0', '28.0.1', '28.10.2+vendor.1', '29.0.0', '30.1.0+dfsg1']):
+        target = fixture('stable-engine-' + str(index))
+        output = run(target, ['--local'], overrides={'FIXTURE_ENGINE_VERSION': version})
+        assert '服务已就绪' in output
+        assert any(row['args'] == ['version', '--format', '{{.Server.Version}}'] for row in records(target[1]))
+        assert not any('{{.Client.Version}}' in row['args'] for row in records(target[1]))
+        ok('supported stable Engine runs the complete installation ' + version)
+
+    for mode in ['local', 'public']:
+        for action in ['start', 'restart', 'apply']:
+            for case, overrides in [
+                ('old', {'FIXTURE_ENGINE_VERSION': '27.5.1'}),
+                ('unknown', {'FIXTURE_ENGINE_VERSION': 'unknown'}),
+                ('prerelease', {'FIXTURE_ENGINE_VERSION': '29.0.0-rc.1'}),
+                ('unavailable', {'FIXTURE_ENGINE_VERSION_FAIL': 'true'}),
+            ]:
+                target = fixture('manage-engine-' + mode + '-' + action + '-' + case)
+                saved_config(target[0], mode=mode,
+                             domain='panel.example.com' if mode == 'public' else '',
+                             allowed='203.0.113.7' if mode == 'public' else '')
+                before_config = (target[0] / '.env.install').read_bytes()
+                before_pin = (target[0] / '.env.image').read_bytes()
+                run(target, [action], script='panel.sh', overrides=overrides, expected=1)
+                assert (target[0] / '.env.install').read_bytes() == before_config
+                assert (target[0] / '.env.image').read_bytes() == before_pin
+                assert all(not daemon_state(target).get(key) for key in ['containers', 'volumes', 'networks', 'images', 'events'])
+                assert not any(map(mutation, records(target[1])))
+                ok(f'{mode} {action} rejects {case} Engine before creating or changing resources')
+
+    for case, overrides in [
+        ('old', {'FIXTURE_ENGINE_VERSION': '26.1.5+dfsg1'}),
+        ('unknown', {'FIXTURE_ENGINE_VERSION': 'unknown'}),
+        ('prerelease', {'FIXTURE_ENGINE_VERSION': '29.0.0-rc.1'}),
+        ('unavailable', {'FIXTURE_ENGINE_VERSION_FAIL': 'true'}),
+    ]:
+        target = fixture('recover-engine-' + case)
+        run(target, ['--local'])
+        target[1].unlink()
+        for action in ['status', 'logs', 'token', 'ca', 'stop']:
+            run(target, [action], script='panel.sh', overrides=overrides)
+        rows = records(target[1])
+        assert not any(row['args'][:1] == ['version'] for row in rows)
+        assert not any(row['args'][:1] == ['build'] or 'up' in row['args'] or 'restart' in row['args'] for row in rows)
+        assert all(not resource['State']['Running'] for resource in daemon_state(target)['containers'].values())
+        ok(f'{case} Engine retains status, logs, token, CA export and stop recovery')
+
+    target = fixture('engine-blocks-resume')
+    run(target, ['--local'])
+    before = json.dumps(daemon_state(target), sort_keys=True)
+    target[1].unlink()
+    run(target, overrides={'FIXTURE_ENGINE_VERSION': '26.1.5+dfsg1'}, expected=1)
+    assert json.dumps(daemon_state(target), sort_keys=True) == before
+    assert not any(map(mutation, records(target[1])))
+    ok('unsafe Engine blocks resumed installation while preserving the existing deployment')
+
+    target, _ = clean_failure('engine-blocks-public',
+                              ['--public', '--domain', 'panel.example.com', '--allow', '203.0.113.7'],
+                              {'FIXTURE_ENGINE_VERSION': '26.1.5+dfsg1'})
+    assert all(not daemon_state(target).get(key) for key in ['containers', 'volumes', 'networks', 'images', 'events'])
+    ok('unsafe Engine blocks public installation before configuration or resource creation')
+
     for tool in ['docker', 'git', 'curl']:
         target = fixture('missing-' + tool)
         restricted = root / ('path-without-' + tool)

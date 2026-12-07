@@ -13,6 +13,17 @@ const browserCacheTtlValues = new Set([3600, 14400, 86400, 604800]);
 const securityLevelValues = new Set(["off", "low", "medium", "high"]);
 const sslModeValues = new Set(["off", "flexible", "full", "strict"]);
 const forwardingStatusCodes = new Set([301, 302]);
+const actionFields = new Map([
+  ["cacheLevel", "cache_level"],
+  ["browserCacheTtl", "browser_cache_ttl"],
+  ["securityLevel", "security_level"],
+  ["ssl", "ssl"],
+  ["alwaysUseHttps", "always_use_https"],
+  ["forwardingType", "forwarding_url"],
+  ["forwardingUrl", "forwarding_url"],
+]);
+const updateFields = new Set(["status", "urlPattern", ...actionFields.keys()]);
+const numericUpdateFields = new Set(["browserCacheTtl", "forwardingType"]);
 
 function readActionValue(actions, actionId) {
   return actions.find((action) => action.id === actionId)?.value ?? "";
@@ -186,10 +197,139 @@ function normalizePageRuleInput(input = {}) {
   };
 }
 
+function normalizePageRuleUpdate(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      Object.keys(input).length === 0 || Object.keys(input).some((key) => !updateFields.has(key))) {
+    throw new HttpError(400, "请只提交需要修改的页面规则字段");
+  }
+
+  const update = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (numericUpdateFields.has(key) ?
+        (typeof value !== "string" && typeof value !== "number") :
+        typeof value !== "string") {
+      throw new HttpError(400, `${key} 设置值无效`);
+    }
+    const text = String(value).trim();
+    if (key === "status") {
+      if (!pageRuleStatusValues.has(text)) throw new HttpError(400, "页面规则状态无效");
+      update.status = text;
+    } else if (key === "urlPattern") {
+      update.urlPattern = validateUrlPattern(text);
+    } else if (key === "browserCacheTtl") {
+      if (text && !browserCacheTtlValues.has(Number(text))) throw new HttpError(400, "浏览器缓存 TTL 无效");
+      update[key] = text ? Number(text) : "";
+    } else if (key === "alwaysUseHttps") {
+      if (!["", "on"].includes(text)) throw new HttpError(400, "始终 HTTPS 设置值无效");
+      update[key] = text;
+    } else if (key === "forwardingType") {
+      if (text && !forwardingStatusCodes.has(Number(text))) throw new HttpError(400, "URL 转发类型无效");
+      update[key] = text ? Number(text) : "";
+    } else if (key === "forwardingUrl") {
+      update[key] = text;
+    } else {
+      const values = { cacheLevel: cacheLevelValues, securityLevel: securityLevelValues, ssl: sslModeValues }[key];
+      if (text && !values.has(text)) throw new HttpError(400, `${key} 设置值无效`);
+      update[key] = text;
+    }
+  }
+  return update;
+}
+
+function assertCurrentPageRule(rule, ruleId) {
+  const malformed = () => new HttpError(502, "Cloudflare 页面规则详情返回格式异常，已停止修改，请刷新后重试。");
+  if (!rule || typeof rule !== "object" || Array.isArray(rule) || rule.id !== ruleId ||
+      !pageRuleStatusValues.has(rule.status) || !Array.isArray(rule.actions) || !rule.actions.length ||
+      !Array.isArray(rule.targets) || !rule.targets.length) throw malformed();
+  const names = new Set();
+  for (const action of rule.actions) {
+    if (!action || typeof action !== "object" || Array.isArray(action) ||
+        typeof action.id !== "string" || !action.id || names.has(action.id)) throw malformed();
+    names.add(action.id);
+  }
+  for (const target of rule.targets) {
+    if (!target || typeof target !== "object" || Array.isArray(target) ||
+        typeof target.target !== "string" || !target.target ||
+        !target.constraint || typeof target.constraint !== "object" || Array.isArray(target.constraint) ||
+        typeof target.constraint.operator !== "string" || !target.constraint.operator ||
+        typeof target.constraint.value !== "string") throw malformed();
+  }
+}
+
+function mergePageRuleUpdate(update, current) {
+  const body = {};
+  if (Object.hasOwn(update, "status")) body.status = update.status;
+  if (Object.hasOwn(update, "urlPattern")) {
+    let changed = false;
+    body.targets = current.targets.map((target) => {
+      if (changed || target.target !== "url") return target;
+      changed = true;
+      return { ...target, constraint: { ...target.constraint, value: update.urlPattern } };
+    });
+    if (!changed) body.targets.push({ target: "url", constraint: { operator: "matches", value: update.urlPattern } });
+  }
+  if (![...actionFields.keys()].some((key) => Object.hasOwn(update, key))) return body;
+
+  const actions = structuredClone(current.actions);
+  const setAction = (id, action) => {
+    const index = actions.findIndex((item) => item.id === id);
+    if (!action) {
+      if (index >= 0) actions.splice(index, 1);
+    } else if (index >= 0) {
+      actions[index] = { ...actions[index], ...action };
+    } else {
+      actions.push(action);
+    }
+  };
+  for (const [key, id] of actionFields) {
+    if (!Object.hasOwn(update, key) || id === "forwarding_url") continue;
+    setAction(id, update[key] === "" ? null : key === "alwaysUseHttps" ? { id } : { id, value: update[key] });
+  }
+  if (Object.hasOwn(update, "forwardingType") || Object.hasOwn(update, "forwardingUrl")) {
+    const currentForwarding = actions.find((action) => action.id === "forwarding_url");
+    if (update.forwardingType === "") {
+      if (update.forwardingUrl) throw new HttpError(400, "清除 URL 转发时请同时清空目标 URL");
+      setAction("forwarding_url", null);
+    } else {
+      const statusCode = update.forwardingType ?? currentForwarding?.value?.status_code;
+      const url = update.forwardingUrl ?? currentForwarding?.value?.url ?? "";
+      if (!forwardingStatusCodes.has(statusCode)) throw new HttpError(400, "URL 转发类型无效");
+      try {
+        if (!["http:", "https:"].includes(new URL(url).protocol)) throw new Error("invalid protocol");
+      } catch {
+        throw new HttpError(400, "目标 URL 必须是有效的 http:// 或 https:// 地址");
+      }
+      setAction("forwarding_url", { id: "forwarding_url", value: { ...currentForwarding?.value, status_code: statusCode, url } });
+    }
+  }
+  if (!actions.length) throw new HttpError(400, "请至少保留一个页面规则设置");
+  if (actions.length > 1 && actions.some((action) => ["forwarding_url", "always_use_https"].includes(action.id))) {
+    throw new HttpError(400, "URL 转发或始终 HTTPS 与现有设置冲突，请先在 Cloudflare 中核对规则；高级设置已保留。");
+  }
+  body.actions = actions;
+  return body;
+}
+
 export class PageRulesService {
   constructor({ cloudflareClient, perPage = 50 }) {
     this.cloudflareClient = cloudflareClient;
     this.perPage = perPage;
+    this.mutationLocks = new Map();
+  }
+
+  async withRuleMutation(zoneId, ruleId, operation) {
+    const key = `${zoneId.toLowerCase()}:${ruleId.toLowerCase()}`;
+    const previous = this.mutationLocks.get(key);
+    let release;
+    const current = new Promise((resolve) => { release = resolve; });
+    this.mutationLocks.set(key, current);
+    if (previous) await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.mutationLocks.get(key) === current) this.mutationLocks.delete(key);
+    }
   }
 
   async listRules(zoneId) {
@@ -237,19 +377,27 @@ export class PageRulesService {
   async updateRule(zoneId, ruleId, input) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(ruleId, "页面规则 ID");
-    const payload = await this.cloudflareClient.patch(
-      `zones/${zoneId}/pagerules/${ruleId}`,
-      normalizePageRuleInput(input)
-    );
-
-    return normalizePageRule(payload.result || {});
+    const update = normalizePageRuleUpdate(input);
+    return this.withRuleMutation(zoneId, ruleId, async () => {
+      const path = `zones/${zoneId}/pagerules/${ruleId}`;
+      let body = { status: update.status };
+      if (Object.keys(update).some((key) => key !== "status")) {
+        const latest = await this.cloudflareClient.get(path);
+        assertCurrentPageRule(latest.result, ruleId);
+        body = mergePageRuleUpdate(update, latest.result);
+      }
+      const payload = await this.cloudflareClient.patch(path, body);
+      assertCurrentPageRule(payload.result, ruleId);
+      return normalizePageRule(payload.result);
+    });
   }
 
   async deleteRule(zoneId, ruleId) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(ruleId, "页面规则 ID");
-    const payload = await this.cloudflareClient.delete(`zones/${zoneId}/pagerules/${ruleId}`);
-
-    return { id: payload.result?.id || ruleId };
+    return this.withRuleMutation(zoneId, ruleId, async () => {
+      const payload = await this.cloudflareClient.delete(`zones/${zoneId}/pagerules/${ruleId}`);
+      return { id: payload.result?.id || ruleId };
+    });
   }
 }

@@ -16,7 +16,7 @@ usage() {
 
 公网域名须以 DNS-only 解析到本服务器，80/443 端口可用。
 --allow 可填写 IPv4、IPv6 或 CIDR；多个地址用空格分隔并整体加引号。
-需要 Git、curl、Docker Engine 和 Docker Compose >= 2.24.4。
+需要 Git、curl、Docker Engine >= 28.0.0 稳定版和 Docker Compose >= 2.24.4。
 TEXT
 }
 
@@ -36,7 +36,7 @@ while (( $# )); do
   esac
 done
 for tool in git curl sha256sum; do command -v "$tool" >/dev/null 2>&1 || fail "缺少 $tool，请先安装，见 DEPLOYMENT.md 的安装前准备。"; done
-check_docker
+check_docker_startup
 export GIT_NO_REPLACE_OBJECTS=1
 revision=$(git rev-parse --verify HEAD^{commit}) || fail '请使用 README 中的 git clone 命令获取项目。'
 [[ $(git rev-parse --show-toplevel) == "$project_dir" ]] || fail '请在完整的项目 checkout 中安装。'

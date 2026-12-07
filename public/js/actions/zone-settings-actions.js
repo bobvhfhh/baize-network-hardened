@@ -555,10 +555,20 @@ export function createZoneSettingsActions({ renderApp }) {
     if (!readable("rules")) return;
     const form = readPageRuleForm();
     const editingId = state.editingPageRuleId;
-    if (editingId && !state.pageRules.some((rule) => rule.id === editingId)) return;
+    const original = state.pageRules.find((rule) => rule.id === editingId);
+    if (editingId && !original) return;
+    const originalForm = original ? readPageRulePayload(original) : null;
+    const changes = originalForm
+      ? Object.fromEntries(Object.entries(form).filter(([key, value]) => value !== originalForm[key]))
+      : form;
+    if (editingId && Object.keys(changes).length === 0) {
+      state.notice = "页面规则没有变更";
+      renderApp();
+      return;
+    }
     state.pageRuleForm = form;
     await mutate("rules", "savingPageRule", (zoneId) => editingId
-      ? updatePageRule(zoneId, editingId, form) : createPageRule(zoneId, form), {
+      ? updatePageRule(zoneId, editingId, changes) : createPageRule(zoneId, form), {
       apply: resetPageRuleForm, refresh: loadPageRules,
       message: editingId ? "页面规则已更新" : "页面规则已创建",
     });
@@ -568,8 +578,7 @@ export function createZoneSettingsActions({ renderApp }) {
     const rule = state.pageRules.find((item) => item.id === ruleId);
     if (!readable("rules") || !rule) return;
     const nextStatus = rule.status === "active" ? "disabled" : "active";
-    const form = readPageRulePayload(rule, { status: nextStatus });
-    await mutate("rules", "updatingPageRuleId", (zoneId) => updatePageRule(zoneId, ruleId, form), {
+    await mutate("rules", "updatingPageRuleId", (zoneId) => updatePageRule(zoneId, ruleId, { status: nextStatus }), {
       value: ruleId, refresh: loadPageRules,
       message: nextStatus === "active" ? "页面规则已启用" : "页面规则已禁用",
     });

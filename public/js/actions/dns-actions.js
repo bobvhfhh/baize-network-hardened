@@ -111,8 +111,8 @@ function parseBulkTtl(value, lineNumber) {
 
   const ttl = Number(value);
 
-  if (!Number.isInteger(ttl) || (ttl !== 1 && (ttl < 60 || ttl > 86400))) {
-    throw new Error(`第 ${lineNumber} 行 TTL 必须为 1 或 60 到 86400 的整数`);
+  if (!Number.isInteger(ttl) || (ttl !== 1 && (ttl < 30 || ttl > 86400))) {
+    throw new Error(`第 ${lineNumber} 行 TTL 必须为 1 或 30 到 86400 的整数（非 Enterprise 最低 60 秒）`);
   }
 
   return ttl;

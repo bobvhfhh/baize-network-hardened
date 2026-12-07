@@ -4,10 +4,19 @@ import { state } from "../state.js";
 import { escapeHtml, getTypeHint } from "../utils.js";
 
 function renderTtlOptions(currentTtl) {
-  return ttlOptions
+  const ttl = Number(currentTtl);
+  const options = [...ttlOptions];
+  const valid = Number.isInteger(ttl) && (ttl === 1 || (ttl >= 30 && ttl <= 86400));
+
+  if (valid && !options.some(([value]) => Number(value) === ttl)) {
+    options.push([String(ttl), `${ttl} 秒（当前值）`]);
+  }
+
+  const placeholder = valid ? "" : '<option value="" selected disabled>请选择 TTL</option>';
+  return placeholder + options
     .map(
       ([value, label]) =>
-        `<option value="${value}" ${String(currentTtl) === value ? "selected" : ""}>${label}</option>`
+        `<option value="${value}" ${Number(value) === ttl ? "selected" : ""}>${label}</option>`
     )
     .join("");
 }
@@ -54,7 +63,7 @@ export function renderDnsForm() {
         </label>
         <label class="field-label option-field">
           <span>TTL</span>
-          <select name="ttl">${renderTtlOptions(form.ttl)}</select>
+          <select name="ttl" required>${renderTtlOptions(form.ttl)}</select>
         </label>
         <label class="field-label option-field ${form.type === "MX" ? "" : "muted-field"}">
           <span>优先级</span>

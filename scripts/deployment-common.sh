@@ -30,6 +30,18 @@ check_docker() {
   (( major > 2 || (major == 2 && (minor > 24 || (minor == 24 && patch >= 4))) )) || fail 'Docker Compose 版本过低，需要 2.24.4 或更新版本。'
 }
 
+check_docker_startup() {
+  check_docker
+  local version major
+  version=$(docker version --format '{{.Server.Version}}' 2>/dev/null) \
+    || fail '无法读取 Docker Engine 服务端版本；启动需要 28.0.0 或更新的稳定版。'
+  [[ $version =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] \
+    || fail '无法识别 Docker Engine 服务端的稳定版本；请安装 28.0.0 或更新的稳定版。'
+  major=$((10#${BASH_REMATCH[1]}))
+  (( major >= 28 )) \
+    || fail 'Docker Engine 服务端需为 28.0.0 或更新的稳定版；旧版本可能允许同网段访问仅发布到 localhost 的端口。请先升级 Docker。'
+}
+
 valid_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( 10#$1 >= 1024 && 10#$1 <= 65535 )); }
 
 valid_domain() {
