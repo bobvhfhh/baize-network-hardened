@@ -10,7 +10,7 @@ const zoneAnalyticsQuery = `
     viewer {
       zones(filter: { zoneTag: $zoneTag }) {
         httpRequests1dGroups(
-          limit: 31
+          limit: ${maxRangeDays}
           orderBy: [date_ASC]
           filter: { date_geq: $dateStart, date_leq: $dateEnd }
         ) {

@@ -134,6 +134,10 @@ function normalizeUpdateInput(input = {}) {
       continue;
     }
 
+    if (definition.toApi && typeof value !== "boolean" && !(key === "tls13" && value === "zrt")) {
+      throw new HttpError(400, `${definition.label}设置值必须是布尔值`);
+    }
+
     const apiValue = definition.toApi ? definition.toApi(value) : String(value || "").trim();
 
     if (!definition.values.has(apiValue)) {

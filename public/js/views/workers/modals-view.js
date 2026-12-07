@@ -23,13 +23,13 @@ export function renderCreateWorkerModal() {
         </div>
         <label class="workers-field">
           <span>Worker 名称</span>
-          <input name="name" placeholder="my-worker" autocomplete="off" spellcheck="false" />
+          <input name="name" value="${escapeHtml(state.workersCreateName)}" placeholder="my-worker" autocomplete="off" spellcheck="false" />
           <small>只能包含小写字母、数字和连字符</small>
         </label>
         <label class="workers-field">
           <span>Worker 脚本代码</span>
           <textarea name="script" spellcheck="false">${escapeHtml(
-            state.workersScript || defaultWorkerScript
+            state.workersScriptDraft ?? state.workersScript ?? defaultWorkerScript
           )}</textarea>
         </label>
         <div class="workers-dialog-actions">
@@ -72,7 +72,7 @@ function renderCodeEditor() {
       <label class="workers-field workers-code-field">
         <span>Worker 脚本代码</span>
         <textarea name="script" placeholder="addEventListener('fetch', event => { /* ... */ })" spellcheck="false">${escapeHtml(
-          state.workersScript
+          state.workersScriptDraft ?? state.workersScript
         )}</textarea>
       </label>
       <div class="workers-dialog-actions">

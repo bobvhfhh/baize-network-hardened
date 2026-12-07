@@ -76,7 +76,11 @@ function normalizeCacheInput(input = {}) {
       continue;
     }
 
-    const apiValue = definition.toApi ? definition.toApi(Boolean(value)) : value;
+    if (definition.toApi && typeof value !== "boolean") {
+      throw new HttpError(400, `${key} 设置值必须是布尔值`);
+    }
+
+    const apiValue = definition.toApi ? definition.toApi(value) : value;
 
     if (!definition.values.has(apiValue)) {
       throw new HttpError(400, `${key} 设置值无效`);

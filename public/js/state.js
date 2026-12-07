@@ -143,6 +143,8 @@ export const state = {
   workersActiveName: "",
   workersActiveTab: "code",
   workersActiveDetail: null,
+  workersCreateName: "",
+  workersScriptDraft: null,
   workersScript: "",
   workersLoadingDetail: false,
   workersSaving: false,
@@ -355,6 +357,8 @@ export function resetWorkersState() {
   state.workersActiveName = "";
   state.workersActiveTab = "code";
   state.workersActiveDetail = null;
+  state.workersCreateName = "";
+  state.workersScriptDraft = null;
   state.workersScript = "";
   state.workersLoadingDetail = false;
   state.workersSaving = false;

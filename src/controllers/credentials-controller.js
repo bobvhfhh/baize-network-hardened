@@ -319,6 +319,15 @@ export class CredentialsController {
 
   connect = async ({ request }) => {
     const body = await readJsonBody(request);
+    const stringFields = ["user", "username", "password", "auth", "authCode", "totp", "cloudflareAccountId"];
+
+    if (stringFields.some((field) => body[field] !== undefined && typeof body[field] !== "string")) {
+      return {
+        statusCode: 400,
+        body: { error: "用户名、密码、2FA 验证码和 Cloudflare 账号 ID 必须是字符串。" },
+      };
+    }
+
     const user = normalizeUsername(body.user || body.username || "");
     const password = String(body.password || "");
     const auth = String(body.auth || body.authCode || body.totp || "").trim();
@@ -359,7 +368,20 @@ export class CredentialsController {
       return rateLimit.response;
     }
 
-    if (!this.panelAuthService.verify({ auth, password, user })) {
+    const hasCloudflareAccounts = this.cloudflareAccountService.hasAccounts();
+    let selectedAccountId = "";
+    let accountSelectionError = null;
+
+    if (hasCloudflareAccounts) {
+      try {
+        selectedAccountId = this.cloudflareAccountService.resolveSelectedAccountId(activeCloudflareAccountId);
+      } catch (error) {
+        accountSelectionError = error;
+      }
+    }
+
+    // 账号选择错误在身份验证后返回，失败选择保留本次验证码。
+    if (!this.panelAuthService.verify({ auth, password, user }, { consumeTotp: !accountSelectionError })) {
       return {
         statusCode: 401,
         body: {
@@ -368,8 +390,12 @@ export class CredentialsController {
       };
     }
 
+    if (accountSelectionError) {
+      throw accountSelectionError;
+    }
+
     this.resetRateLimit(request, `login:${user}`);
-    if (!this.cloudflareAccountService.hasAccounts()) {
+    if (!hasCloudflareAccounts) {
       if (cloudflareAccountSetupPending) {
         const session = this.credentialSessionService.create({
           authenticated: true,
@@ -405,8 +431,6 @@ export class CredentialsController {
       };
     }
 
-    const selectedAccountId =
-      this.cloudflareAccountService.resolveSelectedAccountId(activeCloudflareAccountId);
     const session = this.credentialSessionService.create({
       activeCloudflareAccountId: selectedAccountId,
       authenticated: true,

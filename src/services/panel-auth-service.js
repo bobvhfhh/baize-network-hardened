@@ -147,6 +147,13 @@ function validatePanelUserSetupInput({
   totpSecret = "",
   username = "",
 } = {}) {
+  if ([password, totpCode, totpSecret, username].some((value) => typeof value !== "string")) {
+    return {
+      error: "管理员用户名、密码、2FA 密钥和验证码必须是字符串。",
+      statusCode: 400,
+    };
+  }
+
   const normalizedUsername = normalizeUsername(username);
   const normalizedPassword = normalizePassword(password);
   const normalizedTotpSecret = normalizeTotpSecret(totpSecret);
@@ -202,6 +209,20 @@ function validateCloudflareAccountsSetupInput(accounts = [], { maxAccounts = 10 
   if (accountInputs.some((account) => !account || typeof account !== "object" || Array.isArray(account))) {
     return {
       error: "Cloudflare 账号条目必须是有效的账号对象。",
+      statusCode: 400,
+    };
+  }
+
+  const stringFields = [
+    "apiToken", "authType", "cfEmail", "email", "cfApiKey", "globalApiKey", "apiKey",
+    "cloudflareName", "cfName", "name",
+  ];
+
+  if (accountInputs.some((account) => stringFields.some(
+    (field) => account[field] !== undefined && typeof account[field] !== "string"
+  ))) {
+    return {
+      error: "Cloudflare 账号名称和凭据字段必须是字符串。",
       statusCode: 400,
     };
   }
@@ -349,7 +370,7 @@ export class PanelAuthService {
     };
   }
 
-  verify({ auth = "", password = "", user = "" } = {}) {
+  verify({ auth = "", password = "", user = "" } = {}, { consumeTotp = true } = {}) {
     if (!this.isConfigured()) {
       return false;
     }
@@ -371,7 +392,15 @@ export class PanelAuthService {
 
     const totpCounter = matchTotpCounter(auth, panelUser.totpSecret, { now: this.now() });
 
-    return totpCounter !== null && this.store.consumePanelTotpCounter(totpCounter);
+    if (totpCounter === null) {
+      return false;
+    }
+
+    if (!consumeTotp) {
+      return panelUser.lastTotpCounter === null || totpCounter > panelUser.lastTotpCounter;
+    }
+
+    return this.store.consumePanelTotpCounter(totpCounter);
   }
 
   createPanelUserSetup({

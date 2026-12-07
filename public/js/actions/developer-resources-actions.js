@@ -764,6 +764,8 @@ export function createDeveloperResourcesActions({ renderApp }) {
     state.mainSection = "workers";
     state.view = "domains";
     state.workersModal = "create";
+    state.workersCreateName = "";
+    state.workersScriptDraft = null;
     state.workersScript = template.script;
     state.workersNotice = `已载入模板：${template.name}`;
     renderApp();

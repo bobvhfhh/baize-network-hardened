@@ -96,6 +96,8 @@ function resetModalState() {
   state.workersActiveName = "";
   state.workersActiveTab = "code";
   state.workersActiveDetail = null;
+  state.workersCreateName = "";
+  state.workersScriptDraft = null;
   state.workersScript = "";
   state.workersLoadingDetail = false;
   state.workersSaving = false;
@@ -278,8 +280,10 @@ export function createWorkersActions({ renderApp }) {
   async function submitCreateWorker(event) {
     event.preventDefault();
     const formData = readForm("#worker-create-form");
-    const name = String(formData.get("name") || "").trim().toLowerCase();
-    const script = String(formData.get("script") || "").trimEnd();
+    state.workersCreateName = String(formData.get("name") || "");
+    state.workersScriptDraft = String(formData.get("script") || "");
+    const name = state.workersCreateName.trim().toLowerCase();
+    const script = state.workersScriptDraft.trimEnd();
     const nameError = validateWorkerName(name);
 
     if (nameError) {
@@ -380,7 +384,8 @@ export function createWorkersActions({ renderApp }) {
 
   async function submitWorkerScript(event) {
     event.preventDefault();
-    const script = String(readForm("#worker-editor-form").get("script") || "").trimEnd();
+    state.workersScriptDraft = String(readForm("#worker-editor-form").get("script") || "");
+    const script = state.workersScriptDraft.trimEnd();
 
     if (!script.trim()) {
       setNotice("Worker 脚本代码不能为空");
@@ -395,6 +400,7 @@ export function createWorkersActions({ renderApp }) {
         script,
       }),
       async apply(payload, identity, isCurrent) {
+        state.workersScriptDraft = null;
         state.workersScript = script;
         await loadWorkers({ noticeIdentity: identity, noticeCurrent: isCurrent });
         if (isCurrent()) {

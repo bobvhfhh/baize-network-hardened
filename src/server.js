@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { isIP } from "node:net";
+import { pathToFileURL } from "node:url";
 
 import { createContainer } from "./bootstrap.js";
 import { createConfig } from "./config/env.js";
@@ -81,6 +82,6 @@ export function startServer({ config = createConfig(), logger = console } = {}) 
   return server;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   startServer({ config: createConfig() });
 }
