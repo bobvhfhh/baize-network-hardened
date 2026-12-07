@@ -9,7 +9,7 @@ source "$project_dir/scripts/deployment-common.sh"
 
 usage() {
   cat <<'TEXT'
-白泽网络加固版安装向导
+两仪安装向导
   bash scripts/install.sh                         按提示安装；中断后用同一命令继续
   bash scripts/install.sh --local [--port 8443]     本地 HTTPS / SSH 隧道
   bash scripts/install.sh --public --domain panel.example.com --allow '你的公网IP'

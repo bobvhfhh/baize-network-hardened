@@ -1,19 +1,22 @@
 # 复刻来源与维护说明
 
-本项目由 [bobvhfhh](https://github.com/bobvhfhh) 维护，复刻自 [baize-projects/network](https://github.com/baize-projects/network)，原项目名称为 **Cloudflare Preferred Panel**。
+本项目名为**两仪**（`liangyi-network`），由 [bobvhfhh](https://github.com/bobvhfhh) 维护，复刻自 [baize-projects/network](https://github.com/baize-projects/network)，原项目名称为 **Cloudflare Preferred Panel**。
 
 | 项目 | 来源 |
 | --- | --- |
 | 上游仓库 | <https://github.com/baize-projects/network> |
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
-| 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.13` |
+| 本仓库 | <https://github.com/bobvhfhh/liangyi-network> |
+| 当前版本 | `0.1.1-hardened.14` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
-仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
+仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源与原始设计来自上游。当前界面使用“两仪”品牌和本地太极图标，README 截图由本仓库的界面与模拟数据重新生成，图标授权见[图片说明](./ASSETS.md)。
 
 本复刻版在此基础上增加以下改动：
+
+- 品牌改为“两仪”，仓库名为 `liangyi-network`；同步侧栏、登录、初始化、favicon、新绑定 2FA 显示名、反馈链接与安装文档。
+- SVG 图标明确列入提交归档与 Docker 构建白名单，旧安装的目录归属、数据卷、密钥和会话标识保持兼容。
 
 - DNS 编辑器保留非预设的有效 TTL，支持 Enterprise 的 30 秒起始值；无效已加载值要求重新选择，单独修改其他字段不再静默改成自动。
 - 普通页面规则切换只修改状态，编辑按实际字段变更保留高级动作与目标约束。
@@ -72,6 +75,6 @@
 - 新版 WAF 使用实际规则集 ID 及唯一 ref 核对结果；保留零秒缓解时长，旧防火墙 API 停用后新版仍可用；SaaS 主机名预检提前到第一次写入之前。
 
 
-首批加固见[实现提交](https://github.com/bobvhfhh/baize-network-hardened/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交继续修复问题并完善测试、部署与文档；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/baize-network-hardened/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
+首批加固见[实现提交](https://github.com/bobvhfhh/liangyi-network/commit/453645921b3629e6ad020922acc9d9c482c0ee06)。后续提交继续修复问题并完善测试、部署与文档；当前完整差异可查看[基线到 main 的比较](https://github.com/bobvhfhh/liangyi-network/compare/9ec46c492c9a6053019ad5529fa63b96d628b97d...main)。
 
-使用方法见 [README](../README.md) 和[部署文档](../DEPLOYMENT.md)。功能问题与本复刻版的改进建议在[本仓库 Issues](https://github.com/bobvhfhh/baize-network-hardened/issues)反馈。
+使用方法见 [README](../README.md) 和[部署文档](../DEPLOYMENT.md)。功能问题与本复刻版的改进建议在[本仓库 Issues](https://github.com/bobvhfhh/liangyi-network/issues)反馈。

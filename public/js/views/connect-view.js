@@ -33,7 +33,7 @@ function renderAdminSetupBody() {
   return `
     <div class="connect-heading setup-heading">
       <span class="connect-kicker">首次打开面板</span>
-      <h2>初始化蜘蛛网络</h2>
+      <h2>初始化两仪</h2>
       <p>先创建管理员账号并强制启用 2FA，下一步再添加 Cloudflare 多账号。</p>
     </div>
 
@@ -205,7 +205,7 @@ function renderConnectBody() {
 
   return `
     <div class="connect-heading">
-      <h2>登录蜘蛛网络面板</h2>
+      <h2>登录两仪面板</h2>
       <p>登录后即可选择已保存的 Cloudflare 账号</p>
     </div>
 
@@ -264,9 +264,9 @@ export function renderConnectView() {
     <main class="connect-page">
       <header class="connect-header">
         <div class="connect-brand">
-          <img class="connect-brand-mark" src="assets/spider-icon.png" alt="Spider" />
+          <img class="connect-brand-mark" src="assets/liangyi-icon.svg" alt="两仪太极图标" />
           <div>
-            <h1>蜘蛛网络</h1>
+            <h1>两仪</h1>
             <p>好用的Cloudflare管理工具</p>
           </div>
         </div>

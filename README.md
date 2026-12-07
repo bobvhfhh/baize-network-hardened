@@ -1,17 +1,19 @@
-# Cloudflare Preferred Panel 加固版
+# 两仪 · Cloudflare 管理面板
+
+<img src="./public/assets/liangyi-icon.svg" alt="两仪太极图标" width="64" height="64" />
 
 一个通过 Docker 部署的 Cloudflare 第三方管理面板，支持多账号切换、DNS、域名配置、Workers、Pages、D1、R2、KV、Tunnels 和 SaaS 加速工作流。
 
 本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。
 
-仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.13`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+**两仪**使用阴阳相生的太极图作为标识。仓库名 `liangyi-network` 中，`liangyi` 是“两仪”的拼音，`network` 表示网络管理。当前版本为 **`0.1.1-hardened.14`**，源码维护于 [bobvhfhh/liangyi-network](https://github.com/bobvhfhh/liangyi-network)。图标的来源与授权见[图片说明](./docs/ASSETS.md)。
 
 ## 一条命令安装
 
 服务器先准备好 **Git、curl、Docker Engine 28.0.0+ 稳定版和 Docker Compose 2.24.4+**；缺少工具时看[安装前准备](./DEPLOYMENT.md#安装前准备)。在服务器终端复制整条命令：
 
 ```bash
-git clone --depth 1 --branch main https://github.com/bobvhfhh/baize-network-hardened.git && bash baize-network-hardened/scripts/install.sh
+git clone --depth 1 --branch main https://github.com/bobvhfhh/liangyi-network.git && bash liangyi-network/scripts/install.sh
 ```
 
 按提示选择访问方式：
@@ -26,10 +28,10 @@ git clone --depth 1 --branch main https://github.com/bobvhfhh/baize-network-hard
 如果安装中断，保留原目录，运行这一条继续：
 
 ```bash
-bash baize-network-hardened/scripts/install.sh
+bash liangyi-network/scripts/install.sh
 ```
 
-已经进入 `baize-network-hardened` 目录时，改用 `bash scripts/install.sh`。已有手动部署请按[部署文档](./DEPLOYMENT.md)管理，避免重复安装到同名数据卷。
+已经进入 `liangyi-network` 目录时，改用 `bash scripts/install.sh`。从旧名 `baize-network-hardened` 升级时，保留原安装目录，按[改名后的升级说明](./DEPLOYMENT.md#仓库改名后的已有安装)操作。
 
 ## 功能
 
@@ -82,7 +84,7 @@ bash baize-network-hardened/scripts/install.sh
 
 ## 界面预览
 
-以下图片沿用上游版本，使用本地模拟数据生成。加固版的账号表单新增 API Token 选项，加速表单增加显式优选域名和 SaaS 回退源校验。
+以下图片由当前两仪界面使用本地模拟数据生成，展示域名、DNS、加速和 Worker 优选功能。
 
 ### 域名列表
 
@@ -131,7 +133,7 @@ SaaS 一键加速还需要满足以下条件：
 使用安装向导部署后，先进入项目目录：
 
 ```bash
-cd baize-network-hardened
+cd liangyi-network
 ```
 
 | 操作 | 命令 |
@@ -199,4 +201,4 @@ bash test/installer.sh
 
 本项目沿用 [MIT License](./LICENSE)，保留原作者 **`Copyright (c) 2026 heichi233`** 及许可正文。
 
-感谢 [baize-projects/network](https://github.com/baize-projects/network) 提供原始面板、功能实现和界面截图。本仓库在其源码历史上维护凭据、登录、加速配置和部署流程的加固变更，完整基线和差异说明见[复刻来源与维护说明](./docs/UPSTREAM.md)。
+感谢 [baize-projects/network](https://github.com/baize-projects/network) 提供原始面板与功能实现。本仓库在其源码历史上维护凭据、登录、加速配置和部署流程的加固变更，完整基线和差异说明见[复刻来源与维护说明](./docs/UPSTREAM.md)。

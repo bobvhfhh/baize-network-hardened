@@ -10,7 +10,7 @@ changes=$(git status --porcelain=v1 --untracked-files=all -- \
 # Git status omits ignored files, even when they look like new application code.
 untracked_runtime=$(git ls-files --others -- \
   ':(glob)src/**/*.js' ':(glob)public/**/*.js' ':(glob)public/**/*.css' \
-  ':(glob)public/**/*.html' ':(glob)public/assets/**/*.png')
+  ':(glob)public/**/*.html' ':(glob)public/assets/**/*.png' 'public/assets/liangyi-icon.svg')
 if [ -n "$changes" ] || [ -n "$untracked_runtime" ]; then
   printf '%s\n' 'Uncommitted image inputs. Commit the intended changes or move local files before building.' >&2
   exit 1

@@ -21,7 +21,7 @@ git -c core.quotePath=true ls-tree -r --format='%(objectmode) %(path)' "$revisio
 while IFS=' ' read -r mode path; do
   case "$path" in
     *[!a-zA-Z0-9./_-]*|*/.*|*/node_modules/*) valid=false ;;
-    .dockerignore|Dockerfile|package.json|src/*.js|public/*.js|public/*.css|public/*.html|public/assets/*.png) valid=true ;;
+    .dockerignore|Dockerfile|package.json|src/*.js|public/*.js|public/*.css|public/*.html|public/assets/*.png|public/assets/liangyi-icon.svg) valid=true ;;
     *) valid=false ;;
   esac
   if [ "$mode" != 100644 ] || [ "$valid" != true ]; then

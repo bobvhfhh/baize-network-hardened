@@ -27,7 +27,7 @@ docker compose version
 在服务器终端运行：
 
 ```bash
-git clone --depth 1 --branch main https://github.com/bobvhfhh/baize-network-hardened.git && bash baize-network-hardened/scripts/install.sh
+git clone --depth 1 --branch main https://github.com/bobvhfhh/liangyi-network.git && bash liangyi-network/scripts/install.sh
 ```
 
 向导提供两种入口：
@@ -192,6 +192,22 @@ Compose 中 panel 监听 0.0.0.0 以接收同网络 Caddy 反向代理的请求�
 
 备份时先停止 panel，让 SQLite 完成关闭，再复制数据目录和密钥。密钥备份应单独存放并限制访问；恢复必须使用对应密钥。默认卷名以 Compose 项目名为前缀，可通过 `docker volume ls` 核对。容器重建保留命名卷；`docker compose down -v` 会删除它们。
 
+## 仓库改名后的已有安装
+
+仓库已从 `bobvhfhh/baize-network-hardened` 改名为 `bobvhfhh/liangyi-network`。已有安装继续使用原目录（例如 `baize-network-hardened`），不要移动目录或重新 clone 安装。安装所有权绑定目录的物理路径，Docker 项目名、数据卷、数据库、密钥与 Cookie 名保持原值。
+
+在原目录运行 `git remote -v`，找到指向自己复刻仓库的远端名，再更新它的地址。普通 clone 的远端名为 `origin`：
+
+```bash
+git remote set-url origin https://github.com/bobvhfhh/liangyi-network.git
+```
+
+如果远端名为 `publication`，将上面命令中的 `origin` 改为 `publication`，并将下方升级命令的 `git pull --ff-only origin main` 改为 `git pull --ff-only publication main`。指向上游 `baize-projects/network` 的远端继续保留。随后按下方步骤备份并更新。
+
+已有 2FA 绑定继续有效；身份验证器中的旧显示名可以保留，新绑定显示“两仪”。
+
+GitHub Actions 配置了 Docker Hub 凭据时，默认镜像仓库名跟随新的 GitHub 仓库名。已经使用固定镜像仓库的维护者，可将 `DOCKERHUB_REPOSITORY` Secret 显式设为原镜像仓库，继续向同一地址发布。
+
 ## 升级与回退
 
 先停止 panel，备份数据库与对应密钥。向导部署可用 `bash scripts/panel.sh stop` 停止服务，备份方法见[数据迁移与密钥](#数据迁移与密钥)。
@@ -202,7 +218,7 @@ Compose 中 panel 监听 0.0.0.0 以接收同网络 Caddy 反向代理的请求�
 
 ```bash
 cp .env.image .env.image.previous
-git pull --ff-only
+git pull --ff-only origin main
 sh scripts/build-hardened.sh
 bash scripts/panel.sh start
 bash scripts/panel.sh apply
@@ -224,7 +240,7 @@ bash scripts/panel.sh start
 
 ```bash
 cp .env.image .env.image.previous
-git pull --ff-only
+git pull --ff-only origin main
 sh scripts/build-hardened.sh
 docker compose --env-file .env.image up -d --wait
 docker compose --env-file .env.image up -d --force-recreate --wait proxy

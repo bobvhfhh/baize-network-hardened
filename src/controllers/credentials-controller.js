@@ -91,7 +91,7 @@ export class CredentialsController {
       statusCode: 200,
       body: {
         otpauthUrl: createOtpAuthUrl({
-          issuer: "蜘蛛网络",
+          issuer: "两仪",
           label: "Cloudflare Panel",
           secret,
         }),

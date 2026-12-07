@@ -11,6 +11,7 @@
 !public/**/*.css
 !public/**/*.html
 !public/assets/**/*.png
+!public/assets/liangyi-icon.svg
 **/.*
 **/.*/**
 **/node_modules

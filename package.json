@@ -1,14 +1,14 @@
 {
-  "name": "cloudflare-preferred-panel",
-  "version": "0.1.1-hardened.13",
-  "description": "A hardened fork of baize-projects/network with Cloudflare API Token support, login rate limits, and restricted HTTPS deployment.",
-  "homepage": "https://github.com/bobvhfhh/baize-network-hardened#readme",
+  "name": "liangyi-network",
+  "version": "0.1.1-hardened.14",
+  "description": "两仪：基于 baize-projects/network 的 Cloudflare 管理面板加固复刻版，支持 API Token、登录限流和受限 HTTPS 部署。",
+  "homepage": "https://github.com/bobvhfhh/liangyi-network#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/bobvhfhh/baize-network-hardened.git"
+    "url": "https://github.com/bobvhfhh/liangyi-network.git"
   },
   "bugs": {
-    "url": "https://github.com/bobvhfhh/baize-network-hardened/issues"
+    "url": "https://github.com/bobvhfhh/liangyi-network/issues"
   },
   "license": "MIT",
   "type": "module",

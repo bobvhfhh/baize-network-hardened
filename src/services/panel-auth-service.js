@@ -317,9 +317,9 @@ export function generateTotpSecret() {
   return base32Encode(randomBytes(totpSecretBytes));
 }
 
-export function createOtpAuthUrl({ issuer = "蜘蛛网络", label = "Cloudflare Panel", secret }) {
+export function createOtpAuthUrl({ issuer = "两仪", label = "Cloudflare Panel", secret }) {
   const normalizedSecret = normalizeTotpSecret(secret);
-  const normalizedIssuer = normalizeString(issuer) || "蜘蛛网络";
+  const normalizedIssuer = normalizeString(issuer) || "两仪";
   const normalizedLabel = normalizeString(label) || "Cloudflare Panel";
   const params = new URLSearchParams({
     issuer: normalizedIssuer,
