@@ -155,7 +155,7 @@ Claude 复核了第 4 轮实际 diff 与 F1-F6 跟进 diff，运行 `npm run che
 | `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
 | 第 4 轮专项（报告记录） | 34 文件 424/424；F1-F6 后 37 文件 526/526。 |
 | Claude 复跑新增/相关五文件 | 100/100 通过，0 失败。 |
-| `npm test`（Windows 原生） | 977 项，964 通过、13 失败、0 跳过；失败为 4 项 Unix 路径/权限断言及 9 项 SQLite/临时目录清理 EBUSY/ENOTEMPTY，均为既有环境限制；清理失败数量随运行波动。 |
+| `npm test`（Windows 原生） | 977 项，964 通过、13 失败、0 跳过；失败为 4 项 Unix 路径/权限断言、7 项 SQLite/临时目录清理 EBUSY/ENOTEMPTY（共 11 个实际用例），另有 2 项父测试汇总失败；均为既有环境限制，清理失败数量随运行波动。 |
 | Chromium | 3/3 场景通过（F1-F6 缓存说明与 SaaS 状态）；第 4 轮原 4/4 组。 |
 | `git diff --check` | 通过（workers-service.js 的 LF/CRLF 提示不影响）。 |
 | 工作区保全 | F1-F6 验证记录见 `artifacts/audit/round4/review-fixes/`；HEAD 保持 21de130。 |
