@@ -8,12 +8,16 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.10` |
+| 当前版本 | `0.1.1-hardened.11` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
 
 本复刻版在此基础上增加以下改动：
+
+- KV/R2/Tunnel 配置写入的错误不回显提交正文；KV/R2 消费完整 JSON 成功确认，R2 从返回元数据读取 ETag。
+- Worker 创建拒绝同名覆盖；编辑不存在脚本或缺少代码时停止上传，相关检查与写入共用原资源队列。
+- 本地安装和代理配置应用采用最长 30 秒的 CA 校验 HTTPS 就绪探测，短暂握手失败可恢复，证书与真实 HTTP 错误立即返回。
 
 - 安装器按物理目录登记 Docker 所有权，复核已有资源及旧卷挂载关系，阻止跨目录接管；固定镜像丢失时从同一提交重建。
 - 状态、日志和停止命令可在安装配置损坏时使用；`panel.sh apply` 重建代理并验证 HTTPS 配置。

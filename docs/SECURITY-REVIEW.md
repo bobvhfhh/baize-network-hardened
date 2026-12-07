@@ -1,37 +1,39 @@
-# 0.1.1-hardened.10 安全复核与验证
+# 0.1.1-hardened.11 安全复核与验证
 
-复核日期：2026-12-06。起点为本仓库 `main` 的 `5649d7ad4effced480b8a4278f512693fef0cdf2`；本轮产品提交为 `8a39167e4e8382f1ca0f05c05b79a71c968f2a6c`。上游为 `baize-projects/network` 的 `main`，基线提交 `9ec46c492c9a6053019ad5529fa63b96d628b97d`，详见[复刻来源](./UPSTREAM.md)。上一轮源码、镜像与供应链验证原样保存在 [HARDENED9](./SECURITY-REVIEW-HARDENED9.md)。
+复核日期：2026-12-07。起点为本仓库 `main` 的 `9259db46082424b03873250a120135f9404706c2`；本轮产品提交为 `dc076e0b2d5f51e3962934df42673dac38ac75a7`。上游为 `baize-projects/network` 的 `main`，基线提交 `9ec46c492c9a6053019ad5529fa63b96d628b97d`，详见[复刻来源](./UPSTREAM.md)。上一轮记录原样保存在 [HARDENED10](./SECURITY-REVIEW-HARDENED10.md)。
 
 ## 三轮复核
 
-1. **复现与契约检查**：检查安装中断恢复、部署归属、配置更新和 D1 SQL 校验。临时 SQLite 实际复现旧只读门禁放行 DELETE、UPDATE、INSERT 和堆叠 DELETE，保留修复前记录。
-2. **独立交叉检查**：安装器复核补出重复停止返回失败、重新枚举后停止未经验证容器、无归属旧卷缺少实际挂载证明等问题；修复后逐项验证。SQL 校验改用识别引号与真实注释的扫描器，并验证默认只读与显式写入模式。
-3. **冻结代码并验收**：保存 203 个源码、测试和部署输入的摘要；禁网、只读源码、非 root 环境运行全量 Node 测试；再执行安装 fixture、构建上下文、语法、Compose 与实际安装检查。
+1. **复现旧行为**：在已发布 `.10` 代码上，用本地模拟 API 复现 KV/R2/Tunnel 写入错误的正文回显、R2 错误响应被当成成功、同名 Worker 创建覆盖等问题。使用真实本地 TLS 服务，确认原 curl 参数在首次握手关闭时以 35/000 退出，立即再次请求则通过 CA 校验并返回 200。
+2. **修复并独立交叉检查**：分别修订敏感写入与成功确认、Worker 创建和编辑语义、本地 HTTPS 就绪探测，再由其他审阅者交叉核对。新写入测试在旧代码上得到 25 项失败、8 项通过；另选 3 项 Worker 关键回归均复现旧缺陷。
+3. **冻结提交并验收**：固定 205 个源码、测试与部署输入；以固定摘要 Node 24.23.0 容器在禁网、源码与根文件系统只读、非 root 环境运行全部测试，完成安装回归、真实 Docker 安装、TLS、构建与配置检查。
 
 ## 修复与行为
 
 | 问题与触发条件 | 当前行为 | 主要回归 |
 | --- | --- | --- |
-| 两个 checkout 安装固定 Compose 项目，或续装目录面对外来容器、卷、网络 | 物理项目路径的 SHA256 写入所有权卷；声明后重新核验资源，其他目录在构建及启动前拒绝；同名但缺少 Compose 标签的卷、网络也核验 | `test/installer.sh`、`scripts/deployment-common.sh` |
-| 同目录旧安装缺少 owner 标签 | 先核对 Compose 容器工作目录，再逐项核对卷的实际 Mounts 和网络的完整 NetworkID；缺少关联证明的孤立旧资源拒绝，已有命名数据卷保持 | 同上 |
-| 安装配置或镜像配置缺失、损坏后无法查看故障或停止 | `status`、`logs`、`stop` 直接按已验证的 Docker 项目资源工作；核对所有容器后操作同一组 ID；重复停止成功 | 同上 |
-| 固定镜像被清理、首次构建中断 | 安装器从已核实提交重建丢失镜像；构建失败保留旧 pin 和原目录归属；管理命令提供具体重建提示 | 同上 |
-| 修改 Caddyfile 后普通启动沿用旧容器配置 | `bash scripts/panel.sh apply` 以 `--no-deps --force-recreate` 更新代理，验证 CA/域名 TLS 与实际状态接口 | `test/installer.sh`、`scripts/panel.sh` |
-| 已开启 D1 控制台时，字符串内的注释符号隐藏后续写操作 | 按单引号、双引号、反引号、方括号标识符和真实注释扫描；默认拒绝写操作；仅允许一条语句，拒绝 NUL 和未闭合输入 | `test/sql-safety.test.js`、`test/developer-resources.test.js` |
+| KV 值、R2 内容或 Tunnel 配置写入失败，上游错误正文回显提交内容 | 启用敏感错误模式；非成功原始响应先取消流，保留 HTTP 错误状态并返回固定文案；HTTP 响应与操作历史不保留回显正文 | `test/resource-write-confirmation.test.js` |
+| R2 HTTP 200 携带 `success:false`、HTML 或损坏响应，原逻辑仍显示完成 | KV/R2 读取完整 JSON 确认；要求 `success === true`；R2 要求对象类型 result 及合法可选 ETag，从 `result.etag` 返回元数据 | 同上及 `test/developer-resources.test.js` |
+| 创建 Worker 使用更新接口，可能覆盖同名脚本；编辑无代码时部署默认模板；编辑已删除脚本时重新创建 | 创建专用入口拒绝同名并返回 409；编辑缺少、null、空白代码返回 400，不存在返回 404；以上均不上传脚本 | `test/worker-create-safety.test.js` |
+| 本地 CA 已生成，但代理首次 TLS 握手仍短暂失败 | 本地安装与 `panel.sh apply` 共用 30 秒总预算、最多 30 次、单次最多 5 秒的 CA 校验探测；短暂传输失败可恢复；错 CA 立即拒绝，HTTP 500/302 交给严格状态检查拒绝 | `test/installer.sh`、真实 TLS 探针 |
 
-D1 控制台默认关闭。启用 `ENABLE_D1_SQL_CONSOLE=true` 后仍保持只读；写入须再显式启用 `ENABLE_D1_SQL_MUTATIONS=true`。HTTP 回归核对隐藏写操作及堆叠语句在请求 Cloudflare 之前被拒绝，字符串内的普通注释符号、分号及写关键词仍可查询。
+Worker 的存在性检查与写入在本面板单进程的同账号、同 Worker 队列内执行；并发创建、创建与编辑或删除共用此队列，失败后释放。Cloudflare 上传接口尚未应用已核实的跨客户端原子创建前置条件，与其他工具同时操作同名脚本时需协调写入。[官方上传 API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/) 与 [TypeScript SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/workers/scripts/scripts.ts) 为契约核对来源。
+
+R2 上传确认按[官方上传接口](https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/upload/)及[官方 SDK](https://github.com/cloudflare/cloudflare-typescript/blob/main/src/resources/r2/buckets/objects.ts)核对。响应体超时仍返回 504、中断返回 502，取消与中止检查保留。公网 ACME 证书申请保留原有等待循环。
 
 ## 验证结果
 
 | 检查 | 结果 |
 | --- | --- |
-| 全量 Node.js 回归 | **544/544 通过，0 失败**；固定摘要 Node 24.23.0 容器，网络禁用、源码只读、非 root |
-| D1 专项 | **59/59 通过**，计入全量；合法查询在内存 SQLite 执行，合成写操作验证显式开启时确实修改数据、默认模式阻止执行 |
-| 安装器回归 | **123/123 场景通过**；含 PTY 交互、共享 daemon 并发、旧部署采纳、外来资源拒绝、坏配置管理、缺镜像恢复、代理 HTTPS 成功与失败路径 |
-| 实际安装 | **45/45 检查通过**；全新 checkout 的本地 HTTPS、跨目录拒绝、坏配置恢复、代理更新、重复运行及数据/密钥卷保留，临时资源已清理 |
-| 本地镜像 | `sha256:eacb5b41a05c3dedce18f4f79824b1536181fadc3203b422ba147c02b7b08613`；145 个应用文件及 Git blob 与产品提交匹配，9 层 DiffID 重算通过、前 4 层匹配固定 Node 基础镜像；应用 root 所有，运行用户 node |
-| 构建与配置 | 提交归档 fixture、7 个 shell 文件语法、Python fixture 语法、JavaScript 逐文件语法、actionlint、本地/公网 Compose 配置、补丁空白检查通过 |
+| 全量 Node.js 回归 | **593/593 通过，0 失败、0 跳过**；固定摘要 Node 24.23.0，禁网、只读源码及根文件系统、运行用户 node |
+| 新增资源写入回归 | **33 项通过**，计入全量；含三类资源各四种错误的真实 HTTP/历史检查、R2 格式、超时、中断与流取消 |
+| 新增 Worker 回归 | **16 项通过**，计入全量；含创建冲突、缺失资源与代码、模式字段伪造、并发队列、失败释放与前端草稿保留 |
+| 安装器回归 | **133/133 场景通过**；新增本地安装与 apply 的握手恢复、持续失败、错 CA、500 和 302 |
+| 真实 Docker 安装 | **45/45 通过**。从干净的产品提交检出，校验本地 CA 和 HTTPS，确认跨目录安装被拒且原资源保持不变、配置损坏后可恢复、apply 仅重建代理、重跑保留数据与密钥卷。结束后复查临时容器、卷、网络和安装归属卷均已清理 |
+| 真实 TLS 与独立交叉 | **5/5 + 5/5 通过**；首次握手失败后恢复，持续失败约 30 秒内退出，错 CA 单次拒绝，HTTP 500/302 单次保留；独立模拟确认剩余预算收紧单次超时 |
+| 本地镜像 | `sha256:402b05642b02539ced5d706327a4208244ba3b34fda1b76142cfecc080b01067`；145 个应用文件 SHA256、Git blob、root:root 0644 全部匹配产品提交；9 层 DiffID 重算通过，前 4 层匹配固定 Node 基础镜像；额外、重复文件及 whiteout 为 0，运行用户 node |
+| 构建与配置 | 提交归档 fixture、JavaScript 逐文件语法、8 个 shell 文件语法、Python AST、actionlint、本地/公网 Compose 配置、补丁空白检查通过 |
 
-真实安装使用 Linux/amd64、Compose v5.8.1 和上述产品提交，镜像 revision 精确匹配。HTTPS 就绪探测最长 30 秒，全程校验原 CA 并要求状态接口实际返回 200。前两次验收分别遇到完整 inspect 中健康检查时间变化、启动后立即请求的瞬时 TLS EOF；保留原失败记录后，仅调整验收脚本为稳定字段比较和有界就绪等待，同一产品提交完成全部检查。两次失败及最终成功的临时容器、卷、网络和所有权卷均已清理。
+首次 Docker 验收停在容器快照比较。首轮仅保存摘要，具体差异字段无法追溯。另行检查发现 Docker 返回的挂载数组顺序会变化。验收脚本按挂载目标和来源排序后，使用同一产品提交重跑，45 项全部通过。脚本保留挂载字段、镜像、配置、容器标识与启动和重启状态的比较。
 
-复现：`npm run check`、`npm test`、`bash test/installer.sh`、`sh test/build-context.sh`；实际安装入口与管理命令见 [README](../README.md#一条命令安装) 和 [部署文档](../DEPLOYMENT.md)。Cloudflare 操作使用本地模拟 API；实际安装验收使用临时本地 HTTPS 部署。
+在项目根目录运行 `npm run check`、`npm test`、`bash test/installer.sh`、`sh test/build-context.sh` 可复查自动化测试。Cloudflare 写操作使用本地模拟 API。安装与恢复步骤见 [README](../README.md#一条命令安装) 和[部署文档](../DEPLOYMENT.md)。
