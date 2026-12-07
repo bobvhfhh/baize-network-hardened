@@ -4,7 +4,7 @@
 
 ## 安装前准备
 
-服务器需要 Bash、Git、curl、`sha256sum`、Docker Engine，以及 **Docker Compose 2.24.4 或更新版本**。Ubuntu / Debian 的 `sha256sum` 随 coreutils 提供。需要能访问 GitHub 和基础镜像仓库；面板运行时需要能访问 Cloudflare API。
+服务器需要 Bash、Git、curl、`sha256sum`、**Docker Engine 28.0.0+ 稳定版** 和 **Docker Compose 2.24.4+**。Ubuntu / Debian 的 `sha256sum` 随 coreutils 提供。需要能访问 GitHub 和基础镜像仓库；面板运行时需要能访问 Cloudflare API。
 
 Ubuntu / Debian 可先安装 Git 和 curl：
 
@@ -16,11 +16,11 @@ sudo apt install -y git curl
 Docker 按对应系统的[官方安装说明](https://docs.docker.com/engine/install/)安装，同时安装 [Compose 插件](https://docs.docker.com/compose/install/linux/)。完成后检查：
 
 ```bash
-docker info
+docker version --format '{{.Server.Version}}'
 docker compose version
 ```
 
-这两条命令应能以安装面板时的同一账号运行；Compose 需达到上述版本。
+这两条命令应能以安装面板时的同一账号运行，服务端与 Compose 均需达到上述版本。Docker Engine 28.0.0 修复了旧版中同一二层网络主机可访问 localhost 发布端口的问题，详见[官方端口发布说明](https://docs.docker.com/engine/network/port-publishing/)。安装向导及管理脚本的启动、重启和应用配置命令会检查服务端版本；旧版本仍可查看状态、日志、初始化口令、导出公共 CA 和停止服务。
 
 ## 安装向导
 

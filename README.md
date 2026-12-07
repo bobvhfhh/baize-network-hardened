@@ -4,11 +4,11 @@
 
 本项目复刻自 [baize-projects/network](https://github.com/baize-projects/network) 的 `main` 分支，基于提交 [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) 继续开发，保留上游源码历史与 `heichi233` 的 MIT 署名。
 
-仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.12`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
+仓库名 `baize-network-hardened` 中，`baize` 是“白泽”的拼音，`network` 意为“网络”；保留这两个词用于标明上游来源，`hardened` 表示增加了认证、凭据与部署加固。当前版本为 **`0.1.1-hardened.13`**，源码维护于 [bobvhfhh/baize-network-hardened](https://github.com/bobvhfhh/baize-network-hardened)。
 
 ## 一条命令安装
 
-服务器先准备好 **Git、curl、Docker 和 Docker Compose 2.24.4+**；缺少工具时看[安装前准备](./DEPLOYMENT.md#安装前准备)。在服务器终端复制整条命令：
+服务器先准备好 **Git、curl、Docker Engine 28.0.0+ 稳定版和 Docker Compose 2.24.4+**；缺少工具时看[安装前准备](./DEPLOYMENT.md#安装前准备)。在服务器终端复制整条命令：
 
 ```bash
 git clone --depth 1 --branch main https://github.com/bobvhfhh/baize-network-hardened.git && bash baize-network-hardened/scripts/install.sh
@@ -65,6 +65,9 @@ bash baize-network-hardened/scripts/install.sh
 | Worker 并发写入 | 绑定表单提交单项变更，服务端基于最新配置继承其余绑定；代码、设置、Secret 增删与删除按账号和 Worker 串行，失败后释放队列 |
 | Pages 构建配置 | 从成功读取的配置预填，仅提交实际变更；单独修改生产分支保留构建命令与目录，支持明确清空字段 |
 | KV 文本保真 | 前导换行、CRLF、CR 和 NUL 用 JSON 字符串编辑；读取保留 UTF-8 BOM，无效 UTF-8 停止文本读取，失败读取清空保存目标 |
+| DNS TTL 编辑 | 保留非预设有效值和 Enterprise 30 秒起始值，异常已加载值要求重新选择 |
+| 页面规则编辑 | 切换只改状态，表单只提交实际变更，基于最新规则保留高级动作与匹配条件 |
+| Docker 启动检查 | 安装及 start/restart/apply 要求 Engine 28.0.0+ 稳定版；旧版仍可查看日志、停止及导出初始化口令和 CA |
 | DNS 批量管理 | 写入前校验整批记录及字段类型、删除 ID；兼容数组和对象格式，MX 简写保留优先级 `0`、`1` |
 | 编辑与切换 | Workers、KV、R2、D1、Pages 和 Tunnels 的请求绑定发起时账号及资源；旧响应不能覆盖新编辑器，加载新列表前移除旧行 |
 | 域名操作一致性 | DNS、自动优化、缓存、SSL、防火墙、页面规则和证书核对账号、Zone 与页面代次；同组写入串行，手动刷新不能接管写锁，提交内容在重绘前读取 |
@@ -178,18 +181,19 @@ bash test/installer.sh
 
 测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。`npm run check` 逐文件检查 `src`、`public`、`test` 和 `scripts` 中的 JavaScript，发现语法错误即以非零状态退出。
 
-**`0.1.1-hardened.12` 的验证结果（2026-12-07）：**
+**`0.1.1-hardened.13` 的验证结果（2026-12-07）：**
 
 | 验证 | 结果 |
 | --- | --- |
-| Node.js 全量回归 | **669/669 通过**；固定摘要 Node 24.23.0 容器，禁网、源码只读、非 root |
-| 真实 Chromium | **16/16 场景通过**，16 次原生表单提交；失败读取零写入、多行 Secret 精确提交，56 个前端文件摘要匹配 |
-| 独立交叉检查 | Tunnel **53/53**、前端专项 **113/113**、Worker 格式 **15/15** 通过 |
-| 隔离 HTTPS 部署 | **15/15 通过**；含初始化、权限、重启持久化、白名单及新增前端模块，临时资源已清理 |
+| Node.js 全量回归 | **692/692 通过**；固定摘要 Node 24.23.0 容器，禁网、源码只读、非 root |
+| 安装器回归 | **185/185 通过**；独立版本边界 **16/16**，真实旧 Engine 在启动前被拒绝 |
+| 真实 Chromium | DNS 与页面规则共 **10/10 场景通过**；8 次提交调用中 7 次触发提交事件，1 次被原生校验阻止；56 个前端文件摘要匹配 |
+| 独立交叉检查 | 页面规则矩阵 **33/33**、DNS 完整链路 **47/47** 通过 |
+| 隔离 HTTPS 部署 | **15/15 通过**；含初始化、权限、重启持久化、白名单及精确版本核对，临时资源已清理 |
 | 镜像源码审计 | **146 个文件、9 层全部匹配**；应用归 root 所有，以 node 用户运行 |
 | 构建输入 | 提交归档、允许列表、源码字节、漂移拒绝和失败后镜像 pin 保留检查通过 |
 
-三轮复核的修复内容与验证方法见[安全复核记录](./docs/SECURITY-REVIEW.md)。安装器 **133/133** 及真实 Docker 安装 **45/45** 的上一轮结果见 [.11 记录](./docs/SECURITY-REVIEW-HARDENED11.md)。Cloudflare 写操作使用本地模拟 API。
+三轮复核的变更与证据见[安全复核记录](./docs/SECURITY-REVIEW.md)。Docker Engine 28+ 的新安装正向路径由离线测试验证；本轮 HTTPS 验收直接验证应用镜像。Cloudflare 写操作使用本地模拟 API。上一版记录见 [.12 记录](./docs/SECURITY-REVIEW-HARDENED12.md)。
 
 ## 许可与致谢
 

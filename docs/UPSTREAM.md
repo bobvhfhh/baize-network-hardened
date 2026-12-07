@@ -8,12 +8,16 @@
 | 复刻基线分支 | `main` |
 | 复刻基线提交 | [`9ec46c492c9a6053019ad5529fa63b96d628b97d`](https://github.com/baize-projects/network/commit/9ec46c492c9a6053019ad5529fa63b96d628b97d) |
 | 本仓库 | <https://github.com/bobvhfhh/baize-network-hardened> |
-| 当前版本 | `0.1.1-hardened.12` |
+| 当前版本 | `0.1.1-hardened.13` |
 | 许可证 | [MIT](../LICENSE)，保留 `Copyright (c) 2026 heichi233` |
 
 仓库保留上述基线及其之前的 Git 提交历史。基线提交中的面板功能、前端资源、示例截图与原始设计来自上游；截图使用上游的模拟账号数据。
 
 本复刻版在此基础上增加以下改动：
+
+- DNS 编辑器保留非预设的有效 TTL，支持 Enterprise 的 30 秒起始值；无效已加载值要求重新选择，单独修改其他字段不再静默改成自动。
+- 普通页面规则切换只修改状态，编辑按实际字段变更保留高级动作与目标约束。
+- 安装及启动入口要求 Docker Engine 28.0.0+，旧引擎保留查看与停止等管理操作。
 
 - Tunnel 和 Worker Cron 读取失败时停止全量替换；本地管理的 Tunnel 配置只读，完整保留已读取配置字段。
 - Cron 按官方数组正文提交，严格检查读取与更新确认，缺少配置不再推断为清空。
