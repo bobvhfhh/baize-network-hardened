@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -257,9 +258,7 @@ test("invalid credentials and replayed TOTP do not reveal whether a selected acc
 
 test("server CLI starts from an absolute checkout path containing spaces, # and %", async (t) => {
   const projectRoot = fileURLToPath(new URL("../", import.meta.url));
-  const artifactRoot = join(projectRoot, "artifacts");
-  await mkdir(artifactRoot, { recursive: true });
-  const fixtureRoot = await mkdtemp(join(artifactRoot, "auth-audit-cli-"));
+  const fixtureRoot = await mkdtemp(join(tmpdir(), "auth-audit-cli-"));
   const checkout = join(fixtureRoot, "checkout space # percent%");
   await cp(join(projectRoot, "src"), join(checkout, "src"), { recursive: true });
   await writeFile(join(checkout, "package.json"), JSON.stringify({ type: "module" }));
@@ -288,6 +287,7 @@ test("server CLI starts from an absolute checkout path containing spaces, # and 
       child.kill();
     }
     await closed;
+    await rm(fixtureRoot, { recursive: true, force: true });
   });
 
   await new Promise((resolve, reject) => {
