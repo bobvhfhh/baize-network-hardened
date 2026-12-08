@@ -22,8 +22,8 @@
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
 | C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核 |
 | C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复） |
-| C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核 |
-| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核 |
+| C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核（含修复） |
+| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复） |
 
 ## 第 1 轮记录
 
@@ -160,16 +160,46 @@ Claude 复核了第 4 轮实际 diff 与 F1-F6 跟进 diff，运行 `npm run che
 | `git diff --check` | 通过（workers-service.js 的 LF/CRLF 提示不影响）。 |
 | 工作区保全 | F1-F6 验证记录见 `artifacts/audit/round4/review-fixes/`；HEAD 保持 21de130。 |
 
+## 第 5 轮记录
+
+检查角度：C17（Dockerfile、Compose、部署脚本、GitHub Actions）与 C18（README、DEPLOYMENT、docs、测试体系与平台假设），并追踪第 1–4 轮线索（Worker 写确认、路由/域名确认、SaaS 补偿、Tunnel Token 清理、模板入口、分页与规则更新默认行为）。只修复能从代码、文档和测试证实的问题。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R5-01 Worker 设置写入缺少结果确认 | 上游 PATCH 已执行，但返回 result 缺失或畸形时，`updateSettings` 把响应归一化为空设置并返回成功；修复前回归记录 `Missing expected rejection`。 | 写入响应在归一化前复用现有设置校验：缺失/null/非对象 result、损坏 bindings、flags 或日期返回 502，提示改为重新读取；合法空对象继续兼容；`worker-settings-contract.test.js` 新增 8 类损坏确认用例。 |
+| R5-02 动态端口注册后仍按端口 0 初始化 | helper 的 `registerPort` 只增加 Map 项，未更新 `panel.port`；自动初始化请求端口 0，真实 HTTP 回归返回 `EADDRNOTAVAIL`。 | 注册时更新实际端口并移除本 helper 的旧注册，尚未绑定的端口 0 不进入共享 Map；新增真实面板测试验证自动初始化、账号创建与受保护接口 200。 |
+| R5-03 清理未移除实际端口注册 | 注册到实际端口后，`cleanup` 只删除初始端口；清理后访问同一端口仍触发面板自动初始化并失败。 | 清理当前实际端口，且仅删除属于本 helper 的 Map 项；新增 echo 测试验证清理后不再注入鉴权。 |
+| R5-04 测试子进程继承父进程部署配置 | helper 用 `{...process.env, ...prepared.env}` 启动子进程时未覆盖 HOST、来源、外部密钥、Cloudflare 地址、限流等；模拟父环境后实际监听 `0.0.0.0`。 | helper 输出隔离配置默认值，数据与口令路径指向测试临时目录；显式传入的配置仍优先；新增父环境隔离与显式覆盖测试。 |
+| R5-05 固定测试端口互相冲突 | 监听 22 个旧端口后运行原操作历史测试，5 秒超时、8 秒外层结束；证据 `round5/occupied-ports-red.log`。 | 4 个测试文件共 23 处固定端口改用已有 `allocatePanelPort`；保留全部旧端口占用时 4 个入口 26/26 通过。 |
+
+### 第 5 轮审查结论
+
+Claude 复核了第 5 轮实际 diff、测试 helper 与新增测试，运行 `npm run check`、10 文件专项、全量回归和旧端口占用验证；未发现新的阻塞问题。Worker 设置写入现在与读取使用同一结构校验，写入结果不确定时不再报告成功；测试 helper 的动态端口注册、清理与子进程环境隔离一致，固定端口冲突消失。
+
+第 5 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 第 5 轮专项 | 10 文件 61/61 通过，0 跳过。 |
+| 旧端口全被占用时测试入口 | 4 文件 26/26 通过，子进程退出码均为 0。 |
+| `npm test`（Windows 原生） | 982 项，974 通过、8 失败、0 跳过；4 项 Unix 路径/权限断言、4 项 SQLite/临时目录清理 EBUSY/ENOTEMPTY；失败数量随清理时序波动，均为既有环境限制。 |
+| `git diff --check` | 通过。 |
+| 工作区保全 | 复现与验证记录保存在 `artifacts/audit/round5/`；审计文档未被 Codex 修改（SHA-256 前后一致）。 |
+| 提交与推送 | 代码提交 `6cb20f6` 已推送 `origin/main`；远端 SHA 直接核实与本地一致。 |
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
 - 第 2 轮专项回归：295/295 通过（Claude 复核）。
 - 第 3 轮专项回归：226/226 通过（Claude 复核）。
 - 第 4 轮专项回归：34 文件 424/424；F1-F6 后 37 文件 526/526；Claude 复跑新增/相关五文件 100/100。
+- 第 5 轮专项回归：10 文件 61/61（Claude 复核）；旧端口全被占用时 4 个测试入口 26/26。
 - 第 3 轮 Windows 全量：884 项，873 通过、11 项环境相关失败。
 - 第 4 轮 Windows 全量：977 项，964 通过、13 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
+- 第 5 轮 Windows 全量：982 项，974 通过、8 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最终提交与推送：`57fa45b` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净。
+- 最终提交与推送：第 5 轮代码提交 `6cb20f6` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净。
 
 ## 环境限制
 
