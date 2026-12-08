@@ -13,11 +13,11 @@
 | C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核 |
 | C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认） |
 | C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复） |
-| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认） |
+| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列） |
 | C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验）；第 10 轮复核（写入结果确认） |
 | C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认） |
-| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认） |
-| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认） |
+| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列） |
+| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认） |
 | C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘） |
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
 | C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核 |
@@ -327,6 +327,35 @@ Claude 复核了实际 diff：新增确认模块只接受对象 result 与深度
 
 本轮发现 3 个新的可验证问题，因此连续无新问题的复查计数再次重新开始：第 11 轮为整体复查第 1 轮（重新计数），第 12 轮为整体复查第 2 轮（最终复查）。
 
+## 第 11 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。对照 C1–C18 与前十轮记录，核对既有修复是否仍成立，并重点从并发与幂等、写入响应身份、错误映射与测试稳定性角度寻找新的可验证问题。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R11-01 自动优化规则并发创建/关闭竞态 | 规则读取、查找、创建没有写队列。首个 POST 挂起时，并发启用会再次读取空列表并创建重复的防火墙/页面规则；创建期间收到关闭请求会读取空列表后提前返回，首个创建完成后最终仍启用。新增并发测试 9 项中 6 项在修复前失败。 | `automation-service.js` 增加按 Zone（大小写归一）与规则种类/键隔离的队列，覆盖列表读取、写入确认、状态重读和异常结束；同规则重复启用复用现有资源，后续关闭成为最终状态，不同 Zone/规则独立执行。新增 `automation-rule-concurrency.test.js` 9 项。 |
+| R11-02 加速部署 SSL 确认遗漏设置 ID | SSL 正向确认只检查 id 为字符串，恢复确认只比较 value，其他设置 ID 或空 ID 被接受；恢复 ID 错误未进入恢复失败汇总。新增 4 项测试在修复前全部失败。 | `speed-deploy-service.js` 两处确认在 id 明确存在时要求等于 `ssl`，保留可选 ID 省略兼容；正向失败停止后续写入并补偿，恢复失败汇总 SSL 标签并继续其他补偿。`speed-deploy-write-recovery.test.js` 新增 4 项。 |
+| R11-03 测试动态端口可能命中 Fetch 禁止端口 | 本机 Windows 动态端口范围 1024–15000，与 Fetch 规范禁止端口重叠；`allocatePanelPort()` 与环境测试的 `listen()` 直接接受系统分配的端口，Fetch 在发出请求前报 `bad port`。Claude 全量复跑出现 2 项该失败，并实测 4045/5060/6000/6566/6666/6697/10080 等均被 Node fetch 拒绝。 | 新增 `test/helpers/fetch-safe-port.js` 统一禁止端口判定、安全监听与分配，命中禁止端口后关闭并重试（最多 100 次）；`allocatePanelPort()`、`panel-test-environment.test.js` 的 `listen()`、`auth-audit-regressions.test.js` 的 CLI 端口与 HTTP fixture 均接入。新增 `fetch-safe-port.test.js` 10 项，覆盖禁止端口、关闭/重试、异常传播、重试上限与真实 Fetch。 |
+
+### 第 11 轮审查结论
+
+Claude 复核了实际 diff：规则队列按 Zone+规则键串行，覆盖读取、写入、确认与状态重读，异常路径释放锁；同规则并发启用只创建一条规则，后续关闭成为最终状态；SSL 正向与恢复确认只拒绝明确不匹配的 ID；端口辅助工具在禁止端口上关闭监听后重试，保持 `allocatePanelPort()` 无参数兼容。未发现阻塞问题。独立运行 `npm run check`（退出码 0）、端口/环境/认证定向 3 文件 72/72、R11 定向 15 文件 316/316、相关 21 文件 424/424、`git diff --check`（退出码 0）均通过；全量 `npm test` 1338 项，1327 通过、11 失败，失败均为既有 Windows 类别（4 项 Unix 路径/权限断言、4 项 SQLite EBUSY、2 项 ENOTEMPTY、1 项父测试汇总），未出现在本轮修改的测试中，未再出现 `bad port`。
+
+第 11 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 端口/环境/认证定向 | 3 文件 72/72 通过（Claude 复跑确认）。 |
+| 第 11 轮定向 | 15 文件 316/316 通过，0 失败（Claude 复跑确认）。 |
+| 相关专项 | 21 文件 424/424 通过，0 失败（Claude 复跑确认）。 |
+| `npm test`（Windows 原生） | Claude 复跑 1338 项，1327 通过、11 失败、0 跳过；失败为 4 项 Unix 路径/权限断言、4 项 SQLite EBUSY、2 项 ENOTEMPTY、1 项父测试汇总，均为既有环境类别；未出现 `bad port`。 |
+| `git diff --check` | 通过，退出码 0。 |
+| 工作区保全 | 复现与验证记录保存在 `artifacts/audit/round11-*`；审计文档未被 Codex 修改。 |
+| 提交与推送 | 代码提交 `f174329` 已推送 `origin/main`；本轮审计记录随后单独提交，远端 SHA 直接核实。 |
+
+本轮发现 2 类产品问题和 1 类测试基础设施问题，因此连续无新问题的复查计数再次重新开始：第 12 轮为整体复查第 1 轮（重新计数），第 13 轮为整体复查第 2 轮（最终复查）。
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
@@ -339,6 +368,7 @@ Claude 复核了实际 diff：新增确认模块只接受对象 result 与深度
 - 第 8 轮专项回归：4 文件 161/161；相关 11 文件 204/204（Claude 复核）。
 - 第 9 轮专项回归：6 文件 213/213；相关 11 文件 204/204（Claude 复核）。
 - 第 10 轮专项回归：12 文件 281/281；相关 15 文件 399/399（Claude 复核）。
+- 第 11 轮专项回归：15 文件 316/316；相关 21 文件 424/424；端口/环境/认证 3 文件 72/72（Claude 复核）。
 - 第 3 轮 Windows 全量：884 项，873 通过、11 项环境相关失败。
 - 第 4 轮 Windows 全量：977 项，964 通过、13 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
 - 第 5 轮 Windows 全量：982 项，974 通过、8 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
@@ -347,8 +377,9 @@ Claude 复核了实际 diff：新增确认模块只接受对象 result 与深度
 - 第 8 轮 Windows 全量：1173 项，Claude 复跑 1164 通过、9 项环境相关失败（4 项路径/权限、4 项 EBUSY、1 项 ENOTEMPTY）；完整回归需在 Linux Node.js 24 环境复核。
 - 第 9 轮 Windows 全量：1221 项，Claude 复跑 1209 通过、12 项环境相关失败（4 项路径/权限、4 项 EBUSY、2 项 ENOTEMPTY、2 项父测试汇总）；Codex 另一次运行 1210 通过、11 失败，差异为临时目录清理竞态；完整回归需在 Linux Node.js 24 环境复核。
 - 第 10 轮 Windows 全量：1315 项，Claude 复跑 1307 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；Codex 另一次运行 1304 通过、11 失败，差异为临时目录清理竞态；完整回归需在 Linux Node.js 24 环境复核。
+- 第 11 轮 Windows 全量：1338 项，Claude 复跑 1327 通过、11 项环境相关失败（4 项路径/权限、4 项 EBUSY、2 项 ENOTEMPTY、1 项父测试汇总）；未出现 `bad port`；完整回归需在 Linux Node.js 24 环境复核。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最新提交与推送：第 10 轮代码提交 `6d9e8d4` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
+- 最新提交与推送：第 11 轮代码提交 `f174329` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
 
 ## 环境限制
 
