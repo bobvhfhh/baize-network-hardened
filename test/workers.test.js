@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
+import { allocatePanelPort, preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
 import { WorkersService } from "../src/services/cloudflare/workers-service.js";
 
 function listen(server, port = 0) {
@@ -440,7 +440,7 @@ test("manages Workers scripts, subdomain, routes, and custom domains through Clo
   const requests = [];
   const cloudflareMock = createWorkersMock({ accountId, zoneId, requests });
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3230;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -612,7 +612,7 @@ test("adds Worker preferred route with DNS CNAME disabled proxy", async () => {
   const requests = [];
   const cloudflareMock = createWorkersMock({ accountId, zoneId, requests });
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3232;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -675,7 +675,7 @@ test("rejects Worker route patterns outside the selected zone", async () => {
   const requests = [];
   const cloudflareMock = createWorkersMock({ accountId, zoneId, requests });
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3231;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -721,7 +721,7 @@ test("rejects Worker preferred route outside the selected zone before Cloudflare
   const requests = [];
   const cloudflareMock = createWorkersMock({ accountId, zoneId, requests });
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3233;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -788,7 +788,7 @@ test("rolls back a newly created Worker preferred route when DNS conflicts", asy
     ],
   });
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3234;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",

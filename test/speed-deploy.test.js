@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
+import { allocatePanelPort, preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
 import { SpeedDeployService } from "../src/services/cloudflare/speed-deploy-service.js";
 
 function listen(server, port = 0) {
@@ -305,7 +305,7 @@ test("deploys one-click acceleration through Cloudflare SaaS APIs", async () => 
     ],
   });
   const mockUrl = await listen(cloudflareMock.server);
-  const panelPort = 3260;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -415,7 +415,7 @@ test("preserves user fallback DNS while updating an existing custom hostname", a
     ],
   });
   const mockUrl = await listen(cloudflareMock.server);
-  const panelPort = 3221;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -500,7 +500,7 @@ test("uses an explicitly supplied optimized domain", async () => {
     ],
   });
   const mockUrl = await listen(cloudflareMock.server);
-  const panelPort = 3227;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -576,7 +576,7 @@ test("warns when an in-zone source domain has no DNS record", async () => {
   const zoneId = "a".repeat(32);
   const cloudflareMock = createCloudflareMock();
   const mockUrl = await listen(cloudflareMock.server);
-  const panelPort = 3223;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -612,7 +612,7 @@ test("rejects one-click acceleration when the access domain is outside the zone"
   const zoneId = "a".repeat(32);
   const cloudflareMock = createCloudflareMock();
   const mockUrl = await listen(cloudflareMock.server);
-  const panelPort = 3222;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",

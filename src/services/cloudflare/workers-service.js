@@ -117,11 +117,11 @@ function normalizeSettings(settings = {}) {
 
 function assertCurrentSettings(settings) {
   if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
-    throw new HttpError(502, "Cloudflare Worker settings 返回格式异常，已停止写入");
+    throw new HttpError(502, "Cloudflare Worker settings 返回格式异常，请重新读取后重试。");
   }
 
   if (settings.bindings !== undefined && !Array.isArray(settings.bindings)) {
-    throw new HttpError(502, "Cloudflare Worker bindings 返回格式异常，已停止写入");
+    throw new HttpError(502, "Cloudflare Worker bindings 返回格式异常，请重新读取后重试。");
   }
 
   const bindingNames = new Set();
@@ -129,7 +129,7 @@ function assertCurrentSettings(settings) {
     if (!binding || typeof binding !== "object" || Array.isArray(binding) ||
       typeof binding.name !== "string" || !binding.name ||
       typeof binding.type !== "string" || !binding.type || bindingNames.has(binding.name)) {
-      throw new HttpError(502, "Cloudflare Worker 绑定名称或类型返回格式异常，已停止写入");
+      throw new HttpError(502, "Cloudflare Worker 绑定名称或类型返回格式异常，请重新读取后重试。");
     }
     bindingNames.add(binding.name);
   }
@@ -138,14 +138,14 @@ function assertCurrentSettings(settings) {
     !Array.isArray(settings.compatibility_flags) ||
     settings.compatibility_flags.some((flag) => typeof flag !== "string")
   )) {
-    throw new HttpError(502, "Cloudflare Worker 兼容 flags 返回格式异常，已停止写入");
+    throw new HttpError(502, "Cloudflare Worker 兼容 flags 返回格式异常，请重新读取后重试。");
   }
 
   if (settings.compatibility_date !== undefined && (
     typeof settings.compatibility_date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(settings.compatibility_date)
   )) {
-    throw new HttpError(502, "Cloudflare Worker 兼容日期返回格式异常，已停止写入");
+    throw new HttpError(502, "Cloudflare Worker 兼容日期返回格式异常，请重新读取后重试。");
   }
 
   preservedSettingsMetadata(settings);
@@ -156,7 +156,7 @@ function preservedSettingsMetadata(settings) {
   for (const field of ["cache_options", "limits", "observability", "placement"]) {
     if (settings[field] === undefined) continue;
     if (settings[field] !== null && (typeof settings[field] !== "object" || Array.isArray(settings[field]))) {
-      throw new HttpError(502, `Cloudflare Worker ${field} 返回格式异常，已停止写入`);
+      throw new HttpError(502, `Cloudflare Worker ${field} 返回格式异常，请重新读取后重试。`);
     }
     metadata[field] = settings[field];
   }
@@ -164,31 +164,31 @@ function preservedSettingsMetadata(settings) {
     if (settings[field] === undefined) continue;
     if (settings[field] !== null && (!Array.isArray(settings[field]) || settings[field].some((item) =>
       field === "tags" ? typeof item !== "string" : !item || typeof item !== "object" || Array.isArray(item)))) {
-      throw new HttpError(502, `Cloudflare Worker ${field} 返回格式异常，已停止写入`);
+      throw new HttpError(502, `Cloudflare Worker ${field} 返回格式异常，请重新读取后重试。`);
     }
     metadata[field] = settings[field];
   }
   if (settings.logpush !== undefined) {
     if (typeof settings.logpush !== "boolean") {
-      throw new HttpError(502, "Cloudflare Worker logpush 返回格式异常，已停止写入");
+      throw new HttpError(502, "Cloudflare Worker logpush 返回格式异常，请重新读取后重试。");
     }
     metadata.logpush = settings.logpush;
   }
   if (settings.usage_model !== undefined) {
     if (typeof settings.usage_model !== "string" || !settings.usage_model) {
-      throw new HttpError(502, "Cloudflare Worker usage_model 返回格式异常，已停止写入");
+      throw new HttpError(502, "Cloudflare Worker usage_model 返回格式异常，请重新读取后重试。");
     }
     metadata.usage_model = settings.usage_model;
   }
   if (settings.annotations !== undefined) {
     if (!settings.annotations || typeof settings.annotations !== "object" || Array.isArray(settings.annotations)) {
-      throw new HttpError(502, "Cloudflare Worker annotations 返回格式异常，已停止写入");
+      throw new HttpError(502, "Cloudflare Worker annotations 返回格式异常，请重新读取后重试。");
     }
     metadata.annotations = {};
     for (const field of ["workers/message", "workers/tag"]) {
       if (settings.annotations[field] === undefined) continue;
       if (typeof settings.annotations[field] !== "string") {
-        throw new HttpError(502, "Cloudflare Worker annotations 返回格式异常，已停止写入");
+        throw new HttpError(502, "Cloudflare Worker annotations 返回格式异常，请重新读取后重试。");
       }
       metadata.annotations[field] = settings.annotations[field];
     }
@@ -882,6 +882,7 @@ export class WorkersService {
         formData,
         { sensitive: settings.bindings?.some((binding) => binding.type === "secret_text") }
       );
+      assertCurrentSettings(payload?.result);
 
       return {
         accountId: resolved.accountId,

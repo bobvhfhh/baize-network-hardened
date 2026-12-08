@@ -244,7 +244,7 @@ test("lists all Cloudflare zones through paginated API responses", async () => {
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3210;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     AUTH: testTotpSecret,
     PORT: String(panelPort),
@@ -282,7 +282,7 @@ test("lists all Cloudflare zones through paginated API responses", async () => {
 });
 
 test("requires first-run setup before Cloudflare APIs are available", async () => {
-  const panelPort = 3211;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     NODE_ENV: "production",
     PORT: String(panelPort),
@@ -670,7 +670,7 @@ test("creates a Cloudflare zone from the add-domain endpoint", async () => {
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3250;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -715,7 +715,7 @@ test("creates a Cloudflare zone from the add-domain endpoint", async () => {
 });
 
 test("keeps SQLite account status hidden until panel login", async () => {
-  const panelPort = 3215;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     EMAIL1: "admin@example.com",
@@ -811,7 +811,7 @@ test("uses panel login cookies and switches between SQLite Cloudflare accounts",
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3216;
+  const panelPort = await allocatePanelPort();
   const authSecret = testTotpSecret;
   const panel = startPanel({
     PORT: String(panelPort),
@@ -1173,7 +1173,7 @@ test("manages DNS records through Cloudflare DNS records API", async () => {
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3212;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -1387,7 +1387,7 @@ test("manages cache settings and purge requests through Cloudflare cache APIs", 
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3213;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -1576,7 +1576,7 @@ test("reads zone analytics through Cloudflare GraphQL API", async () => {
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3216;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -1708,7 +1708,7 @@ test("manages firewall rules through Cloudflare firewall rules API", async () =>
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3214;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -1890,7 +1890,7 @@ test("manages page rules through Cloudflare page rules API", async () => {
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3217;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -2087,7 +2087,7 @@ test("reads and deletes custom certificates through Cloudflare certificate APIs"
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3218;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",
@@ -2195,7 +2195,7 @@ test("keeps certificate page usable when custom certificate listing is unavailab
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3219;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",

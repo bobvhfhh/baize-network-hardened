@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
+import { allocatePanelPort, preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
 
 function listen(server, port = 0) {
   server.listen(port, "127.0.0.1");
@@ -118,7 +118,7 @@ test("records mutating API operation history without exposing request bodies", a
   });
 
   const mockUrl = await listen(cloudflareMock);
-  const panelPort = 3228;
+  const panelPort = await allocatePanelPort();
   const panel = startPanel({
     PORT: String(panelPort),
     CLOUDFLARE_EMAIL: "admin@example.com",

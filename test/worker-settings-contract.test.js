@@ -16,7 +16,7 @@ const existingBindings = [
   { name: "_counter", type: "durable_object_namespace", class_name: "Counter", namespace_id: "2".repeat(32) },
 ];
 
-function mockApi({ existing = true, settingsError, settingsResult, scriptResponse } = {}) {
+function mockApi({ existing = true, settingsError, settingsResult, settingsWriteResponse, scriptResponse } = {}) {
   const requests = [];
   const deployed = {
     bindings: structuredClone(existingBindings),
@@ -79,7 +79,7 @@ function mockApi({ existing = true, settingsError, settingsResult, scriptRespons
           if (key !== "bindings") deployed[key] = value;
         }
         deployed.annotations = settings.annotations || {};
-        return Response.json({ success: true, result: readSettings() });
+        return Response.json(settingsWriteResponse || { success: true, result: readSettings() });
       }
       assert.equal(path, workerPath);
       assert.equal(options.method, "PUT");
@@ -149,6 +149,28 @@ test("settings-only changes preserve bindings without requiring secret values", 
   assert.deepEqual(deployed.bindings, existingBindings);
   assert.deepEqual(deployed.compatibility_flags, ["nodejs_compat", "streams_enable_constructors"]);
   assert.deepEqual(writes(requests)[0].settings.bindings, existingBindings.map(({ name }) => ({ name, type: "inherit" })));
+});
+
+test("malformed Worker settings write confirmations return 502 after the upstream write", async () => {
+  for (const settingsWriteResponse of [
+    { success: true },
+    { success: true, result: null },
+    { success: true, result: [] },
+    { success: true, result: "broken" },
+    { success: true, result: { bindings: {} } },
+    { success: true, result: { bindings: [null] } },
+    { success: true, result: { compatibility_flags: "nodejs_compat" } },
+    { success: true, result: { compatibility_date: false } },
+  ]) {
+    const { service, deployed } = mockApi({ settingsWriteResponse });
+    await assert.rejects(
+      service.updateSettings(accountId, workerName, { compatibilityDate: "2026-06-01" }),
+      { statusCode: 502 },
+      JSON.stringify(settingsWriteResponse)
+    );
+    assert.equal(deployed.compatibility_date, "2026-06-01");
+    assert.deepEqual(deployed.bindings, existingBindings);
+  }
 });
 
 test("explicit inheritance accepts confirmed current names while explicit new Secret values update them", async () => {

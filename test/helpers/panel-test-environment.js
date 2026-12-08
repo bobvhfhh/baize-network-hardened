@@ -371,11 +371,15 @@ export function preparePanelTestEnvironment(env = {}) {
     username: String(env.USER || "operator"),
   };
 
-  panels.set(port, panel);
+  if (port > 0) {
+    panels.set(port, panel);
+  }
 
   return {
     cleanup() {
-      panels.delete(port);
+      if (panels.get(panel.port) === panel) {
+        panels.delete(panel.port);
+      }
       rmSync(dataDir, { force: true, recursive: true });
     },
     registerPort(actualPort) {
@@ -384,18 +388,40 @@ export function preparePanelTestEnvironment(env = {}) {
       if (
         Number.isInteger(normalizedActualPort) &&
         normalizedActualPort > 0 &&
-        normalizedActualPort !== port
+        normalizedActualPort !== panel.port
       ) {
+        if (panels.get(panel.port) === panel) {
+          panels.delete(panel.port);
+        }
+        panel.port = normalizedActualPort;
         panels.set(normalizedActualPort, panel);
       }
 
       return normalizedActualPort;
     },
     env: {
+      HOST: "127.0.0.1",
+      PUBLIC_ORIGIN: "",
+      SECURE_COOKIES: "",
+      TRUST_PROXY_HEADERS: "",
+      PANEL_SECRET_KEY: "",
+      PANEL_SECRET_KEY_FILE: "",
+      CLOUDFLARE_API_BASE_URL: "",
+      CLOUDFLARE_API_ENDPOINT_MODE: "",
+      CLOUDFLARE_REQUEST_TIMEOUT_MS: "",
+      RATE_LIMIT_ATTEMPTS: "",
+      RATE_LIMIT_ADDRESS_ATTEMPTS: "",
+      RATE_LIMIT_WINDOW_MS: "",
+      RATE_LIMIT_MAX_BUCKETS: "",
+      ENABLE_D1_SQL_CONSOLE: "",
+      ENABLE_D1_SQL_MUTATIONS: "",
+      SESSION_TTL_DAYS: "",
       ...(env.CLOUDFLARE_API_BASE_URL ? { CLOUDFLARE_API_ENDPOINT_MODE: "loopback-http" } : {}),
       ...clearSensitiveEnv(env),
       CF_PANEL_SKIP_DOTENV: "true",
+      DATA_DIR: dataDir,
       SETUP_TOKEN: panel.setupToken,
+      SETUP_TOKEN_PATH: env.SETUP_TOKEN_PATH || join(dataDir, "setup-token.txt"),
       SECRET_KEY_PATH: secretPath,
       SQLITE_PATH: databasePath,
     },
