@@ -241,6 +241,7 @@ export class SpeedDeployService {
         rollback.push(["DNS", async () => {
           const restored = await this.dnsRecordsService.updateRecord(zoneId, existingAccess.id, existingAccess);
           if (restored.id !== existingAccess.id || restored.proxied !== existingAccess.proxied ||
+              restored.ttl !== existingAccess.ttl || restored.comment !== existingAccess.comment ||
               ["type", "name", "content"].some((key) => restored[key].toLowerCase() !== existingAccess[key].toLowerCase())) {
             throw new HttpError(502, "Cloudflare DNS 记录恢复结果未确认。");
           }

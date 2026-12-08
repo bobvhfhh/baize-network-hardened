@@ -109,6 +109,8 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
             "wrong-name": { name: "other.example.com" },
             "wrong-content": { content: input.optimizedDomain },
             "wrong-proxied": { proxied: false },
+            "wrong-ttl": { ttl: 1 },
+            "wrong-comment": { comment: "一键加速优选域名" },
             "case-only": { name: originalDns.name.toUpperCase(), content: originalDns.content.toUpperCase() },
           }[dnsRecoveryResponse]);
         }
@@ -154,7 +156,7 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
     service: new SpeedDeployService({ cloudflareClient: client, dnsRecordsService: new DnsRecordsService({ cloudflareClient: client }) }) };
 }
 
-for (const dnsRecoveryResponse of ["wrong-id", "wrong-type", "wrong-name", "wrong-content", "wrong-proxied"]) {
+for (const dnsRecoveryResponse of ["wrong-id", "wrong-type", "wrong-name", "wrong-content", "wrong-proxied", "wrong-ttl", "wrong-comment"]) {
   test(`DNS restoration reports ${dnsRecoveryResponse} confirmation and completes the other compensation`, async () => {
     const api = fixture({ existingAccess: true, existingHostname: true, denyHostnameWrite: true, dnsRecoveryResponse });
     await assert.rejects(api.service.deploy(zoneId, input), (error) => {
@@ -170,6 +172,8 @@ for (const dnsRecoveryResponse of ["wrong-id", "wrong-type", "wrong-name", "wron
     const restoration = api.writes().filter(({ method, path }) => method === "PATCH" && path.endsWith(`/dns_records/${dnsId}`)).at(-1);
     assert.equal(restoration.body.content, originalDns.content);
     if (dnsRecoveryResponse === "wrong-content") assert.equal(api.stored.records.get(dnsId).content, input.optimizedDomain);
+    if (dnsRecoveryResponse === "wrong-ttl") assert.equal(api.stored.records.get(dnsId).ttl, 1);
+    if (dnsRecoveryResponse === "wrong-comment") assert.equal(api.stored.records.get(dnsId).comment, "一键加速优选域名");
   });
 }
 

@@ -1,5 +1,8 @@
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
+import { normalizeDnsRecord } from "./dns-record-normalizer.js";
+import { normalizeFirewallRule } from "./firewall-rules-service.js";
+import { normalizePageRule } from "./page-rules-service.js";
 import {
   automationFirewallDefinitionsByKey,
   automationPageRuleDefinitionsByKey,
@@ -609,6 +612,7 @@ export class AutomationService {
         throw new HttpError(502, "Cloudflare DNS 记录返回格式异常，请稍后重试。");
       }
 
+      payload.result.forEach(normalizeDnsRecord);
       records.push(...payload.result);
 
       const reportedTotalPages = Number(payload.result_info?.total_pages);
@@ -637,6 +641,7 @@ export class AutomationService {
         throw new HttpError(502, "Cloudflare 防火墙规则返回格式异常，请稍后重试。");
       }
 
+      payload.result.forEach(normalizeFirewallRule);
       rules.push(
         ...payload.result.map((rule) => ({
           id: rule.id || "",
@@ -673,6 +678,7 @@ export class AutomationService {
         throw new HttpError(502, "Cloudflare 页面规则返回格式异常，请稍后重试。");
       }
 
+      payload.result.forEach(normalizePageRule);
       rules.push(
         ...payload.result.map((rule) => {
           const targets = Array.isArray(rule.targets) ? rule.targets : [];

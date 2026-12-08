@@ -27,7 +27,7 @@ function quoteExpressionValue(value) {
   return JSON.stringify(value);
 }
 
-function normalizeFirewallRule(rule) {
+export function normalizeFirewallRule(rule) {
   if (!rule || typeof rule !== "object" || Array.isArray(rule) || !hasResourceId(rule.id) ||
       typeof rule.action !== "string" || !rule.action ||
       !rule.filter || typeof rule.filter !== "object" || Array.isArray(rule.filter) ||

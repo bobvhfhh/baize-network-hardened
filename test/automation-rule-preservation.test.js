@@ -172,3 +172,35 @@ test("automation recognizes the existing panel marker on either the rule or its 
     assert.deepEqual(firewallRules.find((rule) => rule.id === manual.id), manual);
   }
 });
+
+const managedPageRule = { id: "f".repeat(32), status: "active",
+  targets: [{ target: "url", constraint: { operator: "matches", value: `${zoneName}/*` } }],
+  actions: [{ id: "cache_level", value: "cache_everything" }] };
+
+for (const [module, field, update, read, malformedItems] of [
+  ["firewall", "firewallRules", "updateFirewallToggle", "readFirewallState", [
+    null, {}, [], "invalid", { ...manualQueryRule(), id: 123 },
+    { ...manualQueryRule(), filter: null }, { ...manualQueryRule(), filter: { expression: 123 } },
+  ]],
+  ["page rules", "pageRules", "updatePageRuleToggle", "readPageRulesState", [
+    null, {}, [], "invalid", { ...managedPageRule, id: 123 },
+    { ...managedPageRule, targets: [null] }, { ...managedPageRule, actions: [null] },
+  ]],
+]) {
+  for (const [index, item] of malformedItems.entries()) {
+    test(`automation ${module} malformed item ${index + 1} stops toggle writes`, async () => {
+      const api = createAutomation({ [field]: [item] });
+      await assert.rejects(api.service[update](zoneId, module === "firewall" ? "blockQueryParams" : "cacheAllPages",
+        { enabled: true }), (error) => error.statusCode === 502 && /格式异常/.test(error.message));
+      assert.deepEqual(api.writes, []);
+    });
+
+    test(`automation ${module} malformed item ${index + 1} produces a format warning`, async () => {
+      const api = createAutomation({ [field]: [item] });
+      const result = await api.service[read](zoneId);
+      assert.equal(result.warnings.length, 1);
+      assert.match(result.warnings[0], /格式异常/);
+      assert.doesNotMatch(result.warnings[0], /TypeError|Cannot read/);
+    });
+  }
+}

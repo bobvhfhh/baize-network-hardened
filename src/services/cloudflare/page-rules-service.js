@@ -29,7 +29,7 @@ function readActionValue(actions, actionId) {
   return actions.find((action) => action.id === actionId)?.value ?? "";
 }
 
-function normalizePageRule(rule = {}) {
+export function normalizePageRule(rule = {}) {
   assertCurrentPageRule(rule, rule?.id);
   const targets = Array.isArray(rule.targets) ? rule.targets : [];
   const actions = Array.isArray(rule.actions) ? rule.actions : [];
