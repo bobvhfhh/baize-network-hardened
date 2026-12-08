@@ -11,6 +11,7 @@ import { createContainer } from "../src/bootstrap.js";
 import { createConfig } from "../src/config/env.js";
 import { generateTotpSecret, PanelAuthService } from "../src/services/panel-auth-service.js";
 import { SqliteStore } from "../src/services/sqlite-store.js";
+import { allocateFetchSafePort, listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
 
 const password = "synthetic-audit-password";
@@ -42,7 +43,7 @@ async function startPanel(t) {
   });
   const container = createContainer(config);
   const server = createServer(container.app);
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenOnFetchSafePort(server);
   const origin = `http://127.0.0.1:${server.address().port}`;
   config.server.publicOrigin = origin;
   t.after(async () => {
@@ -268,7 +269,7 @@ test("server CLI starts from an absolute checkout path containing spaces, # and 
       HOST: "127.0.0.1",
       PANEL_SECRET_KEY: keyMaterial,
       PANEL_SECRET_KEY_FILE: "",
-      PORT: "0",
+      PORT: String(await allocateFetchSafePort()),
       PUBLIC_ORIGIN: "",
       SETUP_TOKEN: setupToken,
       SQLITE_PATH: ":memory:",

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 
 import { createContainer } from "../src/bootstrap.js";
 import { createConfig } from "../src/config/env.js";
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import { preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
 
 async function listen(t, server) {
@@ -12,9 +12,7 @@ async function listen(t, server) {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  return server.address().port;
+  return listenOnFetchSafePort(server);
 }
 
 test("registered dynamic panel ports support automatic setup and authenticated requests", async (t) => {

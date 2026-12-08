@@ -279,7 +279,7 @@ export class SpeedDeployService {
             { value: sslBefore.value }
           ))?.result;
           if (!result || typeof result !== "object" || Array.isArray(result) ||
-              result.value !== sslBefore.value) {
+              result.value !== sslBefore.value || (Object.hasOwn(result, "id") && result.id !== "ssl")) {
             throw new HttpError(502, "Cloudflare SSL 恢复结果未确认。");
           }
         }]);
@@ -552,7 +552,7 @@ export class SpeedDeployService {
     );
     const result = payload.result;
     if (!result || typeof result !== "object" || Array.isArray(result) || result.value !== "strict" ||
-        (Object.hasOwn(result, "id") && typeof result.id !== "string")) {
+        (Object.hasOwn(result, "id") && result.id !== "ssl")) {
       throw new HttpError(502, "Cloudflare SSL 写入结果未确认，请重新读取后重试。");
     }
 

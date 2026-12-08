@@ -1,10 +1,10 @@
 import { createHmac } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { SqliteStore } from "../../src/services/sqlite-store.js";
+import { allocateFetchSafePort } from "./fetch-safe-port.js";
 
 const defaultTotpSecret = "JBSWY3DPEHPK3PXP";
 const defaultPassword = "strong-password";
@@ -55,17 +55,7 @@ export function makeTotp(secret, now = Date.now()) {
 }
 
 export async function allocatePanelPort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-
-      server.close(() => resolve(port));
-    });
-  });
+  return allocateFetchSafePort();
 }
 
 function readAccount(env, index) {

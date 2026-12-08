@@ -205,6 +205,22 @@ export class AutomationService {
     this.cloudflareClient = cloudflareClient;
     this.dnsRecordsService = dnsRecordsService;
     this.perPage = perPage;
+    this.ruleMutationLocks = new Map();
+  }
+
+  async withRuleMutation(zoneId, ruleKey, operation) {
+    const key = `${zoneId.toLowerCase()}:${ruleKey}`;
+    const previous = this.ruleMutationLocks.get(key);
+    let release;
+    const current = new Promise((resolve) => { release = resolve; });
+    this.ruleMutationLocks.set(key, current);
+    if (previous) await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.ruleMutationLocks.get(key) === current) this.ruleMutationLocks.delete(key);
+    }
   }
 
   async getState(zoneId) {
@@ -316,24 +332,26 @@ export class AutomationService {
       throw new HttpError(400, "防火墙规则开关值无效");
     }
 
-    const rules = await this.listFirewallRules(zoneId);
-    const rule = findAutomationFirewallRule(rules, definition);
+    return this.withRuleMutation(zoneId, `firewall:${key}`, async () => {
+      const rules = await this.listFirewallRules(zoneId);
+      const rule = findAutomationFirewallRule(rules, definition);
 
-    if (rule) {
-      const payload = await this.cloudflareClient.patch(
-        `zones/${zoneId}/firewall/rules/${rule.id}`,
-        makeFirewallPayload(definition, input.enabled)
-      );
-      confirmFirewallWrite(payload, definition, input.enabled, rule.id);
-    } else if (input.enabled) {
-      const payload = await this.cloudflareClient.post(
-        `zones/${zoneId}/firewall/rules`,
-        makeFirewallPayload(definition, true)
-      );
-      confirmFirewallWrite(payload, definition, true);
-    }
+      if (rule) {
+        const payload = await this.cloudflareClient.patch(
+          `zones/${zoneId}/firewall/rules/${rule.id}`,
+          makeFirewallPayload(definition, input.enabled)
+        );
+        confirmFirewallWrite(payload, definition, input.enabled, rule.id);
+      } else if (input.enabled) {
+        const payload = await this.cloudflareClient.post(
+          `zones/${zoneId}/firewall/rules`,
+          makeFirewallPayload(definition, true)
+        );
+        confirmFirewallWrite(payload, definition, true);
+      }
 
-    return this.getState(zoneId);
+      return this.getState(zoneId);
+    });
   }
 
   async updatePageRuleToggle(zoneId, key, input = {}) {
@@ -348,31 +366,33 @@ export class AutomationService {
       throw new HttpError(400, "页面规则开关值无效");
     }
 
-    const zone = await this.getZone(zoneId);
-    const pattern = definition.pattern(zone.name);
+    return this.withRuleMutation(zoneId, `page-rules:${key}`, async () => {
+      const zone = await this.getZone(zoneId);
+      const pattern = definition.pattern(zone.name);
 
-    if (!pattern) {
-      throw new HttpError(400, "当前域名缺少页面规则匹配信息");
-    }
+      if (!pattern) {
+        throw new HttpError(400, "当前域名缺少页面规则匹配信息");
+      }
 
-    const rules = await this.listPageRules(zoneId);
-    const rule = findAutomationPageRule(rules, pattern);
+      const rules = await this.listPageRules(zoneId);
+      const rule = findAutomationPageRule(rules, pattern);
 
-    if (rule) {
-      const payload = await this.cloudflareClient.patch(
-        `zones/${zoneId}/pagerules/${rule.id}`,
-        { status: input.enabled ? "active" : "disabled" }
-      );
-      confirmPageRuleWrite(payload, pattern, input.enabled ? "active" : "disabled", rule.id);
-    } else if (input.enabled) {
-      const payload = await this.cloudflareClient.post(
-        `zones/${zoneId}/pagerules`,
-        makePageRulePayload(pattern, "active")
-      );
-      confirmPageRuleWrite(payload, pattern, "active");
-    }
+      if (rule) {
+        const payload = await this.cloudflareClient.patch(
+          `zones/${zoneId}/pagerules/${rule.id}`,
+          { status: input.enabled ? "active" : "disabled" }
+        );
+        confirmPageRuleWrite(payload, pattern, input.enabled ? "active" : "disabled", rule.id);
+      } else if (input.enabled) {
+        const payload = await this.cloudflareClient.post(
+          `zones/${zoneId}/pagerules`,
+          makePageRulePayload(pattern, "active")
+        );
+        confirmPageRuleWrite(payload, pattern, "active");
+      }
 
-    return this.getState(zoneId);
+      return this.getState(zoneId);
+    });
   }
 
   async updateTieredCaching(zoneId, input = {}) {

@@ -52,7 +52,9 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
       if (endpoint === "/settings/ssl") {
         if (method === "PATCH") {
           if (body.value !== "strict" && unconfirmedSslRecovery) {
-            return ok(unconfirmedSslRecovery === "wrong"
+            return ok(unconfirmedSslRecovery === "wrong-id"
+              ? { id: "security_level", value: body.value }
+              : unconfirmedSslRecovery === "wrong"
               ? { id: "ssl", value: "strict" }
               : {});
           }
@@ -162,6 +164,32 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
     writes: () => requests.filter(({ method }) => method !== "GET"),
     service: new SpeedDeployService({ cloudflareClient: client, dnsRecordsService: new DnsRecordsService({ cloudflareClient: client }) }) };
 }
+
+for (const id of ["security_level", "", " "]) {
+  test(`speed SSL write rejects a mismatched setting ID ${JSON.stringify(id)} and restores the prior state`, async () => {
+    const api = fixture({ existingAccess: true, malformedAt: "ssl", malformedResult: { id, value: "strict" } });
+    await assert.rejects(api.service.deploy(zoneId, input), { statusCode: 502 });
+    assert.deepEqual(api.stored, api.before);
+    assert.equal(api.writes().some(({ path }) => path.endsWith("/fallback_origin")), false);
+    assert.equal(api.writes().some(({ path }) => path.endsWith("/custom_hostnames")), false);
+  });
+}
+
+test("speed SSL restoration reports another setting ID and continues DNS and fallback compensation", async () => {
+  const api = fixture({ existingAccess: true, existingHostname: true, denyHostnameWrite: true,
+    unconfirmedSslRecovery: "wrong-id" });
+  await assert.rejects(api.service.deploy(zoneId, input), (error) => {
+    assert.equal(error.statusCode, 403);
+    assert.match(error.message, /hostname write denied/);
+    assert.match(error.message, /恢复失败/);
+    assert.match(error.message, /SSL：/);
+    return true;
+  });
+  assert.deepEqual(api.stored.records, api.before.records);
+  assert.equal(api.stored.fallback, api.before.fallback);
+  assert.deepEqual(api.stored.hostnames, api.before.hostnames);
+  assert.equal(api.stored.ssl, "strict");
+});
 
 for (const existingAccess of [false, true]) {
   for (const [label, change] of [
