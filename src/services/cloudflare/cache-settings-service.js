@@ -1,5 +1,6 @@
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
+import { assertZoneSettingWrite } from "./zone-setting-write-confirmation.js";
 
 const cacheSettingDefinitions = [
   {
@@ -190,9 +191,10 @@ export class CacheSettingsService {
     const updates = normalizeCacheInput(input);
 
     const results = await Promise.allSettled(
-      updates.map(({ definition, value }) =>
-        this.cloudflareClient.patch(`zones/${zoneId}/settings/${definition.id}`, { value })
-      )
+      updates.map(async ({ definition, value }) => {
+        const payload = await this.cloudflareClient.patch(`zones/${zoneId}/settings/${definition.id}`, { value });
+        assertZoneSettingWrite(payload?.result, definition.id, value);
+      })
     );
     const failure = results.find((result) => result.status === "rejected");
 

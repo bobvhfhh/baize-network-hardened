@@ -20,12 +20,13 @@ const originalDns = { id: dnsId, type: "CNAME", name: input.accessDomain, conten
 function fixture({ existingHostname = false, existingAccess = false, malformedAt = "",
   malformedResult = {}, emptyFallback = false, denyFallback = false, cleanupFailure = "", omitDnsComment = false,
   denyHostnameWrite = false, hostnameWriteStatus = 0, restoreResponse = "",
-  unconfirmedSslRecovery = "", unconfirmedFallbackRecovery = "", dnsRecoveryResponse = "" } = {}) {
+  unconfirmedSslRecovery = "", unconfirmedFallbackRecovery = "", dnsRecoveryResponse = "",
+  accessSnapshot = originalDns } = {}) {
   const stored = { ssl: "full", fallback: emptyFallback ? "" : "previous-fallback.example.com",
     hostnames: new Map(), records: new Map([[fallbackId, { id: fallbackId, type: "A",
       name: input.fallbackOrigin, content: "127.0.0.1", ttl: 1, proxied: true }]]) };
   if (existingHostname) stored.hostnames.set(originalHostname.id, structuredClone(existingHostname === true ? originalHostname : existingHostname));
-  if (existingAccess) stored.records.set(dnsId, structuredClone(originalDns));
+  if (existingAccess) stored.records.set(dnsId, structuredClone(accessSnapshot));
   const before = structuredClone(stored);
   const requests = [];
   let confirmationLost = false;
@@ -111,11 +112,17 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
             "wrong-proxied": { proxied: false },
             "wrong-ttl": { ttl: 1 },
             "wrong-comment": { comment: "一键加速优选域名" },
+            "missing-ttl": { ttl: undefined },
+            "null-ttl": { ttl: null },
+            "missing-comment": { comment: undefined },
+            "null-comment": { comment: null },
+            "empty-comment": { comment: "" },
+            "comment-case-only": { comment: originalDns.comment.toUpperCase() },
             "case-only": { name: originalDns.name.toUpperCase(), content: originalDns.content.toUpperCase() },
           }[dnsRecoveryResponse]);
         }
         stored.records.set(id, next);
-        return ok(next);
+        return confirm("dns", next);
       }
       if (endpoint === "/custom_hostnames") {
         if (method === "GET") {
@@ -156,7 +163,73 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
     service: new SpeedDeployService({ cloudflareClient: client, dnsRecordsService: new DnsRecordsService({ cloudflareClient: client }) }) };
 }
 
-for (const dnsRecoveryResponse of ["wrong-id", "wrong-type", "wrong-name", "wrong-content", "wrong-proxied", "wrong-ttl", "wrong-comment"]) {
+for (const existingAccess of [false, true]) {
+  for (const [label, change] of [
+    ["wrong type", { type: "A" }], ["wrong name", { name: "other.example.com" }],
+    ["wrong content", { content: originalDns.content }], ["wrong proxy state", { proxied: true }],
+    ["wrong TTL", { ttl: 300 }],
+    ...(existingAccess ? [["wrong ID", { id: "d".repeat(32) }]] : []),
+  ]) {
+    test(`unconfirmed access DNS ${existingAccess ? "update" : "create"}: ${label} stops deployment and restores resources`, async () => {
+      const api = fixture({ existingAccess, malformedAt: "dns", malformedResult: { ...originalDns,
+        content: input.optimizedDomain, proxied: false, ttl: 1, comment: "一键加速优选域名", ...change } });
+      await assert.rejects(api.service.deploy(zoneId, input), (error) => error.statusCode === 502);
+      assert.deepEqual(api.stored, api.before);
+      assert.equal(api.writes().some(({ path }) => path.endsWith("/settings/ssl")), false);
+    });
+  }
+}
+
+for (const existingHostname of [false, true]) {
+  for (const [label, change] of [
+    ["wrong hostname", { hostname: "other.example.com" }],
+    ["wrong origin", { custom_origin_server: originalHostname.custom_origin_server }],
+    ["wrong SSL", { ssl: originalHostname.ssl }],
+    ...(existingHostname ? [["wrong ID", { id: "hostname-other" }]] : []),
+  ]) {
+    test(`unconfirmed hostname ${existingHostname ? "update" : "create"}: ${label} restores the prior deployment`, async () => {
+      const api = fixture({ existingAccess: true, existingHostname, malformedAt: "hostname",
+        malformedResult: { id: originalHostname.id, hostname: input.accessDomain,
+          custom_origin_server: input.targetDomain, status: "pending",
+          ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } }, ...change } });
+      await assert.rejects(api.service.deploy(zoneId, input), (error) => error.statusCode === 502);
+      assert.deepEqual(api.stored, api.before);
+    });
+  }
+}
+
+test("hostname confirmation read failure reports recovery errors and restores DNS and settings", async () => {
+  const api = fixture({ existingAccess: true, malformedAt: "hostname", cleanupFailure: "hostname-read",
+    malformedResult: { id: originalHostname.id, hostname: input.accessDomain } });
+  await assert.rejects(api.service.deploy(zoneId, input), (error) => {
+    assert.equal(error.statusCode, 403);
+    assert.match(error.message, /hostname recovery read denied/);
+    assert.match(error.message, /恢复失败/);
+    return true;
+  });
+  assert.deepEqual(api.stored.records, api.before.records);
+  assert.equal(api.stored.ssl, api.before.ssl);
+  assert.equal(api.stored.fallback, api.before.fallback);
+});
+
+for (const existingHostname of [false, true]) {
+  for (const [label, change] of [
+    ["origin", { custom_origin_server: undefined }], ["SSL", { ssl: undefined }],
+  ]) {
+    test(`hostname ${existingHostname ? "update" : "create"} rereads omitted optional ${label} before confirming`, async () => {
+      const api = fixture({ existingAccess: true, existingHostname, malformedAt: "hostname",
+        malformedResult: { id: originalHostname.id, hostname: input.accessDomain,
+          custom_origin_server: input.targetDomain,
+          ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } }, ...change } });
+      const result = await api.service.deploy(zoneId, input);
+      assert.equal(result.customHostname.customOriginServer, input.targetDomain);
+      assert.equal(api.requests.filter(({ method, path }) => method === "GET" && path.endsWith("/custom_hostnames")).length, 2);
+    });
+  }
+}
+
+for (const dnsRecoveryResponse of ["wrong-id", "wrong-type", "wrong-name", "wrong-content", "wrong-proxied", "wrong-ttl", "wrong-comment",
+  "missing-ttl", "null-ttl", "missing-comment", "null-comment", "empty-comment", "comment-case-only"]) {
   test(`DNS restoration reports ${dnsRecoveryResponse} confirmation and completes the other compensation`, async () => {
     const api = fixture({ existingAccess: true, existingHostname: true, denyHostnameWrite: true, dnsRecoveryResponse });
     await assert.rejects(api.service.deploy(zoneId, input), (error) => {
@@ -174,6 +247,16 @@ for (const dnsRecoveryResponse of ["wrong-id", "wrong-type", "wrong-name", "wron
     if (dnsRecoveryResponse === "wrong-content") assert.equal(api.stored.records.get(dnsId).content, input.optimizedDomain);
     if (dnsRecoveryResponse === "wrong-ttl") assert.equal(api.stored.records.get(dnsId).ttl, 1);
     if (dnsRecoveryResponse === "wrong-comment") assert.equal(api.stored.records.get(dnsId).comment, "一键加速优选域名");
+  });
+}
+
+for (const [label, comment] of [["missing", undefined], ["null", null], ["empty", ""]]) {
+  test(`DNS restoration confirms a ${label} original comment as empty`, async () => {
+    const api = fixture({ existingAccess: true, existingHostname: true, denyHostnameWrite: true,
+      accessSnapshot: { ...originalDns, comment } });
+    await assert.rejects(api.service.deploy(zoneId, input), { statusCode: 403, message: "hostname write denied" });
+    assert.equal(api.stored.records.get(dnsId).comment, "");
+    assert.equal(api.stored.records.get(dnsId).ttl, 300);
   });
 }
 

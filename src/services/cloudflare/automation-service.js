@@ -3,6 +3,7 @@ import { assertCloudflareId } from "./cloudflare-id.js";
 import { normalizeDnsRecord } from "./dns-record-normalizer.js";
 import { normalizeFirewallRule } from "./firewall-rules-service.js";
 import { normalizePageRule } from "./page-rules-service.js";
+import { assertZoneSettingWrite } from "./zone-setting-write-confirmation.js";
 import {
   automationFirewallDefinitionsByKey,
   automationPageRuleDefinitionsByKey,
@@ -159,6 +160,24 @@ function makePageRulePayload(pattern, status = "active") {
   };
 }
 
+function confirmFirewallWrite(payload, definition, enabled, ruleId) {
+  const result = Array.isArray(payload?.result) && payload.result.length === 1 ? payload.result[0] : payload?.result;
+  const rule = normalizeFirewallRule(result);
+  if ((ruleId && rule.id !== ruleId) || rule.action !== "block" ||
+      rule.expression !== definition.expression || rule.paused !== !enabled ||
+      (rule.description !== definition.description && rule.filterDescription !== definition.description)) {
+    throw new HttpError(502, "Cloudflare 防火墙规则写入结果未确认，请重新读取后重试。");
+  }
+}
+
+function confirmPageRuleWrite(payload, pattern, status, ruleId) {
+  const rule = normalizePageRule(payload?.result);
+  if ((ruleId && rule.id !== ruleId) || rule.status !== status ||
+      rule.urlPattern !== pattern || !pageRuleHasCacheEverything(rule)) {
+    throw new HttpError(502, "Cloudflare 页面规则写入结果未确认，请重新读取后重试。");
+  }
+}
+
 function copyRecordForProxy(record, proxied) {
   const payload = {
     type: record.type,
@@ -252,10 +271,14 @@ export class AutomationService {
 
     for (const record of targets) {
       try {
-        await this.cloudflareClient.patch(
+        const payload = await this.cloudflareClient.patch(
           `zones/${zoneId}/dns_records/${record.id}`,
           copyRecordForProxy(record, input.enabled)
         );
+        const confirmed = normalizeDnsRecord(payload?.result);
+        if (confirmed.id !== record.id || payload.result.proxied !== input.enabled) {
+          throw new HttpError(502, "Cloudflare DNS 代理写入结果未确认，请重新读取后重试。");
+        }
       } catch (error) {
         warnings.push(`${record.name}: ${readCloudflareErrorMessage(error)}`);
       }
@@ -297,15 +320,17 @@ export class AutomationService {
     const rule = findAutomationFirewallRule(rules, definition);
 
     if (rule) {
-      await this.cloudflareClient.patch(
+      const payload = await this.cloudflareClient.patch(
         `zones/${zoneId}/firewall/rules/${rule.id}`,
         makeFirewallPayload(definition, input.enabled)
       );
+      confirmFirewallWrite(payload, definition, input.enabled, rule.id);
     } else if (input.enabled) {
-      await this.cloudflareClient.post(
+      const payload = await this.cloudflareClient.post(
         `zones/${zoneId}/firewall/rules`,
         makeFirewallPayload(definition, true)
       );
+      confirmFirewallWrite(payload, definition, true);
     }
 
     return this.getState(zoneId);
@@ -334,15 +359,17 @@ export class AutomationService {
     const rule = findAutomationPageRule(rules, pattern);
 
     if (rule) {
-      await this.cloudflareClient.patch(
+      const payload = await this.cloudflareClient.patch(
         `zones/${zoneId}/pagerules/${rule.id}`,
         { status: input.enabled ? "active" : "disabled" }
       );
+      confirmPageRuleWrite(payload, pattern, input.enabled ? "active" : "disabled", rule.id);
     } else if (input.enabled) {
-      await this.cloudflareClient.post(
+      const payload = await this.cloudflareClient.post(
         `zones/${zoneId}/pagerules`,
         makePageRulePayload(pattern, "active")
       );
+      confirmPageRuleWrite(payload, pattern, "active");
     }
 
     return this.getState(zoneId);
@@ -355,9 +382,9 @@ export class AutomationService {
       throw new HttpError(400, "分层缓存开关值无效");
     }
 
-    await this.cloudflareClient.patch(`zones/${zoneId}/cache/tiered_cache_smart_topology_enable`, {
-      value: input.enabled ? "on" : "off",
-    });
+    const value = input.enabled ? "on" : "off";
+    const payload = await this.cloudflareClient.patch(`zones/${zoneId}/cache/tiered_cache_smart_topology_enable`, { value });
+    assertZoneSettingWrite(payload?.result, "tiered_cache_smart_topology_enable", value);
 
     return this.getState(zoneId);
   }
@@ -441,9 +468,10 @@ export class AutomationService {
 
     for (const { definition, value } of updates) {
       try {
-        await this.cloudflareClient.patch(`zones/${zoneId}/settings/${definition.id}`, {
+        const payload = await this.cloudflareClient.patch(`zones/${zoneId}/settings/${definition.id}`, {
           value,
         });
+        assertZoneSettingWrite(payload?.result, definition.id, value);
         applied.push({ id: definition.id, key: definition.key, value });
       } catch (error) {
         warnings.push(`${definition.id}: ${readCloudflareErrorMessage(error)}`);

@@ -12,7 +12,7 @@ const record = { id: "b".repeat(32), type: "A", name: "www.example.com", content
   ttl: 300, proxied: false, proxiable: true, comment: "existing note", tags: ["owner:operator"],
   settings: { ipv4_only: true } };
 
-function fixture(pages) {
+function fixture(pages, confirm = (item) => item) {
   const requests = [];
   const stored = structuredClone(pages);
   const client = new CloudflareClient({ authType: "api_token", apiToken: "synthetic-automation-dns-contract-token",
@@ -24,7 +24,7 @@ function fixture(pages) {
       if (options.method === "PATCH") {
         const item = stored.flat().find((value) => value?.id === path.split("/").at(-1));
         if (item) Object.assign(item, body);
-        result = item || {};
+        result = confirm(item || {});
       } else if (path.endsWith("/dns_records")) {
         return Response.json({ success: true, result: stored[Number(url.searchParams.get("page") || 1) - 1],
           result_info: { total_pages: stored.length } });
@@ -45,9 +45,9 @@ function fixture(pages) {
   });
   const service = new AutomationService({ cloudflareClient: client });
   const controller = new AutomationController({ automationService: service });
-  return { service, requests, update() {
+  return { service, requests, update(enabled = true) {
     return controller.updateDnsProxy({ params: { zoneId },
-      request: Readable.from([Buffer.from('{"enabled":true}')]) });
+      request: Readable.from([Buffer.from(JSON.stringify({ enabled }))]) });
   } };
 }
 
@@ -89,8 +89,38 @@ test("automation accepts an empty DNS list and preserves unsupported read-only r
   assert.equal(result.statusCode, 200);
   assert.deepEqual(result.body.automation.applied, [{ id: "proxy_dns_records", value: true, count: 0 }]);
   assert.deepEqual(result.body.automation.warnings, []);
-  const readOnly = fixture([[{ ...record, type: "CAA", content: '0 issue "example.com"', proxiable: false }]]);
+  const readOnlyRecord = { ...record, type: "CAA", content: '0 issue "example.com"', proxiable: false,
+    data: { flags: 0, tag: "issue", value: "example.com" } };
+  const readOnly = fixture([[readOnlyRecord]]);
   assert.deepEqual(await readOnly.service.readDnsProxyState(zoneId), {
     dnsProxy: { enabled: false, proxiableCount: 0, proxiedCount: 0 }, warnings: [],
   });
+  assert.deepEqual(await readOnly.service.listRawDnsRecords(zoneId), [readOnlyRecord]);
 });
+
+for (const [label, confirm] of [
+  ["missing result", () => undefined], ["null result", () => null], ["empty result", () => ({})],
+  ["wrong ID", (item) => ({ ...item, id: "c".repeat(32) })],
+  ["wrong proxy state", (item) => ({ ...item, proxied: false })],
+]) {
+  test(`automation DNS proxy rejects ${label} instead of counting an unconfirmed write`, async () => {
+    const api = fixture([[record]], confirm);
+    await assert.rejects(api.update(), (error) => error.statusCode === 502);
+    assert.equal(api.requests.filter(({ method }) => method === "PATCH").length, 1);
+  });
+}
+
+test("automation DNS proxy counts confirmed records when another write is unconfirmed", async () => {
+  const second = { ...record, id: "c".repeat(32), name: "other.example.com" };
+  const api = fixture([[record, second]], (item) => item.id === record.id ? {} : item);
+  const result = await api.update();
+  assert.deepEqual(result.body.automation.applied, [{ id: "proxy_dns_records", value: true, count: 1 }]);
+  assert.equal(result.body.automation.warnings.length, 1);
+});
+
+for (const proxied of [undefined, "false"]) {
+  test(`automation DNS disabling rejects a ${typeof proxied} proxy confirmation`, async () => {
+    const api = fixture([[{ ...record, proxied: true }]], (item) => ({ ...item, proxied }));
+    await assert.rejects(api.update(false), (error) => error.statusCode === 502);
+  });
+}

@@ -171,6 +171,27 @@ function customHostnameConfiguration(hostname) {
   return { custom_origin_server: hostname.custom_origin_server, ssl };
 }
 
+function confirmAccessDnsRecord(record, config, recordId) {
+  if (!record || (recordId && record.id !== recordId) || record.type !== "CNAME" ||
+      typeof record.name !== "string" || record.name.toLowerCase() !== config.accessDomain ||
+      typeof record.content !== "string" || record.content.toLowerCase() !== config.optimizedDomain ||
+      record.proxied !== false || record.ttl !== 1) {
+    throw new HttpError(502, "Cloudflare 加速 DNS 写入结果未确认，请重新读取后重试。");
+  }
+  return record;
+}
+
+function confirmCustomHostname(result, config, hostnameId) {
+  const hostname = normalizeCustomHostname(result);
+  if ((hostnameId && hostname.id !== hostnameId) || hostname.hostname.toLowerCase() !== config.accessDomain ||
+      typeof result.custom_origin_server !== "string" || result.custom_origin_server.toLowerCase() !== config.targetDomain ||
+      result.ssl?.method !== "http" || result.ssl?.type !== "dv" ||
+      result.ssl?.settings?.min_tls_version !== defaultTlsVersion) {
+    throw new HttpError(502, "Cloudflare 自定义主机名写入结果未确认，请重新读取后重试。");
+  }
+  return hostname;
+}
+
 export class SpeedDeployService {
   constructor({ cloudflareClient, dnsRecordsService }) {
     this.cloudflareClient = cloudflareClient;
@@ -451,14 +472,16 @@ export class SpeedDeployService {
         return record;
       }
 
-      return this.dnsRecordsService.updateRecord(
+      const updated = await this.dnsRecordsService.updateRecord(
         config.zoneId,
         record.id,
         recordBody
       );
+      return confirmAccessDnsRecord(updated, config, record.id);
     }
 
-    return this.dnsRecordsService.createRecord(config.zoneId, recordBody);
+    const created = await this.dnsRecordsService.createRecord(config.zoneId, recordBody);
+    return confirmAccessDnsRecord(created, config);
   }
 
   async removeCreatedAccessDnsRecord(config, accessRecord) {
@@ -576,6 +599,17 @@ export class SpeedDeployService {
 
   async ensureCustomHostname(config, existingHostname) {
     const body = customHostnameBody(config);
+    const confirm = async (result, hostnameId) => {
+      const hostname = normalizeCustomHostname(result);
+      if (hostname.hostname.toLowerCase() !== config.accessDomain || (hostnameId && hostname.id !== hostnameId)) {
+        return confirmCustomHostname(result, config, hostnameId);
+      }
+      if (result.custom_origin_server === undefined || result.ssl?.method === undefined ||
+          result.ssl?.type === undefined || result.ssl?.settings?.min_tls_version === undefined) {
+        result = await this.findCustomHostname(config.zoneId, config.accessDomain);
+      }
+      return confirmCustomHostname(result, config, hostnameId || hostname.id);
+    };
 
     if (existingHostname?.id) {
       const payload = await this.cloudflareClient.patch(
@@ -583,7 +617,7 @@ export class SpeedDeployService {
         customHostnameUpdateBody(config)
       );
 
-      return normalizeCustomHostname(payload.result);
+      return confirm(payload.result, existingHostname.id);
     }
 
     const payload = await this.cloudflareClient.post(
@@ -591,7 +625,7 @@ export class SpeedDeployService {
       body
     );
 
-    return normalizeCustomHostname(payload.result);
+    return confirm(payload.result);
   }
 
   async findCustomHostname(zoneId, hostname) {

@@ -7,11 +7,11 @@ import { SslSettingsService } from "../src/services/cloudflare/ssl-settings-serv
 
 const zoneId = "a".repeat(32);
 
-for (const [label, Service, input, rejectedId, delayedId] of [
+for (const [label, Service, input, rejectedId, delayedId, failure] of [
   ["cache", CacheSettingsService, { cacheLevel: "basic", alwaysOnline: false }, "cache_level", "always_online"],
   ["SSL", SslSettingsService, { ssl: "strict", alwaysUseHttps: false }, "ssl", "always_use_https"],
-]) {
-  test(`${label} batch failures wait for every started setting write before returning`, async () => {
+].flatMap((entry) => ["upstream", "confirmation"].map((failure) => [...entry, failure]))) {
+  test(`${label} batch ${failure} failures wait for every started setting write before returning`, async () => {
     let finishDelayed;
     const delayed = new Promise((resolve) => { finishDelayed = resolve; });
     const completed = [];
@@ -20,8 +20,12 @@ for (const [label, Service, input, rejectedId, delayedId] of [
       apiToken: "synthetic-setting-settlement-token",
       authType: "api_token",
       async fetchImpl(url, options) {
-        assert.equal(options.method, "PATCH");
         const id = new URL(url).pathname.split("/").at(-1);
+        if (options.method === "GET") {
+          const value = { cache_level: "basic", browser_cache_ttl: 14400, ssl: "strict", min_tls_version: "1.2" }[id] ?? "off";
+          return Response.json({ success: true, result: { id, value } });
+        }
+        assert.equal(options.method, "PATCH");
         if (id === delayedId) {
           await delayed;
           completed.push(id);
@@ -29,6 +33,7 @@ for (const [label, Service, input, rejectedId, delayedId] of [
         }
         assert.equal(id, rejectedId);
         completed.push(id);
+        if (failure === "confirmation") return Response.json({ success: true, result: {} });
         return Response.json({ success: false, errors: [{ message: "setting is read-only" }] }, { status: 403 });
       },
     });
@@ -49,6 +54,8 @@ for (const [label, Service, input, rejectedId, delayedId] of [
     }
 
     assert.deepEqual(completed, [rejectedId, delayedId]);
-    assert.equal((await updating).statusCode, 403);
+    const result = await updating;
+    assert.ok(result, "a failed batch write must reject after every started write settles");
+    assert.equal(result.statusCode, failure === "upstream" ? 403 : 502);
   });
 }

@@ -8,13 +8,14 @@ const zoneId = "a".repeat(32);
 const zoneName = "alpha.example";
 const queryRule = automationFirewallDefinitions.blockQueryParams;
 
-function createAutomation({ firewallRules = [], pageRules = [] } = {}) {
+function createAutomation({ firewallRules = [], pageRules = [], confirm = (rule) => rule, paginate = false } = {}) {
   const storedFirewallRules = structuredClone(firewallRules);
   const storedPageRules = structuredClone(pageRules);
   const writes = [];
+  let tieredCaching = "off";
   const service = new AutomationService({
     cloudflareClient: {
-      async get(path) {
+      async get(path, query = {}) {
         if (path === `zones/${zoneId}`) {
           return { result: { id: zoneId, name: zoneName } };
         }
@@ -28,11 +29,14 @@ function createAutomation({ firewallRules = [], pageRules = [] } = {}) {
           rules = [];
         }
         if (rules) {
-          return { result: structuredClone(rules), result_info: { total_count: rules.length, total_pages: 1 } };
+          const perPage = query.per_page || 50;
+          const page = query.page || 1;
+          return { result: structuredClone(paginate ? rules.slice((page - 1) * perPage, page * perPage) : rules),
+            result_info: { total_count: rules.length, total_pages: paginate ? Math.ceil(rules.length / perPage) : 1 } };
         }
 
         if (path.endsWith("/cache/tiered_cache_smart_topology_enable")) {
-          return { result: { value: "off" } };
+          return { result: { value: tieredCaching } };
         }
 
         const settingId = path.split("/settings/")[1];
@@ -42,18 +46,22 @@ function createAutomation({ firewallRules = [], pageRules = [] } = {}) {
       },
       async patch(path, body) {
         writes.push({ method: "PATCH", path, body: structuredClone(body) });
+        if (path.endsWith("/cache/tiered_cache_smart_topology_enable")) {
+          tieredCaching = body.value;
+          return { result: confirm({ value: tieredCaching }) };
+        }
         const rules = path.includes("/firewall/rules/") ? storedFirewallRules : storedPageRules;
         const rule = rules.find((item) => item.id === path.split("/").at(-1));
         assert.ok(rule, `Unexpected update: ${path}`);
         Object.assign(rule, structuredClone(body));
-        return { result: structuredClone(rule) };
+        return { result: confirm(structuredClone(rule)) };
       },
       async post(path, body) {
         writes.push({ method: "POST", path, body: structuredClone(body) });
         const rules = path.endsWith("/firewall/rules") ? storedFirewallRules : storedPageRules;
         const rule = { id: String(rules.length + 1).padStart(32, "0"), ...structuredClone(body) };
         rules.push(rule);
-        return { result: structuredClone(rule) };
+        return { result: confirm(structuredClone(rule)) };
       },
     },
   });
@@ -176,6 +184,65 @@ test("automation recognizes the existing panel marker on either the rule or its 
 const managedPageRule = { id: "f".repeat(32), status: "active",
   targets: [{ target: "url", constraint: { operator: "matches", value: `${zoneName}/*` } }],
   actions: [{ id: "cache_level", value: "cache_everything" }] };
+
+for (const [module, field, update, read, key, healthy] of [
+  ["firewall", "firewallRules", "updateFirewallToggle", "readFirewallState", "blockQueryParams", manualQueryRule()],
+  ["page rules", "pageRules", "updatePageRuleToggle", "readPageRulesState", "cacheAllPages", managedPageRule],
+]) {
+  for (const malformed of [null, {}]) {
+    test(`automation ${module} rejects a malformed second page before any write`, async () => {
+      const firstPage = Array.from({ length: 50 }, (_, index) => ({ ...healthy, id: String(index + 1).padStart(32, "0") }));
+      const api = createAutomation({ [field]: [...firstPage, malformed], paginate: true });
+      await assert.rejects(api.service[update](zoneId, key, { enabled: true }), (error) => error.statusCode === 502);
+      assert.deepEqual(api.writes, []);
+      assert.equal((await api.service[read](zoneId)).warnings.length, 1);
+    });
+  }
+}
+
+for (const module of ["firewall", "page rules"]) {
+  for (const existing of [false, true]) {
+    for (const [label, confirm] of [
+      ["missing result", () => undefined], ["empty result", () => ({})],
+      ["wrong state", (rule) => module === "firewall"
+        ? { ...rule, paused: true } : { ...rule, status: "disabled" }],
+      ...(existing ? [["wrong ID", (rule) => ({ ...rule, id: "e".repeat(32) })]] : []),
+    ]) {
+      test(`automation ${module} ${existing ? "update" : "create"} rejects ${label} confirmation`, async () => {
+        const api = createAutomation({ confirm,
+          firewallRules: module === "firewall" && existing
+            ? [{ ...manualQueryRule(), description: queryRule.description, action: "block", paused: true }] : [],
+          pageRules: module === "page rules" && existing ? [{ ...managedPageRule, status: "disabled" }] : [],
+        });
+        await assert.rejects(module === "firewall"
+          ? api.service.updateFirewallToggle(zoneId, "blockQueryParams", { enabled: true })
+          : api.service.updatePageRuleToggle(zoneId, "cacheAllPages", { enabled: true }),
+        (error) => error.statusCode === 502);
+        assert.equal(api.writes.length, 1);
+      });
+    }
+  }
+}
+
+test("automation firewall accepts the API's one-item array confirmation", async () => {
+  const api = createAutomation({ confirm: (rule) => [rule] });
+  const result = await api.service.updateFirewallToggle(zoneId, "blockQueryParams", { enabled: true });
+  assert.equal(result.firewall.blockQueryParams.enabled, true);
+});
+
+for (const [label, result] of [["missing", undefined], ["empty", {}], ["wrong value", { value: "off" }]]) {
+  test(`automation tiered caching rejects ${label} confirmation`, async () => {
+    const api = createAutomation({ confirm: () => result });
+    await assert.rejects(api.service.updateTieredCaching(zoneId, { enabled: true }), (error) => error.statusCode === 502);
+    assert.equal(api.writes.length, 1);
+  });
+}
+
+test("automation tiered caching accepts a matching confirmation", async () => {
+  const api = createAutomation();
+  const result = await api.service.updateTieredCaching(zoneId, { enabled: true });
+  assert.deepEqual(result.tieredCaching, { supported: true, enabled: true });
+});
 
 for (const [module, field, update, read, malformedItems] of [
   ["firewall", "firewallRules", "updateFirewallToggle", "readFirewallState", [
