@@ -13,15 +13,15 @@
 | C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核 |
 | C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复） |
 | C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复） |
-| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复） |
-| C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复） |
+| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验） |
+| C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验） |
 | C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复） |
 | C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
-| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
-| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复） |
+| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认） |
+| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘） |
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
 | C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核 |
-| C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复） |
+| C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复）；第 8 轮复核（Worker 草稿异步重绘） |
 | C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核（含修复） |
 | C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复） |
 
@@ -242,6 +242,34 @@ Claude 复核了第 7 轮实际 diff、三处修复与新增测试，运行 `npm
 
 本轮再次发现 3 个新的可验证问题，因此连续无新问题的复查计数再次重新开始：第 8 轮为整体复查第 1 轮（重新计数），第 9 轮为整体复查第 2 轮（最终复查）。
 
+## 第 8 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。对照 C1–C18 与前七轮记录，核对既有修复是否仍成立，并重点从异步重绘、设置读取契约和一键加速补偿结果确认角度寻找新的可验证问题。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R8-01 Worker 异步重绘覆盖编辑器草稿 | 草稿只在切出代码标签时捕获。用户在代码页输入 A，切到域名页发起挂起路由请求，再切回代码页输入 B；请求 200/503 完成后的 `renderApp()` 把编辑器恢复成 A。列表刷新、子域等非脚本操作完成、保存失败后的重绘也能复现同类覆盖。 | 抽取 `captureWorkerScriptDraft()`，在 `loadWorkerRoutes`、`loadWorkers`（开始与结束）、`updateWorker` 非脚本操作结束与保存失败重绘前捕获当前编辑框内容；`changeWorkerTab` 复用。保存成功后的列表刷新使用 `preserveScriptDraft:false`：无继续编辑时维持草稿清空，部署确认后的新输入仍保留，新弹窗草稿不受旧请求影响。`frontend-audit-regressions.test.js` 新增 15 项，覆盖 200/503、先完成再切回、子域/列表/域名操作和保存失败时序。 |
+| R8-02 设置读取不校验原始 value 类型/结构 | `normalizeSetting` 只要求 value 非 null。上游返回 `value:{}` 时，缓存/SSL 开关被 `fromApi` 转成 false，自动优化 minify 被转成三项全开，三项仍返回 `editable:true` 且无警告。 | 三处 `normalizeSetting` 在转换前校验原始值：有 `fromApi` 的开关必须命中定义值（含 `zrt`）；数字项必须为有限 number；字符串项必须为 string；minify 必须为普通对象且 html/css/js 均为 on/off。异常继续抛 502，由既有 `Promise.allSettled` 逐项生成 `editable:false` 的 fallback 与 warning，健康项保持可编辑。`zone-setting-read-contract.test.js` 新增 69 项，覆盖 `{}`/`[]`/布尔/类型混淆、非有限 JSON 数字、minify 缺字段和合法值对照。 |
+| R8-03 一键加速 DNS 补偿未确认恢复/删除结果 | existingAccess 的恢复回滚只等待 `updateRecord`，返回结构合法但仍指向新优选域名也被当作成功；清理新记录时 DELETE 返回另一个格式合法的记录 ID 仍被视为删除成功。 | DNS 恢复比较规范化记录的 id、type、name、content、proxied，名称/内容不区分大小写；删除补偿比较返回 ID 与待删 ID。不一致分别抛 502“DNS 记录恢复结果未确认”“DNS 记录删除结果未确认”，进入既有“恢复失败”列表并继续其余补偿。`speed-deploy-write-recovery.test.js` 新增 9 项，覆盖五个恢复字段、大小写等价、正常恢复和删除错误 ID。 |
+
+### 第 8 轮审查结论
+
+Claude 复核了第 8 轮实际 diff、草稿捕获时序、三处设置校验与 DNS 补偿确认，运行 `npm run check`、4 个定向文件 161/161、11 个相关文件 204/204、`git diff --check` 和全量回归；未发现阻塞问题。草稿捕获只发生在实际重绘前，保存成功后的草稿清空与“部署确认后继续编辑”同时保留；设置异常按单项降级为只读，不影响健康项；DNS 恢复/删除失败均汇总而不中断 SSL、回退源和主机名恢复。
+
+第 8 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 第 8 轮定向 | 4 文件 161/161 通过，0 失败（Claude 复跑确认）。 |
+| 相关专项 | 11 文件 204/204 通过，0 失败（Claude 复跑确认）。 |
+| `npm test`（Windows 原生） | Claude 复跑 1173 项，1164 通过、9 失败、0 跳过；失败为 4 项 Unix 路径/权限断言、4 项 SQLite/临时目录清理 EBUSY、1 项 ENOTEMPTY，均为既有环境类别，未出现与本轮改动相关的失败。 |
+| `git diff --check` | 通过。 |
+| 工作区保全 | 复现与验证记录保存在 `artifacts/audit/round8/`；审计文档未被 Codex 修改。 |
+| 提交与推送 | 代码提交 `f3ced1d` 已推送 `origin/main`；远端 SHA 直接核实与本地一致。 |
+
+本轮再次发现 3 个新的可验证问题，因此连续无新问题的复查计数再次重新开始：第 9 轮为整体复查第 1 轮（重新计数），第 10 轮为整体复查第 2 轮（最终复查）。
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
@@ -251,13 +279,15 @@ Claude 复核了第 7 轮实际 diff、三处修复与新增测试，运行 `npm
 - 第 5 轮专项回归：10 文件 61/61（Claude 复核）；旧端口全被占用时 4 个测试入口 26/26。
 - 第 6 轮专项回归：9 文件 155/155（Claude 复核）。
 - 第 7 轮专项回归：4 文件 169/169（Claude 复核）。
+- 第 8 轮专项回归：4 文件 161/161；相关 11 文件 204/204（Claude 复核）。
 - 第 3 轮 Windows 全量：884 项，873 通过、11 项环境相关失败。
 - 第 4 轮 Windows 全量：977 项，964 通过、13 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
 - 第 5 轮 Windows 全量：982 项，974 通过、8 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
 - 第 6 轮 Windows 全量：1048 项，1038 通过、10 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
 - 第 7 轮 Windows 全量：1080 项，Claude 复跑 1071 通过、9 项环境相关失败（Codex 另一次运行 1065 通过、15 失败，类别相同）；完整回归需在 Linux Node.js 24 环境复核。
+- 第 8 轮 Windows 全量：1173 项，Claude 复跑 1164 通过、9 项环境相关失败（4 项路径/权限、4 项 EBUSY、1 项 ENOTEMPTY）；完整回归需在 Linux Node.js 24 环境复核。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最终提交与推送：第 7 轮代码提交 `15d653d` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净。
+- 最新提交与推送：第 8 轮代码提交 `f3ced1d` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
 
 ## 环境限制
 
