@@ -11,13 +11,13 @@
 | C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核 |
 | C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核 |
 | C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核 |
-| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验） |
+| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认） |
 | C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复） |
-| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验） |
-| C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验） |
-| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验） |
-| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验） |
-| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认） |
+| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认） |
+| C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验）；第 10 轮复核（写入结果确认） |
+| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认） |
+| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认） |
+| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认） |
 | C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘） |
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
 | C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核 |
@@ -299,6 +299,34 @@ R9-02 的边界结论：`DnsRecordsService.deleteRecord` 对缺失 `result.id` �
 
 本轮发现 2 个新的可验证问题，因此连续无新问题的复查计数再次重新开始：第 10 轮为整体复查第 1 轮（重新计数），第 11 轮为整体复查第 2 轮（最终复查）。
 
+## 第 10 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。对照 C1–C18 与前九轮记录，核对既有修复是否仍成立，并重点从写入结果确认、资源响应身份和补偿路径角度寻找新的可验证问题。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R10-01 设置写入未确认 | 自动优化、Cache、SSL 的设置 PATCH 只依赖客户端 `success:true`；上游返回缺失/null/空/数组 result、错误 value 或其他设置 ID 时仍报告成功，自动优化还把未确认项计入 applied，预设全部空确认也返回成功。新增设置专项中 25 项在修复前失败。 | 新增 `src/services/cloudflare/zone-setting-write-confirmation.js` 的 `assertZoneSettingWrite`：result 必须为对象且 value 与请求深度相等，显式返回的 id 必须匹配设置 ID。接入自动优化、Cache、SSL；未确认抛 502。自动优化只把已确认项计入 applied 并保留逐项警告，全部失败抛 502；Cache/SSL 继续用 Promise.allSettled 等待所有已启动写入。新增 `zone-setting-write-confirmation.test.js`，更新 `zone-setting-write-settlement.test.js` 等。 |
+| R10-02 自动优化资源开关未确认 | DNS 代理 PATCH 返回空 result、其他 ID 或非布尔/错误 proxied 时仍计成功；防火墙与页面规则创建/更新、分层缓存写入也可在空确认或错误状态下返回成功。 | `automation-service.js` 复用 DNS normalizer 并核对 ID 与严格布尔 proxied；防火墙核对 ID/action/expression/管理标记/paused，页面规则核对 ID/status/pattern/cache_everything，兼容旧防火墙单条目数组结果；分层缓存复用设置确认。DNS 批量只计算已确认记录并保留逐项警告，全部失败抛 502。`automation-dns-response-contract.test.js`、`automation-rule-preservation.test.js` 新增覆盖。 |
+| R10-03 加速部署接受不一致的正向写入结果 | 访问 DNS 创建/更新返回结构合法但 type/name/content/proxied/ttl 不符或更新 ID 不符时仍继续修改 SSL/回退源/主机名并返回成功；自定义主机名返回错误 hostname/源站/SSL 配置或更新 ID 不符时也被接受。旧回滚确认完整，正向写入未作对应核对。 | `speed-deploy-service.js` 新增访问 DNS 与自定义主机名的正向确认：DNS 核对类型、域名、内容、代理、TTL 及更新 ID；主机名核对 ID/域名/源站与本次提交的 SSL method/type/min_tls_version；可选字段省略时按域名重读后确认。不一致进入既有反向补偿，恢复 DNS、SSL、回退源及既有主机名，新资源按既有流程清理。`speed-deploy-write-recovery.test.js` 新增覆盖。 |
+
+### 第 10 轮审查结论
+
+Claude 复核了实际 diff：新增确认模块只接受对象 result 与深度相等的 value；自动优化在逐项警告下只把确认成功的设置计入 applied；DNS 代理按严格布尔 proxied 判断；防火墙兼容单条目数组且核对管理标记与暂停状态；页面规则只提交状态字段但确认完整规则；加速部署在写入后核对资源身份，可选字段省略时重读，确认失败进入既有补偿队列。未发现阻塞问题。独立运行 `npm run check`（退出码 0）、12 个定向文件 281/281、15 个相关文件 399/399、`git diff --check`（退出码 0）均通过；全量 `npm test` 1315 项，1307 通过、8 失败，失败均为既有 Windows 类别（4 项 Unix 路径/权限断言、4 项 SQLite EBUSY），未出现在本轮修改的测试中。Codex 另一次全量为 1304 通过、11 失败，差异为临时目录清理竞态，类别相同。
+
+第 10 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 第 10 轮定向 | 12 文件 281/281 通过，0 失败（Claude 复跑确认）。 |
+| 相关专项 | 15 文件 399/399 通过，0 失败（Claude 复跑确认）。 |
+| `npm test`（Windows 原生） | Claude 复跑 1315 项，1307 通过、8 失败、0 跳过；失败为 4 项 Unix 路径/权限断言、4 项 SQLite EBUSY，均为既有环境类别。 |
+| `git diff --check` | 通过，退出码 0。 |
+| 工作区保全 | 复现与验证记录保存在 `artifacts/audit/round10-*`；审计文档未被 Codex 修改。 |
+| 提交与推送 | 代码提交 `6d9e8d4` 已推送 `origin/main`；本轮审计记录随后单独提交，远端 SHA 直接核实。 |
+
+本轮发现 3 个新的可验证问题，因此连续无新问题的复查计数再次重新开始：第 11 轮为整体复查第 1 轮（重新计数），第 12 轮为整体复查第 2 轮（最终复查）。
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
@@ -310,6 +338,7 @@ R9-02 的边界结论：`DnsRecordsService.deleteRecord` 对缺失 `result.id` �
 - 第 7 轮专项回归：4 文件 169/169（Claude 复核）。
 - 第 8 轮专项回归：4 文件 161/161；相关 11 文件 204/204（Claude 复核）。
 - 第 9 轮专项回归：6 文件 213/213；相关 11 文件 204/204（Claude 复核）。
+- 第 10 轮专项回归：12 文件 281/281；相关 15 文件 399/399（Claude 复核）。
 - 第 3 轮 Windows 全量：884 项，873 通过、11 项环境相关失败。
 - 第 4 轮 Windows 全量：977 项，964 通过、13 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
 - 第 5 轮 Windows 全量：982 项，974 通过、8 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
@@ -317,8 +346,9 @@ R9-02 的边界结论：`DnsRecordsService.deleteRecord` 对缺失 `result.id` �
 - 第 7 轮 Windows 全量：1080 项，Claude 复跑 1071 通过、9 项环境相关失败（Codex 另一次运行 1065 通过、15 失败，类别相同）；完整回归需在 Linux Node.js 24 环境复核。
 - 第 8 轮 Windows 全量：1173 项，Claude 复跑 1164 通过、9 项环境相关失败（4 项路径/权限、4 项 EBUSY、1 项 ENOTEMPTY）；完整回归需在 Linux Node.js 24 环境复核。
 - 第 9 轮 Windows 全量：1221 项，Claude 复跑 1209 通过、12 项环境相关失败（4 项路径/权限、4 项 EBUSY、2 项 ENOTEMPTY、2 项父测试汇总）；Codex 另一次运行 1210 通过、11 失败，差异为临时目录清理竞态；完整回归需在 Linux Node.js 24 环境复核。
+- 第 10 轮 Windows 全量：1315 项，Claude 复跑 1307 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；Codex 另一次运行 1304 通过、11 失败，差异为临时目录清理竞态；完整回归需在 Linux Node.js 24 环境复核。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最新提交与推送：第 9 轮代码提交 `d0bddd1` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
+- 最新提交与推送：第 10 轮代码提交 `6d9e8d4` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
 
 ## 环境限制
 
