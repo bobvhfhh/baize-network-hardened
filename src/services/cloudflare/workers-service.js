@@ -95,9 +95,15 @@ function normalizeDomain(domain = {}) {
   };
 }
 
-function normalizeSubdomainStatus(status = {}) {
+function normalizeSubdomainStatus(status) {
+  if (!status || typeof status !== "object" || Array.isArray(status) ||
+      typeof status.enabled !== "boolean" ||
+      (Object.hasOwn(status, "previews_enabled") && typeof status.previews_enabled !== "boolean")) {
+    throw new HttpError(502, "Cloudflare Worker 子域状态返回格式异常，请重新读取后再试。");
+  }
+
   return {
-    enabled: Boolean(status.enabled),
+    enabled: status.enabled,
     previewsEnabled: Boolean(status.previews_enabled),
   };
 }
@@ -1019,7 +1025,7 @@ export class WorkersService {
       `accounts/${accountId}/workers/scripts/${workerName}/subdomain`
     );
 
-    return normalizeSubdomainStatus(payload.result || {});
+    return normalizeSubdomainStatus(payload?.result);
   }
 
   async updateSubdomain(accountId, scriptName, input = {}) {

@@ -19,7 +19,8 @@ const originalDns = { id: dnsId, type: "CNAME", name: input.accessDomain, conten
 
 function fixture({ existingHostname = false, existingAccess = false, malformedAt = "",
   malformedResult = {}, emptyFallback = false, denyFallback = false, cleanupFailure = "", omitDnsComment = false,
-  denyHostnameWrite = false, restoreResponse = "" } = {}) {
+  denyHostnameWrite = false, hostnameWriteStatus = 0, restoreResponse = "",
+  unconfirmedSslRecovery = "", unconfirmedFallbackRecovery = "" } = {}) {
   const stored = { ssl: "full", fallback: emptyFallback ? "" : "previous-fallback.example.com",
     hostnames: new Map(), records: new Map([[fallbackId, { id: fallbackId, type: "A",
       name: input.fallbackOrigin, content: "127.0.0.1", ttl: 1, proxied: true }]]) };
@@ -49,6 +50,11 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
       if (method === "GET" && !endpoint) return ok({ name: input.zoneName });
       if (endpoint === "/settings/ssl") {
         if (method === "PATCH") {
+          if (body.value !== "strict" && unconfirmedSslRecovery) {
+            return ok(unconfirmedSslRecovery === "wrong"
+              ? { id: "ssl", value: "strict" }
+              : {});
+          }
           stored.ssl = body.value;
           return confirm("ssl", { id: "ssl", value: stored.ssl, editable: true });
         }
@@ -58,6 +64,11 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
       if (endpoint === "/custom_hostnames/fallback_origin") {
         if (method === "PUT") {
           if (denyFallback) return fail("fallback denied");
+          if (body.origin !== input.fallbackOrigin && unconfirmedFallbackRecovery) {
+            return ok(unconfirmedFallbackRecovery === "wrong"
+              ? { origin: input.fallbackOrigin }
+              : {});
+          }
           stored.fallback = body.origin;
           return confirm("fallback", { origin: stored.fallback, status: "active" });
         } else if (method === "DELETE") {
@@ -112,7 +123,7 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
           return ok({ id });
         }
         assert.equal(method, "PATCH");
-        if (denyHostnameWrite) return fail("hostname write denied");
+        if (denyHostnameWrite) return fail("hostname write denied", hostnameWriteStatus || 403);
         if (confirmationLost && cleanupFailure === "hostname-restore") return fail("hostname restore denied");
         const current = stored.hostnames.get(id);
         const next = { ...current, ...body, ssl: { ...current.ssl, ...body.ssl } };
@@ -130,6 +141,39 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
   return { stored, before, requests,
     writes: () => requests.filter(({ method }) => method !== "GET"),
     service: new SpeedDeployService({ cloudflareClient: client, dnsRecordsService: new DnsRecordsService({ cloudflareClient: client }) }) };
+}
+
+for (const [kind, badConfirmation] of [
+  ["SSL", "unconfirmedSslRecovery"],
+  ["SaaS 回退源", "unconfirmedFallbackRecovery"],
+]) {
+  for (const responseKind of ["empty", "wrong"]) {
+    test(`${kind} recovery ${responseKind} confirmation is reported and remaining resources are restored`, async () => {
+      const options = {
+        denyHostnameWrite: true,
+        existingAccess: true,
+        existingHostname: true,
+        hostnameWriteStatus: 502,
+        [badConfirmation]: responseKind,
+      };
+      const api = fixture(options);
+      await assert.rejects(api.service.deploy(zoneId, input), (error) => {
+        assert.equal(error.statusCode, 502);
+        assert.match(error.message, /恢复失败/);
+        assert.ok(error.message.includes(kind));
+        return true;
+      });
+      assert.deepEqual(api.stored.records, api.before.records);
+      assert.deepEqual(api.stored.hostnames, api.before.hostnames);
+      if (kind === "SSL") {
+        assert.equal(api.stored.ssl, "strict");
+        assert.equal(api.stored.fallback, api.before.fallback);
+      } else {
+        assert.equal(api.stored.ssl, api.before.ssl);
+        assert.equal(api.stored.fallback, input.fallbackOrigin);
+      }
+    });
+  }
 }
 
 for (const [kind, responses] of [

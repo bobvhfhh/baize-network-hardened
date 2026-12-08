@@ -336,6 +336,18 @@ function normalizeTunnel(tunnel = {}) {
   };
 }
 
+function normalizeTunnelConfiguration(configuration, message) {
+  const config = configuration?.config;
+
+  if (!configuration || typeof configuration !== "object" || Array.isArray(configuration) ||
+      !config || typeof config !== "object" || Array.isArray(config) ||
+      !Array.isArray(config.ingress)) {
+    throw new HttpError(502, message);
+  }
+
+  return configuration;
+}
+
 const definitions = {
   pages: {
     listPath: (accountId) => `accounts/${accountId}/pages/projects`,
@@ -962,16 +974,10 @@ export class DeveloperResourcesService {
     const payload = await this.cloudflareClient.get(
       `accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`
     );
-    const configuration = payload.result;
-    const config = configuration?.config;
-
-    if (!configuration || typeof configuration !== "object" || Array.isArray(configuration) ||
-        !config || typeof config !== "object" || Array.isArray(config) ||
-        !Array.isArray(config.ingress)) {
-      throw new HttpError(502, "Cloudflare Tunnel 配置返回格式异常，请重新读取后再编辑。");
-    }
-
-    return configuration;
+    return normalizeTunnelConfiguration(
+      payload?.result,
+      "Cloudflare Tunnel 配置返回格式异常，请重新读取后再编辑。"
+    );
   }
 
   async updateTunnelConfiguration(accountId = "", tunnelId = "", input = {}) {
@@ -997,11 +1003,15 @@ export class DeveloperResourcesService {
       { config },
       { sensitive: true }
     );
+    const configuration = normalizeTunnelConfiguration(
+      payload?.result,
+      "Cloudflare Tunnel 配置写入结果未确认，请重新读取后再编辑。"
+    );
 
     return {
       accountId: resolved.accountId,
       tunnelId,
-      configuration: payload.result || null,
+      configuration,
     };
   }
 

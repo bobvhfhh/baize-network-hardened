@@ -13,7 +13,8 @@ import {
 function renderSubdomainPanel() {
   const workerName = activeWorkerName();
   const subdomain = state.workersActiveDetail?.subdomain;
-  const enabled = Boolean(subdomain?.enabled);
+  const known = typeof subdomain?.enabled === "boolean";
+  const enabled = subdomain?.enabled === true;
   const pending = state.workersPendingKey === "subdomain";
 
   return `
@@ -24,13 +25,13 @@ function renderSubdomainPanel() {
           <p>${escapeHtml(workerName)}.workers.dev</p>
         </div>
         <label class="workers-switch" aria-label="Workers.dev 子域">
-          <input id="worker-subdomain-toggle" type="checkbox" ${enabled ? "checked" : ""} ${pending ? "disabled" : ""} />
+          <input id="worker-subdomain-toggle" type="checkbox" ${enabled ? "checked" : ""} ${pending || !known ? "disabled" : ""} />
           <span aria-hidden="true"></span>
         </label>
       </div>
       <div class="workers-status-line">
-        <span class="${enabled ? "is-enabled" : ""}">${enabled ? "已启用" : "已禁用"}</span>
-        <p>启用后 Worker 可通过 workers.dev 子域访问；预览 URL 会跟随该开关同步。</p>
+        <span class="${known && enabled ? "is-enabled" : ""}">${known ? enabled ? "已启用" : "已禁用" : "状态未知"}</span>
+        <p>${known ? "启用后 Worker 可通过 workers.dev 子域访问；预览 URL 会跟随该开关同步。" : "无法确认 workers.dev 子域状态，请重新加载 Worker 后再试。"}</p>
       </div>
     </section>
   `;

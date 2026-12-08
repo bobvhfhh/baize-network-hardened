@@ -245,15 +245,35 @@ export class SpeedDeployService {
       }
       accessRecord = await this.ensureAccessDnsRecord(config, existingAccess);
       if (sslBefore.value !== "strict") {
-        rollback.push(["SSL", () => this.cloudflareClient.patch(`zones/${zoneId}/settings/ssl`, { value: sslBefore.value })]);
+        rollback.push(["SSL", async () => {
+          const result = (await this.cloudflareClient.patch(
+            `zones/${zoneId}/settings/ssl`,
+            { value: sslBefore.value }
+          ))?.result;
+          if (!result || typeof result !== "object" || Array.isArray(result) ||
+              result.value !== sslBefore.value) {
+            throw new HttpError(502, "Cloudflare SSL 恢复结果未确认。");
+          }
+        }]);
       }
       sslSetting = await this.setStrictSsl(config);
       if (fallbackBefore.origin !== config.fallbackOrigin) {
-        rollback.push(["SaaS 回退源", () => fallbackBefore.origin
-          ? this.cloudflareClient.put(`zones/${zoneId}/custom_hostnames/fallback_origin`, { origin: fallbackBefore.origin })
-          : this.cloudflareClient.deleteAny(`zones/${zoneId}/custom_hostnames/fallback_origin`).catch((error) => {
-            if (error.statusCode !== 404) throw error;
-          })]);
+        rollback.push(["SaaS 回退源", async () => {
+          if (fallbackBefore.origin) {
+            const result = (await this.cloudflareClient.put(
+              `zones/${zoneId}/custom_hostnames/fallback_origin`,
+              { origin: fallbackBefore.origin }
+            ))?.result;
+            if (!result || typeof result !== "object" || Array.isArray(result) ||
+                result.origin !== fallbackBefore.origin) {
+              throw new HttpError(502, "Cloudflare SaaS 回退源恢复结果未确认。");
+            }
+          } else {
+            await this.cloudflareClient.deleteAny(`zones/${zoneId}/custom_hostnames/fallback_origin`).catch((error) => {
+              if (error.statusCode !== 404) throw error;
+            });
+          }
+        }]);
       }
       fallbackOrigin = await this.setFallbackOrigin(config);
       rollback.push(["SaaS 自定义主机名", () => this.restoreCustomHostname(config, existingHostname)]);

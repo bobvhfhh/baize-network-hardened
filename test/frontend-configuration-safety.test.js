@@ -64,8 +64,46 @@ function tunnel(config = { ingress: [] }, configSrc = "cloudflare", source = "cl
 }
 
 function worker(schedules = []) {
-  return { worker: { name: "existing-worker" }, schedules, settings: { bindings: [] },
+  return { worker: { name: "existing-worker" }, schedules, subdomain: { enabled: false, previewsEnabled: false }, settings: { bindings: [] },
     secrets: [], domains: [], queues: [], deployments: [] };
+}
+
+for (const [label, subdomain] of [
+  ["missing status", null],
+  ["missing enabled", {}],
+  ["string status", { enabled: "false" }],
+]) {
+  test(`Worker subdomain ${label} is shown as unknown and cannot be toggled`, (t) => {
+    const detail = worker();
+    detail.subdomain = subdomain;
+    const { app } = setup(t, "workers", detail);
+    const toggle = app.innerHTML.match(/<input id="worker-subdomain-toggle"[^>]*>/)?.[0];
+    assert.ok(toggle);
+    assert.match(toggle, /disabled/);
+    assert.doesNotMatch(toggle, /\schecked(?:\s|\/?\s*>)/);
+    assert.match(app.innerHTML, /状态未知/);
+    assert.match(app.innerHTML, /重新加载/);
+  });
+}
+
+for (const [enabled, status] of [[false, "已禁用"], [true, "已启用"]]) {
+  test(`Worker subdomain ${status} remains rendered from confirmed boolean status`, (t) => {
+    const detail = worker();
+    detail.subdomain = { enabled };
+    const { app } = setup(t, "workers", detail);
+    const toggle = app.innerHTML.match(/<input id="worker-subdomain-toggle"[^>]*>/)?.[0];
+    assert.ok(toggle);
+    assert.equal(/\schecked(?:\s|\/?\s*>)/.test(toggle), enabled);
+    assert.equal(/\sdisabled(?:\s|\/?\s*>)/.test(toggle), false);
+    assert.match(app.innerHTML, new RegExp(status));
+
+    state.workersPendingKey = "subdomain";
+    renderWorkersView();
+    const pendingToggle = app.innerHTML.match(/<input id="worker-subdomain-toggle"[^>]*>/)?.[0];
+    assert.ok(pendingToggle);
+    assert.match(pendingToggle, /disabled/);
+    assert.equal(/\schecked(?:\s|\/?\s*>)/.test(pendingToggle), enabled);
+  });
 }
 
 for (const [name, detail] of [

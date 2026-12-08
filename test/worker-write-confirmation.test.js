@@ -32,6 +32,28 @@ function fixture(response, { existing = true } = {}) {
   return { service: new WorkersService({ cloudflareClient: client }), writes };
 }
 
+function subdomainReadFixture(response) {
+  const client = new CloudflareClient({
+    apiBaseUrl: "https://cloudflare.test/", endpointMode: "custom-https",
+    authType: "api_token", apiToken: "synthetic-subdomain-read-token",
+    async fetchImpl(url, options) {
+      const path = new URL(url).pathname.slice(1);
+      if (path === "accounts") {
+        return Response.json({ success: true, result: [{ id: accountId }] });
+      }
+      if (path === `${workerPath}/subdomain`) return Response.json(response);
+      if (path === workerPath) {
+        return new Response(script, { headers: { "Content-Type": "application/javascript" } });
+      }
+      if (path === `${workerPath}/settings`) {
+        return Response.json({ success: true, result: { bindings: [] } });
+      }
+      return Response.json({ success: true, result: [] });
+    },
+  });
+  return new WorkersService({ cloudflareClient: client });
+}
+
 const invalidResponses = [
   ["missing result", { success: true }],
   ["null result", { success: true, result: null }],
@@ -132,3 +154,35 @@ for (const [input, result, expected] of [
     assert.deepEqual(await api.service.updateSubdomain(accountId, workerName, input), { accountId, subdomain: expected });
   });
 }
+
+for (const [label, response] of [
+  ...invalidResponses,
+  ["string enabled", { success: true, result: { enabled: "false" } }],
+  ["null enabled", { success: true, result: { enabled: null } }],
+  ["string preview status", { success: true, result: { enabled: true, previews_enabled: "false" } }],
+  ["null preview status", { success: true, result: { enabled: true, previews_enabled: null } }],
+]) {
+  test(`Worker subdomain read rejects malformed status: ${label}`, async () => {
+    const service = subdomainReadFixture(response);
+    await assert.rejects(service.getSubdomainStatus(accountId, workerName), (error) => {
+      assert.equal(error.statusCode, 502);
+      assert.match(error.message, /子域状态返回格式异常/);
+      return true;
+    });
+  });
+}
+
+test("Worker subdomain read preserves confirmed boolean status", async () => {
+  const service = subdomainReadFixture({ success: true, result: { enabled: true, previews_enabled: true } });
+  assert.deepEqual(await service.getSubdomainStatus(accountId, workerName), {
+    enabled: true,
+    previewsEnabled: true,
+  });
+});
+
+test("Worker details retain a warning and unavailable subdomain status after malformed reads", async () => {
+  const service = subdomainReadFixture({ success: true, result: { enabled: "false" } });
+  const detail = await service.getWorker(workerName, accountId);
+  assert.equal(detail.subdomain, null);
+  assert.ok(detail.warnings.some((warning) => /子域状态返回格式异常/.test(warning)));
+});

@@ -7,7 +7,8 @@ import { DeveloperResourcesService } from "../src/services/cloudflare/developer-
 const accountId = "1".repeat(32);
 const tunnelId = "2".repeat(32);
 
-function createService({ configSrc = "cloudflare", configuration, failure } = {}) {
+function createService(options = {}) {
+  const { configSrc = "cloudflare", configuration, failure } = options;
   const requests = [];
   const service = new DeveloperResourcesService({ cloudflareClient: {
     async get(path) {
@@ -19,9 +20,11 @@ function createService({ configSrc = "cloudflare", configuration, failure } = {}
       }
       return { result: { id: tunnelId, name: "existing-tunnel", config_src: configSrc } };
     },
-    async put(path, body, options) {
-      requests.push({ method: "PUT", path, body, options });
-      return { result: { source: "cloudflare", config: body.config } };
+    async put(path, body, requestOptions) {
+      requests.push({ method: "PUT", path, body, options: requestOptions });
+      return { result: Object.hasOwn(options, "putResult")
+        ? options.putResult
+        : { source: "cloudflare", config: body.config } };
     },
   } });
   return { service, requests };
@@ -98,6 +101,38 @@ test("Tunnel configuration replacement requires explicit complete input before a
       await assert.rejects(service.updateTunnelConfiguration(accountId, tunnelId, input),
         (error) => error.statusCode === 400);
       assert.deepEqual(requests, []);
+    });
+  }
+});
+
+test("Tunnel configuration writes reject missing or malformed confirmations without exposing ingress content", async (t) => {
+  const secretOrigin = "http://synthetic-private-origin-marker";
+  const invalidResults = [
+    ["missing result", undefined],
+    ["null result", null],
+    ["false result", false],
+    ["string result", "config"],
+    ["array result", []],
+    ["empty object", {}],
+    ["null config", { config: null }],
+    ["array config", { config: [] }],
+    ["missing ingress", { config: {} }],
+    ["null ingress", { config: { ingress: null } }],
+    ["object ingress", { config: { ingress: {} } }],
+  ];
+
+  for (const [label, putResult] of invalidResults) {
+    await t.test(label, async () => {
+      const { service, requests } = createService({ putResult });
+      await assert.rejects(service.updateTunnelConfiguration(accountId, tunnelId, {
+        config: { ingress: [{ service: secretOrigin }] },
+      }), (error) => {
+        assert.equal(error.statusCode, 502);
+        assert.match(error.message, /写入结果未确认/);
+        assert.equal(error.message.includes(secretOrigin), false);
+        return true;
+      });
+      assert.equal(requests.filter(({ method }) => method === "PUT").length, 1);
     });
   }
 });
