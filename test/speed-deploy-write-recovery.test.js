@@ -20,7 +20,7 @@ const originalDns = { id: dnsId, type: "CNAME", name: input.accessDomain, conten
 function fixture({ existingHostname = false, existingAccess = false, malformedAt = "",
   malformedResult = {}, emptyFallback = false, denyFallback = false, cleanupFailure = "", omitDnsComment = false,
   denyHostnameWrite = false, hostnameWriteStatus = 0, restoreResponse = "",
-  unconfirmedSslRecovery = "", unconfirmedFallbackRecovery = "" } = {}) {
+  unconfirmedSslRecovery = "", unconfirmedFallbackRecovery = "", dnsRecoveryResponse = "" } = {}) {
   const stored = { ssl: "full", fallback: emptyFallback ? "" : "previous-fallback.example.com",
     hostnames: new Map(), records: new Map([[fallbackId, { id: fallbackId, type: "A",
       name: input.fallbackOrigin, content: "127.0.0.1", ttl: 1, proxied: true }]]) };
@@ -96,11 +96,22 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
         const id = endpoint.split("/").at(-1);
         if (method === "DELETE") {
           if (cleanupFailure === "dns-delete") return fail("DNS cleanup denied");
+          if (cleanupFailure === "dns-delete-confirmation") return ok({ id: "d".repeat(32) });
           stored.records.delete(id);
           return ok({ id });
         }
         assert.equal(method, "PATCH");
         const next = { ...stored.records.get(id), ...body };
+        if (body.content === originalDns.content && dnsRecoveryResponse) {
+          Object.assign(next, {
+            "wrong-id": { id: "d".repeat(32) },
+            "wrong-type": { type: "A" },
+            "wrong-name": { name: "other.example.com" },
+            "wrong-content": { content: input.optimizedDomain },
+            "wrong-proxied": { proxied: false },
+            "case-only": { name: originalDns.name.toUpperCase(), content: originalDns.content.toUpperCase() },
+          }[dnsRecoveryResponse]);
+        }
         stored.records.set(id, next);
         return ok(next);
       }
@@ -141,6 +152,53 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
   return { stored, before, requests,
     writes: () => requests.filter(({ method }) => method !== "GET"),
     service: new SpeedDeployService({ cloudflareClient: client, dnsRecordsService: new DnsRecordsService({ cloudflareClient: client }) }) };
+}
+
+for (const dnsRecoveryResponse of ["wrong-id", "wrong-type", "wrong-name", "wrong-content", "wrong-proxied"]) {
+  test(`DNS restoration reports ${dnsRecoveryResponse} confirmation and completes the other compensation`, async () => {
+    const api = fixture({ existingAccess: true, existingHostname: true, denyHostnameWrite: true, dnsRecoveryResponse });
+    await assert.rejects(api.service.deploy(zoneId, input), (error) => {
+      assert.equal(error.statusCode, 403);
+      assert.match(error.message, /hostname write denied/);
+      assert.match(error.message, /恢复失败/);
+      assert.match(error.message, /DNS：Cloudflare DNS 记录恢复结果未确认。/);
+      return true;
+    });
+    assert.deepEqual(api.stored.hostnames, api.before.hostnames);
+    assert.equal(api.stored.ssl, api.before.ssl);
+    assert.equal(api.stored.fallback, api.before.fallback);
+    const restoration = api.writes().filter(({ method, path }) => method === "PATCH" && path.endsWith(`/dns_records/${dnsId}`)).at(-1);
+    assert.equal(restoration.body.content, originalDns.content);
+    if (dnsRecoveryResponse === "wrong-content") assert.equal(api.stored.records.get(dnsId).content, input.optimizedDomain);
+  });
+}
+
+for (const dnsRecoveryResponse of ["", "case-only"]) {
+  test(`confirmed DNS restoration ${dnsRecoveryResponse || "unchanged case"} retains only the original hostname error`, async () => {
+    const api = fixture({ existingAccess: true, existingHostname: true, denyHostnameWrite: true, dnsRecoveryResponse });
+    await assert.rejects(api.service.deploy(zoneId, input), { statusCode: 403, message: "hostname write denied" });
+    assert.equal(api.stored.records.get(dnsId).content.toLowerCase(), originalDns.content);
+    assert.equal(api.stored.records.get(dnsId).name.toLowerCase(), originalDns.name);
+    assert.deepEqual(api.stored.hostnames, api.before.hostnames);
+    assert.equal(api.stored.ssl, api.before.ssl);
+    assert.equal(api.stored.fallback, api.before.fallback);
+  });
+}
+
+for (const malformedAt of ["hostname", "dns"]) {
+  test(`new DNS deletion rejects an unrelated confirmed ID after ${malformedAt} failure`, async () => {
+    const api = fixture({ malformedAt, cleanupFailure: "dns-delete-confirmation" });
+    await assert.rejects(api.service.deploy(zoneId, input), (error) => {
+      assert.equal(error.statusCode, 502);
+      assert.match(error.message, /恢复失败/);
+      assert.match(error.message, /DNS：Cloudflare DNS 记录删除结果未确认。/);
+      return true;
+    });
+    assert.equal(api.stored.records.has(dnsId), true);
+    assert.deepEqual(api.stored.hostnames, api.before.hostnames);
+    assert.equal(api.stored.ssl, api.before.ssl);
+    assert.equal(api.stored.fallback, api.before.fallback);
+  });
 }
 
 for (const [kind, badConfirmation] of [

@@ -11,6 +11,11 @@ const zoneId = "a".repeat(32);
 function fixture({ writable = [] } = {}) {
   const requests = [];
   const values = new Map();
+  const initialValues = {
+    challenge_ttl: 1800,
+    browser_cache_ttl: 7200,
+    minify: { html: "off", css: "off", js: "off" },
+  };
   const client = new CloudflareClient({
     apiBaseUrl: "https://api.cloudflare.com/client/v4",
     apiToken: "synthetic-automation-preset-token",
@@ -31,7 +36,7 @@ function fixture({ writable = [] } = {}) {
         ? { id: zoneId, name: "alpha.test" }
         : /\/(dns_records|firewall\/rules|pagerules)$/.test(path)
           ? []
-          : { id: settingId, value: values.get(settingId) ?? "off", editable: writable.includes(settingId) };
+          : { id: settingId, value: values.get(settingId) ?? initialValues[settingId] ?? "off", editable: writable.includes(settingId) };
       return Response.json({ success: true, result });
     },
   });

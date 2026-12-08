@@ -53,7 +53,7 @@ function fixture({ failAt = "", failAfterAt = "", accessRecord = record, failRol
     async createRecord(zone, body) {
       beforeWrite("dns", body); const next = { id: "new-dns", ...body }; stored.records.set(next.id, next); return next;
     },
-    async deleteRecord(zone, id) { beforeWrite("dns-delete", { id }); stored.records.delete(id); },
+    async deleteRecord(zone, id) { beforeWrite("dns-delete", { id }); stored.records.delete(id); return { id }; },
   } });
   return { service, writes, stored };
 }

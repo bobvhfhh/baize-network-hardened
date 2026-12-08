@@ -189,3 +189,155 @@ test("saving a Worker after a tab round trip clears its draft and renders the de
   assert.equal(browser.fields("#worker-editor-form").get("script"), submittedScript);
   assert.equal(state.workersSaving, false);
 });
+
+for (const status of [200, 503]) {
+  test(`Worker route request ${status} preserves edits made after returning to the code tab`, async (t) => {
+    const browser = setup(t);
+    Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+      workersScript: "const deployed = 1;", zones: [{ id: "b".repeat(32), name: "example.com" }] });
+    renderWorkersView();
+    browser.fields("#worker-editor-form").set("script", "const firstDraft = 2;");
+    const loading = browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "domain" } } });
+    assert.equal(browser.requests.length, 1);
+    assert.match(browser.requests[0].url, /\/routes\?zoneId=/);
+    await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "code" } } });
+    const latest = `  ${submittedScript}\n// latest unsaved edit  `;
+    browser.fields("#worker-editor-form").set("script", latest);
+
+    browser.requests[0].reply(status === 200 ? { routes: [{ id: "route-1" }] } : { error: "routes unavailable" }, status);
+    await loading;
+    assert.equal(browser.fields("#worker-editor-form").get("script"), latest);
+    assert.equal(state.workersScriptDraft, latest);
+    assert.equal(state.workersRoutesLoading, false);
+    if (status === 503) assert.match(state.workersNotice, /routes unavailable/);
+  });
+
+  test(`Worker route request ${status} also preserves a draft when it completes before returning to code`, async (t) => {
+    const browser = setup(t);
+    Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+      workersScript: "const deployed = 1;", zones: [{ id: "b".repeat(32), name: "example.com" }] });
+    renderWorkersView();
+    browser.fields("#worker-editor-form").set("script", submittedScript);
+    const loading = browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "domain" } } });
+    browser.requests[0].reply(status === 200 ? { routes: [] } : { error: "routes unavailable" }, status);
+    await loading;
+    await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "code" } } });
+    assert.equal(browser.fields("#worker-editor-form").get("script"), submittedScript);
+    assert.equal(state.workersScriptDraft, submittedScript);
+  });
+
+  test(`Worker subdomain request ${status} preserves code edited while the operation is pending`, async (t) => {
+    const browser = setup(t);
+    Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "domain",
+      workersScript: "const deployed = 1;", workersRoutes: [{ id: "route-1" }] });
+    renderWorkersView();
+    const updating = browser.actions.toggleWorkerSubdomain({ currentTarget: { checked: true } });
+    await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "code" } } });
+    browser.fields("#worker-editor-form").set("script", submittedScript);
+    browser.requests[0].reply(status === 200 ? { subdomain: { enabled: true, previewsEnabled: true } }
+      : { error: "subdomain unavailable" }, status);
+    await updating;
+    assert.equal(browser.fields("#worker-editor-form").get("script"), submittedScript);
+    assert.equal(state.workersScriptDraft, submittedScript);
+    assert.equal(state.workersPendingKey, "");
+  });
+
+  test(`Worker list request ${status} preserves code edited while the list is loading`, async (t) => {
+    const browser = setup(t);
+    Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+      workersScript: "const deployed = 1;" });
+    renderWorkersView();
+    browser.fields("#worker-editor-form").set("script", "const firstDraft = 2;");
+    const loading = browser.actions.loadWorkers();
+    assert.equal(browser.fields("#worker-editor-form").get("script"), "const firstDraft = 2;");
+    browser.fields("#worker-editor-form").set("script", "");
+    browser.requests[0].reply(status === 200 ? { workers: { accountId, workers: [{ name: "production-api" }] } }
+      : { error: "workers unavailable" }, status);
+    await loading;
+    assert.equal(browser.fields("#worker-editor-form").get("script"), "");
+    assert.equal(state.workersScriptDraft, "");
+    assert.equal(state.workersLoading, false);
+  });
+
+  test(`Worker domain success and list refresh ${status} preserve successive code edits`, async (t) => {
+    const browser = setup(t);
+    Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "domain",
+      workersScript: "const deployed = 1;", workersRoutes: [{ id: "route-1" }],
+      zones: [{ id: "b".repeat(32), name: "example.com" }] });
+    renderWorkersView();
+    browser.fields("#worker-domain-form").set("hostname", "api.example.com");
+    const updating = browser.actions.submitWorkerDomain(submit);
+    await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "code" } } });
+    browser.fields("#worker-editor-form").set("script", "const firstDraft = 2;");
+    browser.requests[0].reply({ domain: { id: "domain-1", hostname: "api.example.com" } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(browser.requests.length, 2);
+    assert.equal(browser.fields("#worker-editor-form").get("script"), "const firstDraft = 2;");
+    browser.fields("#worker-editor-form").set("script", submittedScript);
+    browser.requests[1].reply(status === 200 ? { workers: { accountId, workers: [{ name: "production-api" }] } }
+      : { error: "workers unavailable" }, status);
+    await updating;
+    assert.equal(browser.fields("#worker-editor-form").get("script"), submittedScript);
+    assert.equal(state.workersScriptDraft, submittedScript);
+    assert.equal(state.workersPendingKey, "");
+  });
+}
+
+test("a failed Worker save preserves edits made after submission", async (t) => {
+  const browser = setup(t);
+  Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+    workersScript: "const deployed = 1;" });
+  renderWorkersView();
+  browser.fields("#worker-editor-form").set("script", "const submitted = 2;");
+  const saving = browser.actions.submitWorkerScript(submit);
+  browser.fields("#worker-editor-form").set("script", submittedScript);
+  browser.requests[0].reply({ error: "deployment unavailable" }, 503);
+  await saving;
+  assert.equal(browser.fields("#worker-editor-form").get("script"), submittedScript);
+  assert.equal(state.workersScriptDraft, submittedScript);
+  assert.equal(state.workersScript, "const deployed = 1;");
+  assert.equal(state.workersSaving, false);
+});
+
+for (const status of [200, 503]) {
+  test(`a saved Worker's follow-up list ${status} preserves a newer Worker's code draft`, async (t) => {
+    const browser = setup(t);
+    Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+      workersScript: "const deployed = 1;" });
+    renderWorkersView();
+    browser.fields("#worker-editor-form").set("script", "const submitted = 2;");
+    const saving = browser.actions.submitWorkerScript(submit);
+    browser.requests[0].reply({ worker: { worker: { name: "production-api" } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    const opening = browser.actions.openEditWorker("another-api");
+    browser.requests[2].reply({ worker: { worker: { name: "another-api" }, script: "const another = 1;" } });
+    await opening;
+    browser.fields("#worker-editor-form").set("script", submittedScript);
+    browser.requests[1].reply(status === 200 ? { workers: { accountId, workers: [{ name: "another-api" }] } }
+      : { error: "workers unavailable" }, status);
+    await saving;
+    assert.equal(state.workersActiveName, "another-api");
+    assert.equal(browser.fields("#worker-editor-form").get("script"), submittedScript);
+    assert.equal(state.workersScriptDraft, submittedScript);
+  });
+
+  test(`a saved Worker's follow-up list ${status} preserves new edits after the deployment is confirmed`, async (t) => {
+    const browser = setup(t);
+    Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+      workersScript: "const deployed = 1;" });
+    renderWorkersView();
+    browser.fields("#worker-editor-form").set("script", "const submitted = 2;");
+    const saving = browser.actions.submitWorkerScript(submit);
+    browser.requests[0].reply({ worker: { worker: { name: "production-api" } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(state.workersScriptDraft, null);
+    assert.equal(browser.fields("#worker-editor-form").get("script"), "const submitted = 2;");
+    browser.fields("#worker-editor-form").set("script", submittedScript);
+    browser.requests[1].reply(status === 200 ? { workers: { accountId, workers: [{ name: "production-api" }] } }
+      : { error: "workers unavailable" }, status);
+    await saving;
+    assert.equal(browser.fields("#worker-editor-form").get("script"), submittedScript);
+    assert.equal(state.workersScriptDraft, submittedScript);
+    assert.equal(state.workersScript, "const submitted = 2;");
+  });
+}

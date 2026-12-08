@@ -99,11 +99,16 @@ const settingDefinitions = [
 const settingsByKey = new Map(settingDefinitions.map((definition) => [definition.key, definition]));
 
 function normalizeSetting(setting = {}, definition) {
+  const apiValue = setting?.value;
+  const validValue = definition.fromApi
+    ? definition.values.has(apiValue)
+    : typeof definition.values.values().next().value === "number"
+      ? Number.isFinite(apiValue)
+      : typeof apiValue === "string";
   if (!setting || typeof setting !== "object" || Array.isArray(setting) ||
-    !Object.hasOwn(setting, "value") || setting.value == null) {
+    !Object.hasOwn(setting, "value") || !validValue) {
     throw new HttpError(502, "Cloudflare SSL/TLS 设置返回格式异常，请稍后重试。");
   }
-  const apiValue = setting.value;
 
   return {
     id: definition.id,

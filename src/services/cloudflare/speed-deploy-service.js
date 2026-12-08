@@ -238,7 +238,13 @@ export class SpeedDeployService {
     let accessRecord, sslSetting, fallbackOrigin, customHostname;
     try {
       if (existingAccess && (!isManagedAccessRecord(existingAccess, config) || existingAccess.proxied !== false)) {
-        rollback.push(["DNS", () => this.dnsRecordsService.updateRecord(zoneId, existingAccess.id, existingAccess)]);
+        rollback.push(["DNS", async () => {
+          const restored = await this.dnsRecordsService.updateRecord(zoneId, existingAccess.id, existingAccess);
+          if (restored.id !== existingAccess.id || restored.proxied !== existingAccess.proxied ||
+              ["type", "name", "content"].some((key) => restored[key].toLowerCase() !== existingAccess[key].toLowerCase())) {
+            throw new HttpError(502, "Cloudflare DNS 记录恢复结果未确认。");
+          }
+        }]);
       }
       if (!existingAccess) {
         rollback.push(["DNS", () => this.removeCreatedAccessDnsRecord(config, accessRecord)]);
@@ -455,8 +461,14 @@ export class SpeedDeployService {
   }
 
   async removeCreatedAccessDnsRecord(config, accessRecord) {
+    const removeRecord = async (recordId) => {
+      const deleted = await this.dnsRecordsService.deleteRecord(config.zoneId, recordId);
+      if (deleted.id !== recordId) {
+        throw new HttpError(502, "Cloudflare DNS 记录删除结果未确认。");
+      }
+    };
     if (accessRecord?.id) {
-      await this.dnsRecordsService.deleteRecord(config.zoneId, accessRecord.id);
+      await removeRecord(accessRecord.id);
       return;
     }
     const records = (await this.dnsRecordsService.listRecords(config.zoneId))
@@ -465,7 +477,7 @@ export class SpeedDeployService {
       throw new HttpError(409, `${config.accessDomain} 的 DNS 已发生变化，无法确认待清理的记录`);
     }
     for (const record of records) {
-      await this.dnsRecordsService.deleteRecord(config.zoneId, record.id);
+      await removeRecord(record.id);
     }
   }
 

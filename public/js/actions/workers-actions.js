@@ -45,6 +45,13 @@ function readForm(formId) {
   return form ? new FormData(form) : new FormData();
 }
 
+function captureWorkerScriptDraft() {
+  const form = document.querySelector("#worker-editor-form");
+  if (form) {
+    state.workersScriptDraft = String(new FormData(form).get("script") ?? "");
+  }
+}
+
 function applyWorkersPayload(payload = {}) {
   state.workersAccountId = payload.accountId || state.workersAccountId;
   state.workersAccounts = payload.accounts || state.workersAccounts;
@@ -194,6 +201,9 @@ export function createWorkersActions({ renderApp }) {
       }
     } catch (error) {
       if (isCurrent()) {
+        if (saving && state.workersActiveTab === "code") {
+          captureWorkerScriptDraft();
+        }
         setNotice(error.message);
       }
     } finally {
@@ -204,6 +214,9 @@ export function createWorkersActions({ renderApp }) {
         } else if (!saving && pendingOwner === owner) {
           pendingOwner = null;
           state.workersPendingKey = "";
+        }
+        if (!saving && state.workersActiveTab === "code") {
+          captureWorkerScriptDraft();
         }
         renderApp();
       }
@@ -220,7 +233,7 @@ export function createWorkersActions({ renderApp }) {
     }
   }
 
-  async function loadWorkers({ noticeIdentity = null, noticeCurrent = () => true } = {}) {
+  async function loadWorkers({ noticeIdentity = null, noticeCurrent = () => true, preserveScriptDraft = true } = {}) {
     const identity = captureAccountIdentity();
     const noticeOwner = noticeIdentity || captureModalIdentity();
     const generation = ++listGeneration;
@@ -228,9 +241,14 @@ export function createWorkersActions({ renderApp }) {
     const isCurrent = () => generation === listGeneration && isSessionCurrent(identity) &&
       selectionAccountId === activeAccountId();
     const canSetNotice = () => isModalCurrent(noticeOwner) && noticeCurrent();
+    const canPreserveScriptDraft = () => state.workersModal === "edit" && state.workersActiveTab === "code" &&
+      (preserveScriptDraft || !isModalCurrent(noticeOwner));
     state.workersLoading = true;
     if (canSetNotice()) {
       state.workersNotice = "";
+    }
+    if (canPreserveScriptDraft()) {
+      captureWorkerScriptDraft();
     }
     renderApp();
 
@@ -247,6 +265,13 @@ export function createWorkersActions({ renderApp }) {
     } finally {
       if (isCurrent()) {
         state.workersLoading = false;
+        if (state.workersModal === "edit" && state.workersActiveTab === "code") {
+          captureWorkerScriptDraft();
+          // 保存后的列表刷新只保留新输入，未继续编辑时维持草稿已清空状态。
+          if (!preserveScriptDraft && isModalCurrent(noticeOwner) && state.workersScriptDraft === state.workersScript) {
+            state.workersScriptDraft = null;
+          }
+        }
         renderApp();
       }
     }
@@ -375,10 +400,7 @@ export function createWorkersActions({ renderApp }) {
   async function changeWorkerTab(event) {
     const tab = String(event.currentTarget.dataset.workerTab || "code");
     if (state.workersActiveTab === "code" && tab !== "code") {
-      const form = document.querySelector("#worker-editor-form");
-      if (form) {
-        state.workersScriptDraft = String(new FormData(form).get("script") ?? "");
-      }
+      captureWorkerScriptDraft();
     }
     state.workersActiveTab = tab;
     renderApp();
@@ -408,7 +430,7 @@ export function createWorkersActions({ renderApp }) {
       async apply(payload, identity, isCurrent) {
         state.workersScriptDraft = null;
         state.workersScript = script;
-        await loadWorkers({ noticeIdentity: identity, noticeCurrent: isCurrent });
+        await loadWorkers({ noticeIdentity: identity, noticeCurrent: isCurrent, preserveScriptDraft: false });
         if (isCurrent()) {
           setNotice(`Worker "${payload.worker?.name || identity.workerName}" 已保存并部署`);
         }
@@ -468,6 +490,9 @@ export function createWorkersActions({ renderApp }) {
       if (isCurrent()) {
         state.workersRoutesLoading = false;
         if (render) {
+          if (state.workersActiveTab === "code") {
+            captureWorkerScriptDraft();
+          }
           renderApp();
         }
       }

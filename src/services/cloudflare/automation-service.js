@@ -19,11 +19,19 @@ function normalizeZone(zone = {}) {
 }
 
 function normalizeSetting(setting, definition) {
+  const value = setting?.value;
+  const validValue = definition.id === "minify"
+    ? value && typeof value === "object" && !Array.isArray(value) &&
+      ["html", "css", "js"].every((key) => value[key] === "on" || value[key] === "off")
+    : definition.fromApi
+      ? definition.values.has(value)
+      : typeof definition.values.values().next().value === "number"
+        ? Number.isFinite(value)
+        : typeof value === "string";
   if (!setting || typeof setting !== "object" || Array.isArray(setting) ||
-    !Object.hasOwn(setting, "value") || setting.value == null) {
+    !Object.hasOwn(setting, "value") || !validValue) {
     throw new HttpError(502, "Cloudflare 自动优化设置返回格式异常，请稍后重试。");
   }
-  const value = setting.value;
 
   return {
     id: definition.id,
