@@ -494,11 +494,16 @@ export class SpeedDeployService {
         value: "strict",
       }
     );
+    const result = payload.result;
+    if (!result || typeof result !== "object" || Array.isArray(result) || result.value !== "strict" ||
+        (Object.hasOwn(result, "id") && typeof result.id !== "string")) {
+      throw new HttpError(502, "Cloudflare SSL 写入结果未确认，请重新读取后重试。");
+    }
 
     return {
-      id: payload.result?.id || "ssl",
-      value: payload.result?.value || "strict",
-      editable: payload.result?.editable !== false,
+      id: result.id || "ssl",
+      value: result.value,
+      editable: result.editable !== false,
     };
   }
 
@@ -525,10 +530,14 @@ export class SpeedDeployService {
         origin: config.fallbackOrigin,
       }
     );
+    const result = payload.result;
+    if (!result || typeof result !== "object" || Array.isArray(result) || result.origin !== config.fallbackOrigin) {
+      throw new HttpError(502, "Cloudflare SaaS 回退源写入结果未确认，请重新读取后重试。");
+    }
 
     return {
-      origin: payload.result?.origin || config.fallbackOrigin,
-      status: payload.result?.status || "configured",
+      origin: result.origin,
+      status: result.status || "configured",
     };
   }
 

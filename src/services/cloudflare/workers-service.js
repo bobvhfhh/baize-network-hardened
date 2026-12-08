@@ -831,10 +831,14 @@ export class WorkersService {
         formData,
         { sensitive: true }
       );
+      const worker = normalizeWorker(payload.result);
+      if (worker.id !== workerName) {
+        throw new HttpError(502, "Cloudflare Worker 上传结果与请求不一致，请重新读取后重试。");
+      }
 
       return {
         accountId: resolved.accountId,
-        worker: normalizeWorker(payload.result || { id: workerName }),
+        worker,
       };
     });
   }
@@ -921,8 +925,12 @@ export class WorkersService {
         { name, text, type: "secret_text" },
         { sensitive: true }
       );
+      const secret = normalizeSecret(payload.result);
+      if (secret.name !== name) {
+        throw new HttpError(502, "Cloudflare Worker Secret 写入结果与请求不一致，请重新读取后重试。");
+      }
 
-      return normalizeSecret(payload.result || { name });
+      return secret;
     });
   }
 
@@ -1032,10 +1040,16 @@ export class WorkersService {
       `accounts/${resolved.accountId}/workers/scripts/${workerName}/subdomain`,
       body
     );
+    const result = payload.result;
+    if (!result || typeof result !== "object" || Array.isArray(result) ||
+        typeof result.enabled !== "boolean" || result.enabled !== body.enabled ||
+        (Object.hasOwn(result, "previews_enabled") && result.previews_enabled !== body.previews_enabled)) {
+      throw new HttpError(502, "Cloudflare Worker 子域写入结果未确认，请重新读取后重试。");
+    }
 
     return {
       accountId: resolved.accountId,
-      subdomain: normalizeSubdomainStatus(payload.result || body),
+      subdomain: normalizeSubdomainStatus(result),
     };
   }
 

@@ -15,7 +15,7 @@ const originalHostname = { id: "hostname-1", hostname: input.accessDomain, statu
   ssl: { method: "txt", type: "dv", settings: { min_tls_version: "1.3", http2: "on" },
     status: "active", validation_records: [{ status: "approved" }] } };
 const originalDns = { id: dnsId, type: "CNAME", name: input.accessDomain, content: "previous.example.net",
-  ttl: 300, proxied: true, comment: "existing record" };
+  ttl: 300, priority: 0, proxied: true, comment: "existing record" };
 
 function fixture({ existingHostname = false, existingAccess = false, malformedAt = "",
   malformedResult = {}, emptyFallback = false, denyFallback = false, cleanupFailure = "", omitDnsComment = false,
@@ -48,14 +48,18 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
       const endpoint = path.slice(`zones/${zoneId}`.length);
       if (method === "GET" && !endpoint) return ok({ name: input.zoneName });
       if (endpoint === "/settings/ssl") {
-        if (method === "PATCH") stored.ssl = body.value;
-        else assert.equal(method, "GET");
+        if (method === "PATCH") {
+          stored.ssl = body.value;
+          return confirm("ssl", { id: "ssl", value: stored.ssl, editable: true });
+        }
+        assert.equal(method, "GET");
         return ok({ id: "ssl", value: stored.ssl, editable: true });
       }
       if (endpoint === "/custom_hostnames/fallback_origin") {
         if (method === "PUT") {
           if (denyFallback) return fail("fallback denied");
           stored.fallback = body.origin;
+          return confirm("fallback", { origin: stored.fallback, status: "active" });
         } else if (method === "DELETE") {
           if (!stored.fallback) return fail("fallback not found", 404);
           stored.fallback = "";
@@ -127,6 +131,68 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
     writes: () => requests.filter(({ method }) => method !== "GET"),
     service: new SpeedDeployService({ cloudflareClient: client, dnsRecordsService: new DnsRecordsService({ cloudflareClient: client }) }) };
 }
+
+for (const [kind, responses] of [
+  ["ssl", [
+    ["missing result", "missing"], ["null result", null], ["empty object", {}],
+    ["array", []], ["primitive", "strict"], ["wrong value", { id: "ssl", value: "full" }],
+    ["numeric ID", { id: 123, value: "strict" }], ["null ID", { id: null, value: "strict" }],
+  ]],
+  ["fallback", [
+    ["missing result", "missing"], ["null result", null], ["empty object", {}],
+    ["array", []], ["primitive", input.fallbackOrigin],
+    ["wrong origin", { origin: "other.example.com" }], ["non-string origin", { origin: 123 }],
+  ]],
+]) {
+  for (const [label, malformedResult] of responses) {
+    test(`unconfirmed ${kind} write restores existing deployment and stops hostname writes: ${label}`, async () => {
+      const api = fixture({ existingAccess: true, existingHostname: true, malformedAt: kind, malformedResult });
+      await assert.rejects(api.service.deploy(zoneId, input), (error) => {
+        assert.equal(error.statusCode, 502);
+        assert.match(error.message, /重新读取/);
+        return true;
+      });
+      assert.deepEqual(api.stored, api.before);
+      assert.equal(api.writes().some(({ path }) => path.endsWith("/custom_hostnames") || path.endsWith("/hostname-1")), false);
+      assert.deepEqual(api.writes().filter(({ path }) => path.endsWith("/settings/ssl")).map(({ body }) => body),
+        [{ value: "strict" }, { value: "full" }]);
+      assert.deepEqual(api.writes().filter(({ path }) => path.endsWith("/fallback_origin")).map(({ body }) => body),
+        kind === "fallback" ? [{ origin: input.fallbackOrigin }, { origin: "previous-fallback.example.com" }] : []);
+    });
+  }
+
+  test(`missing ${kind} confirmation removes new DNS and restores an initially empty fallback`, async () => {
+    const api = fixture({ emptyFallback: true, malformedAt: kind, malformedResult: "missing" });
+    await assert.rejects(api.service.deploy(zoneId, input), { statusCode: 502 });
+    assert.deepEqual(api.stored, api.before);
+    assert.equal(api.writes().some(({ path }) => path.endsWith("/custom_hostnames")), false);
+    assert.equal(api.writes().some(({ method, path }) => method === "DELETE" && path.endsWith(`/dns_records/${dnsId}`)), true);
+    assert.equal(api.writes().some(({ method, path }) => method === "DELETE" && path.endsWith("/fallback_origin")), kind === "fallback");
+  });
+}
+
+test("confirmed SSL and fallback writes complete deployment with normalized upstream values", async () => {
+  const api = fixture();
+  const result = await api.service.deploy(zoneId, input);
+  assert.deepEqual(result.sslSetting, { id: "ssl", value: "strict", editable: true });
+  assert.deepEqual(result.fallbackOrigin, { origin: input.fallbackOrigin, status: "active" });
+  assert.equal(result.customHostname.hostname, input.accessDomain);
+  assert.equal(api.stored.ssl, "strict");
+  assert.equal(api.stored.fallback, input.fallbackOrigin);
+  assert.equal(api.stored.hostnames.size, 1);
+});
+
+test("confirmed SSL without an optional ID retains normalization and editability", async () => {
+  const api = fixture({ malformedAt: "ssl", malformedResult: { value: "strict", editable: false } });
+  const result = await api.service.deploy(zoneId, input);
+  assert.deepEqual(result.sslSetting, { id: "ssl", value: "strict", editable: false });
+});
+
+test("confirmed fallback without an optional status retains normalization", async () => {
+  const api = fixture({ malformedAt: "fallback", malformedResult: { origin: input.fallbackOrigin } });
+  const result = await api.service.deploy(zoneId, input);
+  assert.deepEqual(result.fallbackOrigin, { origin: input.fallbackOrigin, status: "configured" });
+});
 
 test("empty fallback plus a rejected PUT does not report failed restoration for DELETE 404", async () => {
   const api = fixture({ emptyFallback: true, denyFallback: true });

@@ -137,3 +137,55 @@ test("loading a Worker template replaces an earlier failed creation draft", asyn
   },
 };`);
 });
+
+for (const draft of [`  ${submittedScript}\n// unsaved trailing spaces  `, ""]) {
+  test(`Worker tab round trip preserves an unsubmitted ${draft ? "whitespace-sensitive" : "empty"} code draft`, async (t) => {
+    const browser = setup(t);
+    Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+      workersScript: "const deployed = 1;", workersRoutes: [{ id: "route-1" }] });
+    renderWorkersView();
+    browser.fields("#worker-editor-form").set("script", draft);
+
+    await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "domain" } } });
+    assert.equal(browser.fields("#worker-editor-form"), undefined);
+    assert.equal(state.workersScriptDraft, draft);
+    await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "domain" } } });
+    assert.equal(state.workersScriptDraft, draft);
+    await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "code" } } });
+    assert.equal(browser.fields("#worker-editor-form").get("script"), draft);
+    assert.equal(browser.requests.length, 0);
+  });
+}
+
+test("Worker tab changes preserve a stored draft when the editor form is absent", async (t) => {
+  const browser = setup(t);
+  Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+    workersLoadingDetail: true, workersScriptDraft: submittedScript, workersRoutes: [{ id: "route-1" }] });
+  renderWorkersView();
+  assert.equal(browser.fields("#worker-editor-form"), undefined);
+  await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "domain" } } });
+  await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "code" } } });
+  assert.equal(state.workersScriptDraft, submittedScript);
+});
+
+test("saving a Worker after a tab round trip clears its draft and renders the deployed code", async (t) => {
+  const browser = setup(t);
+  Object.assign(state, { workersModal: "edit", workersActiveName: "production-api", workersActiveTab: "code",
+    workersScript: "const deployed = 1;", workersRoutes: [{ id: "route-1" }] });
+  renderWorkersView();
+  browser.fields("#worker-editor-form").set("script", submittedScript);
+  await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "domain" } } });
+  await browser.actions.changeWorkerTab({ currentTarget: { dataset: { workerTab: "code" } } });
+
+  const saving = browser.actions.submitWorkerScript(submit);
+  const submitted = JSON.parse(browser.requests[0].options.body);
+  browser.requests[0].reply({ worker: { worker: { name: "production-api" } } });
+  await new Promise((resolve) => setImmediate(resolve));
+  browser.requests[1].reply({ workers: { accountId, accounts: [{ id: accountId }], workers: [{ name: "production-api" }] } });
+  await saving;
+  assert.deepEqual(submitted, { accountId, script: submittedScript });
+  assert.equal(state.workersScriptDraft, null);
+  assert.equal(state.workersScript, submittedScript);
+  assert.equal(browser.fields("#worker-editor-form").get("script"), submittedScript);
+  assert.equal(state.workersSaving, false);
+});

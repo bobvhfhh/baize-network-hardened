@@ -374,6 +374,12 @@ export function createWorkersActions({ renderApp }) {
 
   async function changeWorkerTab(event) {
     const tab = String(event.currentTarget.dataset.workerTab || "code");
+    if (state.workersActiveTab === "code" && tab !== "code") {
+      const form = document.querySelector("#worker-editor-form");
+      if (form) {
+        state.workersScriptDraft = String(new FormData(form).get("script") ?? "");
+      }
+    }
     state.workersActiveTab = tab;
     renderApp();
 
