@@ -6,18 +6,18 @@
 
 | 编号 | 范围 | 关键入口 | 已覆盖轮次 |
 | --- | --- | --- | --- |
-| C1 | 启动、配置与依赖组装 | `src/server.js`、`src/app.js`、`src/bootstrap.js`、`src/config/*` | 第 1 轮 |
+| C1 | 启动、配置与依赖组装 | `src/server.js`、`src/app.js`、`src/bootstrap.js`、`src/config/*` | 第 1 轮；第 13 轮复核（规则队列组装） |
 | C2 | HTTP 路由、请求体、来源、CSRF、静态文件与错误响应 | `src/routes/api-routes.js`、`src/lib/*`、`src/middleware/static-files.js` | 第 1 轮初查；第 2 轮复核 |
 | C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核 |
 | C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核 |
 | C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核 |
 | C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认） |
 | C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复） |
-| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列） |
+| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列）；第 13 轮复核（防火墙/页面规则跨服务队列） |
 | C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验）；第 10 轮复核（写入结果确认） |
-| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认） |
-| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列） |
-| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认） |
+| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认）；第 13 轮复核（跨服务队列与 Ruleset 入口创建） |
+| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列）；第 13 轮复核（跨服务队列） |
+| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认）；第 13 轮复核（确认与补偿链路；并发线索留第 14 轮） |
 | C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘） |
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
 | C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核 |
@@ -385,6 +385,36 @@ Claude 复核实际 diff（9 个文件，+649/−94）：共享队列在操作�
 
 本轮发现并修复 2 类产品问题，连续无新问题的复查计数再次重新开始：第 13 轮为整体复查第 1 轮（重新计数），第 14 轮为整体复查第 2 轮（最终复查）。
 
+## 第 13 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。对照 C1–C18 与前十二轮记录，重点复核跨服务写入并发、自动优化与常规规则服务的隔离、WAF Ruleset 入口创建以及写入确认链路。本轮发现并修复 3 类新的可验证问题。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R13-01 自动优化与常规防火墙写入交错 | 自动优化只持有自身规则键锁，`FirewallRulesService` 的 create/update/delete 没有共享队列。挂起的首个 POST/PATCH 之后常规写入仍会发出；反向顺序下 toggle 可读取尚未完成的旧状态，早期写入完成后可覆盖后发操作。 | `bootstrap.js` 创建并注入同一个 `ZoneRuleMutationQueue`：常规防火墙写入按小写 Zone 独占执行，覆盖资源读取、写入确认与最终状态读取；自动优化以共享模式进入同一队列，原有规则键锁继续保证同规则串行，后发操作等待前序操作完成。 |
+| R13-02 自动优化与常规页面规则写入交错 | 页面规则 toggle 的私有锁与 `PageRulesService` 的记录锁彼此独立；挂起自动优化写入后，常规更新/删除可越过；反向顺序下 toggle 可读取旧列表或已在删除中的规则。 | 页面规则按 Zone 共享同一队列：常规 create/update/delete 独占执行，自动优化共享进入；原有页面规则记录锁保留，更新保持既有 actions/targets 等字段。 |
+| R13-03 WAF 缺少阶段入口时并发创建冲突 | `createRulesetRule` 先查入口、404 后创建，读写整体没有队列。冻结第一次“入口不存在”的读取快照时，第二次请求先创建入口；第一次继续创建会撞入口冲突。 | 同 Zone 的 Ruleset create/update/delete 使用 `ruleset:<zone>` 独占队列；首次创建持锁覆盖入口读取、写入确认与入口复查，后续创建重读现有入口再追加规则，更新/删除等待创建完成。 |
+
+待下轮核实项：`SpeedDeployService` 仍使用自身的 Zone 队列，SSL 正向写入与失败补偿未经过 `ZoneSettingsMutationQueue`。下一轮应挂起加速部署写入，在期间提交普通 SSL 设置并触发部署失败，确认后发已确认值是否被旧快照补偿覆盖。本轮只有代码线索，未复现，未列入已确认问题。
+
+### 第 13 轮审查结论
+
+Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小写键隔离；独占操作在并发操作清空后才执行；等待中的独占写入会阻止后提交的共享操作越过，避免常规写入持续排不到；操作成功、上游拒绝或确认失败均释放队列；bootstrap 只创建一个实例并注入 `FirewallRulesService`、`PageRulesService` 和 `AutomationService`；防火墙/页面规则常规写入持独占锁，自动优化以共享模式进入，WAF 首次创建的入口读取与写入确认整体在锁内。未发现阻塞问题。独立运行 `npm run check`（退出码 0）、新增 24 项与原有自动优化并发 9 项共 33/33、`git diff --check`（退出码 0）均通过；全量 `npm test` 1377 项，1369 通过、8 失败，失败均为既有 Windows 类别（4 项 Unix 路径/权限断言、4 项 SQLite EBUSY），未出现在本轮修改的测试中。Codex 另跑 14 文件 238/238、17 文件 327/327 通过；旧实现对照 24 项中 22 项失败、2 项跨 Zone 对照通过，复现与修复证据完整。
+
+第 13 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 第 13 轮专项 | 新增 24 项 + 原自动优化并发 9 项，33/33 通过（Claude 复跑确认）；旧实现对照 24 项中 22 项失败、2 项跨 Zone 对照通过。 |
+| 相关专项 | Codex 14 文件 238/238、17 文件 327/327 通过。 |
+| `npm test`（Windows 原生） | Claude 复跑 1377 项，1369 通过、8 失败、0 跳过；失败为 4 项 Unix 路径/权限断言、4 项 SQLite EBUSY，均为既有环境类别。 |
+| `git diff --check` | 通过，退出码 0。 |
+| 工作区保全 | 复现与验证记录保存在 `artifacts/audit/`（`round13-*`）；审计文档未被 Codex 修改。 |
+| 提交与推送 | 代码提交 `5b0b9f6` 已推送 `origin/main`；远端 SHA 直接核实与本地一致。 |
+
+本轮发现并修复 3 类新的可验证问题，连续无新问题的复查计数再次重新开始：第 14 轮为整体复查第 1 轮（重新计数），第 15 轮为整体复查第 2 轮（最终复查）。
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
@@ -399,6 +429,7 @@ Claude 复核实际 diff（9 个文件，+649/−94）：共享队列在操作�
 - 第 10 轮专项回归：12 文件 281/281；相关 15 文件 399/399（Claude 复核）。
 - 第 11 轮专项回归：15 文件 316/316；相关 21 文件 424/424；端口/环境/认证 3 文件 72/72（Claude 复核）。
 - 第 12 轮专项回归：Codex 新增与相关 269/269；Claude 复跑新增 3 文件 15/15；跨服务队列 3/3（修复前 2 项失败）。
+- 第 13 轮专项回归：新增跨服务 24 项 + 原自动优化并发 9 项，33/33（Claude 复核）；旧实现对照 24 项中 22 项失败、2 项跨 Zone 对照通过；Codex 相关 14 文件 238/238、17 文件 327/327。
 - 第 3 轮 Windows 全量：884 项，873 通过、11 项环境相关失败。
 - 第 4 轮 Windows 全量：977 项，964 通过、13 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
 - 第 5 轮 Windows 全量：982 项，974 通过、8 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
@@ -409,8 +440,9 @@ Claude 复核实际 diff（9 个文件，+649/−94）：共享队列在操作�
 - 第 10 轮 Windows 全量：1315 项，Claude 复跑 1307 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；Codex 另一次运行 1304 通过、11 失败，差异为临时目录清理竞态；完整回归需在 Linux Node.js 24 环境复核。
 - 第 11 轮 Windows 全量：1338 项，Claude 复跑 1327 通过、11 项环境相关失败（4 项路径/权限、4 项 EBUSY、2 项 ENOTEMPTY、1 项父测试汇总）；未出现 `bad port`；完整回归需在 Linux Node.js 24 环境复核。
 - 第 12 轮 Windows 全量：1353 项，Claude 复跑 1345 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；Codex 最终复跑同为 1345/8，串行诊断另有 2 项 ENOTEMPTY；完整回归需在 Linux Node.js 24 环境复核。
+- 第 13 轮 Windows 全量：1377 项，Claude 复跑 1369 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；完整回归需在 Linux Node.js 24 环境复核。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最新提交与推送：第 12 轮代码提交 `1d70e4b` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
+- 最新提交与推送：第 13 轮代码提交 `5b0b9f6` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
 
 ## 环境限制
 
