@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -35,10 +36,7 @@ async function withStore(callback) {
 }
 
 async function listen(server) {
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
+  await listenOnFetchSafePort(server);
 
   return `http://127.0.0.1:${server.address().port}`;
 }

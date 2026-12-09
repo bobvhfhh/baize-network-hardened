@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
@@ -18,12 +19,9 @@ import {
 
 const testTotpSecret = generateTotpSecret();
 
-function listen(server, port = 0) {
-  server.listen(port, "127.0.0.1");
-  return once(server, "listening").then(() => {
-    const address = server.address();
-    return `http://127.0.0.1:${address.port}`;
-  });
+async function listen(server) {
+  const port = await listenOnFetchSafePort(server);
+  return `http://127.0.0.1:${port}`;
 }
 
 async function waitForHttp(url) {

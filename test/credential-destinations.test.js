@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -101,7 +102,7 @@ test("sensitive writes keep upstream error status and hide the echoed body in re
         status: worker ? 403 : settings ? 422 : source ? 400 : tunnel ? 409 : 200,
       });
     };
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await listenOnFetchSafePort(server);
     const origin = `http://127.0.0.1:${server.address().port}`;
     for (const [path, method, body, status] of [
       ["/api/workers/demo/secrets", "PUT", { accountId: cfId, name: "SAMPLE", text: marker }, 403],

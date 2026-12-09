@@ -92,6 +92,7 @@ export function createContainer(config) {
   const speedDeployService = new SpeedDeployService({
     cloudflareClient,
     dnsRecordsService,
+    zoneSettingsMutationQueue,
   });
   const sslSettingsService = new SslSettingsService({
     cloudflareClient,

@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -64,7 +65,7 @@ async function startPanel(t) {
     return Response.json({ success: true, result: [] });
   };
 
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenOnFetchSafePort(server);
   const origin = `http://127.0.0.1:${server.address().port}`;
   config.server.publicOrigin = origin;
   const cookie = `cf_panel_session=${session.id}`;

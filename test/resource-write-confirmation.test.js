@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -65,7 +66,7 @@ test("KV, R2 and Tunnel write errors keep private content out of HTTP responses 
     });
     const headers = { "content-type": "application/json", cookie: `cf_panel_session=${session.id}`,
       "x-csrf-token": session.csrfToken };
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await listenOnFetchSafePort(server);
     const origin = `http://127.0.0.1:${server.address().port}`;
 
     for (const operation of operations) {

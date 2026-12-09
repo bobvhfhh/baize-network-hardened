@@ -1,5 +1,5 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -50,8 +50,7 @@ async function startPanel(t, { configured = false } = {}) {
     });
   }
 
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  await listenOnFetchSafePort(server);
   const origin = `http://127.0.0.1:${server.address().port}`;
   config.server.publicOrigin = origin;
 

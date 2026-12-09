@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
@@ -16,7 +17,7 @@ async function startPanel(t) {
     await new Promise((resolve) => server.close(resolve));
     container.sqliteStore.close();
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenOnFetchSafePort(server);
   return `http://127.0.0.1:${server.address().port}`;
 }
 

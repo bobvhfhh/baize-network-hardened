@@ -37,9 +37,9 @@ test("createConfig keeps sensitive account material out of environment parsing",
   });
 
   assert.equal(config.server.port, 3100);
-  assert.equal(config.database.path, "/var/lib/network/panel.sqlite");
-  assert.equal(config.database.secretPath, "/var/lib/network/secret.key");
-  assert.equal(config.security.setupTokenPath, "/var/lib/network/setup-token.txt");
+  assert.equal(config.database.path, join("/var/lib/network", "panel.sqlite"));
+  assert.equal(config.database.secretPath, join("/var/lib/network", "secret.key"));
+  assert.equal(config.security.setupTokenPath, join("/var/lib/network", "setup-token.txt"));
   assert.equal(Object.hasOwn(config, "auth"), false);
   assert.equal(Object.hasOwn(config.cloudflare, "accounts"), false);
   assert.equal(Object.hasOwn(config.cloudflare, "email"), false);
@@ -143,7 +143,9 @@ test("SetupGuardService persists generated setup token and removes it after setu
   try {
     assert.equal(service.persistForInitialSetup(), true);
     assert.equal((await readFile(tokenPath, "utf8")).trim(), service.token);
-    assert.equal((await stat(tokenPath)).mode & 0o777, 0o600);
+    if (process.platform !== "win32") {
+      assert.equal((await stat(tokenPath)).mode & 0o777, 0o600);
+    }
     assert.equal(service.cleanupInitialSetupToken(), true);
     await assert.rejects(readFile(tokenPath, "utf8"), /ENOENT/);
   } finally {
@@ -159,10 +161,14 @@ test("SetupGuardService restricts existing token files before replacing their co
   try {
     await writeFile(tokenPath, "previous-setup-token\n");
     await chmod(tokenPath, 0o644);
-    assert.equal((await stat(tokenPath)).mode & 0o777, 0o644);
+    if (process.platform !== "win32") {
+      assert.equal((await stat(tokenPath)).mode & 0o777, 0o644);
+    }
 
     assert.equal(service.persistForInitialSetup(), true);
-    assert.equal((await stat(tokenPath)).mode & 0o777, 0o600);
+    if (process.platform !== "win32") {
+      assert.equal((await stat(tokenPath)).mode & 0o777, 0o600);
+    }
     assert.equal((await readFile(tokenPath, "utf8")).trim(), service.token);
 
     const configured = new SetupGuardService({ token: "configured-setup-token", tokenPath });

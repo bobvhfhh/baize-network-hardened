@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
@@ -159,10 +160,7 @@ test("a rejected upstream deletion reaches the browser API as a rejected request
     workersController: new WorkersController({ workersService }),
   });
   const server = createServer(app);
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
+  await listenOnFetchSafePort(server);
   const origin = `http://127.0.0.1:${server.address().port}`;
   const originalFetch = global.fetch;
   let observedStatus;

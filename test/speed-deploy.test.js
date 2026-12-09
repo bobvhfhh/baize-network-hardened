@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -7,12 +8,9 @@ import assert from "node:assert/strict";
 import { allocatePanelPort, preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
 import { SpeedDeployService } from "../src/services/cloudflare/speed-deploy-service.js";
 
-function listen(server, port = 0) {
-  server.listen(port, "127.0.0.1");
-  return once(server, "listening").then(() => {
-    const address = server.address();
-    return `http://127.0.0.1:${address.port}`;
-  });
+async function listen(server) {
+  const port = await listenOnFetchSafePort(server);
+  return `http://127.0.0.1:${port}`;
 }
 
 async function waitForHttp(url) {
@@ -449,13 +447,14 @@ test("preserves user fallback DNS while updating an existing custom hostname", a
         ["GET", `/zones/${zoneId}/custom_hostnames`],
         ["GET", `/zones/${zoneId}/settings/ssl`],
         ["GET", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
+        ["GET", `/zones/${zoneId}/dns_records`],
         ["PATCH", `/zones/${zoneId}/dns_records/${"2".repeat(32)}`],
         ["PATCH", `/zones/${zoneId}/settings/ssl`],
         ["PUT", `/zones/${zoneId}/custom_hostnames/fallback_origin`],
         ["PATCH", `/zones/${zoneId}/custom_hostnames/${customHostnameId}`],
       ]
     );
-    assert.deepEqual(cloudflareMock.requests[5].body, {
+    assert.deepEqual(cloudflareMock.requests[6].body, {
       type: "CNAME",
       name: "cdn.alpha.example",
       content: "saas.sin.fan",
@@ -468,7 +467,7 @@ test("preserves user fallback DNS while updating an existing custom hostname", a
       cloudflareMock.requests.some((request) => request.path.endsWith(`/dns_records/${fallbackRecordId}`)),
       false
     );
-    assert.deepEqual(cloudflareMock.requests[8].body, {
+    assert.deepEqual(cloudflareMock.requests[9].body, {
       custom_origin_server: "origin.alpha.example",
       ssl: {
         method: "http",

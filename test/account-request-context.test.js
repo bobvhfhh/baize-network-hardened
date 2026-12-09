@@ -1,3 +1,4 @@
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -41,7 +42,7 @@ async function panel(t) {
     container.sqliteStore.close();
     await rm(dataDir, { recursive: true, force: true });
   });
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  await listenOnFetchSafePort(server);
   const origin = `http://127.0.0.1:${server.address().port}`;
   config.server.publicOrigin = origin;
   async function request(pathname, { method = "GET", accountId, body, cookie = session.id, csrfToken = session.csrfToken } = {}) {

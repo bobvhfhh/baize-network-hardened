@@ -2,8 +2,10 @@ import { isDeepStrictEqual } from "node:util";
 
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
+import { speedDeployManagedComment } from "./dns-records-service.js";
+import { ZoneSettingsMutationQueue } from "./zone-settings-mutation-queue.js";
 
-const accessDomainComment = "一键加速优选域名";
+const accessDomainComment = speedDeployManagedComment;
 const defaultTlsVersion = "1.2";
 const sourceRecordTypes = new Set(["A", "AAAA", "CNAME"]);
 
@@ -193,25 +195,14 @@ function confirmCustomHostname(result, config, hostnameId) {
 }
 
 export class SpeedDeployService {
-  constructor({ cloudflareClient, dnsRecordsService }) {
+  constructor({ cloudflareClient, dnsRecordsService, zoneSettingsMutationQueue }) {
     this.cloudflareClient = cloudflareClient;
     this.dnsRecordsService = dnsRecordsService;
-    this.zoneMutationLocks = new Map();
+    this.zoneSettingsMutationQueue = zoneSettingsMutationQueue || new ZoneSettingsMutationQueue();
   }
 
   async withZoneMutation(zoneId, operation) {
-    const key = zoneId.toLowerCase();
-    const previous = this.zoneMutationLocks.get(key);
-    let release;
-    const current = new Promise((resolve) => { release = resolve; });
-    this.zoneMutationLocks.set(key, current);
-    if (previous) await previous;
-    try {
-      return await operation();
-    } finally {
-      release();
-      if (this.zoneMutationLocks.get(key) === current) this.zoneMutationLocks.delete(key);
-    }
+    return this.zoneSettingsMutationQueue.run(zoneId, operation);
   }
 
   async deploy(zoneId, input) {
@@ -260,7 +251,17 @@ export class SpeedDeployService {
     try {
       if (existingAccess && (!isManagedAccessRecord(existingAccess, config) || existingAccess.proxied !== false)) {
         rollback.push(["DNS", async () => {
-          const restored = await this.dnsRecordsService.updateRecord(zoneId, existingAccess.id, existingAccess);
+          const restored = await this.dnsRecordsService.updateRecord(zoneId, existingAccess.id, existingAccess, {
+            expectedRecord: {
+              type: "CNAME",
+              name: config.accessDomain,
+              content: config.optimizedDomain,
+              ttl: 1,
+              proxied: false,
+              comment: accessDomainComment,
+            },
+            unchangedRecord: existingAccess,
+          });
           if (restored.id !== existingAccess.id || restored.proxied !== existingAccess.proxied ||
               restored.ttl !== existingAccess.ttl || restored.comment !== existingAccess.comment ||
               ["type", "name", "content"].some((key) => restored[key].toLowerCase() !== existingAccess[key].toLowerCase())) {
@@ -475,7 +476,19 @@ export class SpeedDeployService {
       const updated = await this.dnsRecordsService.updateRecord(
         config.zoneId,
         record.id,
-        recordBody
+        recordBody,
+        {
+          expectedRecord: {
+            type: record.type,
+            name: record.name,
+            content: record.content,
+            ttl: record.ttl,
+            priority: record.priority,
+            proxied: record.proxied,
+            comment: record.comment,
+            tags: record.tags,
+          },
+        }
       );
       return confirmAccessDnsRecord(updated, config, record.id);
     }
@@ -486,7 +499,10 @@ export class SpeedDeployService {
 
   async removeCreatedAccessDnsRecord(config, accessRecord) {
     const removeRecord = async (recordId) => {
-      const deleted = await this.dnsRecordsService.deleteRecord(config.zoneId, recordId);
+      const deleted = await this.dnsRecordsService.deleteRecord(config.zoneId, recordId, { expectedRecord: {
+        type: "CNAME", name: config.accessDomain, content: config.optimizedDomain,
+        ttl: 1, proxied: false, comment: accessDomainComment, tags: accessRecord?.tags || [],
+      } });
       if (deleted.id !== recordId) {
         throw new HttpError(502, "Cloudflare DNS 记录删除结果未确认。");
       }

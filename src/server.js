@@ -51,33 +51,51 @@ export function startServer({ config = createConfig(), logger = console } = {}) 
     throw new Error("PUBLIC_ORIGIN must be a valid HTTP or HTTPS origin.");
   }
 
-  const { app, panelAuthService, setupGuardService } = createContainer(config);
+  const { app, panelAuthService, setupGuardService, sqliteStore } = createContainer(config);
   const server = createServer(app);
+  let databaseClosed = false;
+  const closeDatabase = () => {
+    if (databaseClosed) return;
+    databaseClosed = true;
+    sqliteStore.close();
+  };
+  const onListenError = (error) => {
+    closeDatabase();
+    if (server.listenerCount("error") === 0) throw error;
+  };
+  server.once("close", closeDatabase);
+  server.once("error", onListenError);
 
-  server.listen(config.server.port, config.server.host || "127.0.0.1", () => {
-    const address = server.address();
-    const port = typeof address === "object" && address ? address.port : config.server.port;
-    const host = typeof address === "object" && address ? address.address : config.server.host;
-    const displayHost = host.includes(":") ? `[${host}]` : host;
+  try {
+    server.listen(config.server.port, config.server.host || "127.0.0.1", () => {
+      server.off("error", onListenError);
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : config.server.port;
+      const host = typeof address === "object" && address ? address.address : config.server.host;
+      const displayHost = host.includes(":") ? `[${host}]` : host;
 
-    if (config.server.port === 0 && config.server.publicOriginDerived) {
-      const originHost = config.server.host.includes(":") && !config.server.host.startsWith("[")
-        ? `[${config.server.host}]`
-        : config.server.host;
-      config.server.publicOrigin = `http://${originHost}:${port}`;
-    }
+      if (config.server.port === 0 && config.server.publicOriginDerived) {
+        const originHost = config.server.host.includes(":") && !config.server.host.startsWith("[")
+          ? `[${config.server.host}]`
+          : config.server.host;
+        config.server.publicOrigin = `http://${originHost}:${port}`;
+      }
 
-    logger.log(`Cloudflare preferred panel listening on http://${displayHost}:${port}`);
-    if (panelAuthService.getSetupState().setupRequired) {
-      const wroteTokenFile = setupGuardService.persistForInitialSetup();
-      const tokenSource = wroteTokenFile
-        ? `read it inside the container from ${setupGuardService.tokenPath}`
-        : "use the SETUP_TOKEN value configured for this container";
+      logger.log(`Cloudflare preferred panel listening on http://${displayHost}:${port}`);
+      if (panelAuthService.getSetupState().setupRequired) {
+        const wroteTokenFile = setupGuardService.persistForInitialSetup();
+        const tokenSource = wroteTokenFile
+          ? `read it inside the container from ${setupGuardService.tokenPath}`
+          : "use the SETUP_TOKEN value configured for this container";
 
-      logger.log(`Initial setup token is required before first setup: ${setupGuardService.mask()}`);
-      logger.log(`Initial setup token is not printed in full; ${tokenSource}.`);
-    }
-  });
+        logger.log(`Initial setup token is required before first setup: ${setupGuardService.mask()}`);
+        logger.log(`Initial setup token is not printed in full; ${tokenSource}.`);
+      }
+    });
+  } catch (error) {
+    closeDatabase();
+    throw error;
+  }
 
   return server;
 }

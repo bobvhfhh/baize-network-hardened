@@ -163,7 +163,10 @@ test("Pages backend patches only supplied fields and retains exact command text"
   const writes = [];
   const service = new DeveloperResourcesService({ cloudflareClient: {
     async get() { return { result: [{ id: accountId }] }; },
-    async patch(path, body) { writes.push({ path, body }); return { result: { name: "sample-pages" } }; },
+    async patch(path, body) {
+      writes.push({ path, body });
+      return { result: { name: "sample-pages", production_branch: "next", ...body } };
+    },
   } });
   await service.updatePagesBuildConfig(accountId, "sample-pages", { productionBranch: "next" });
   await service.updatePagesBuildConfig(accountId, "sample-pages", { buildCommand: "" });

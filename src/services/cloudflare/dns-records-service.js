@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { HttpError } from "../../lib/http-error.js";
 import { normalizeDnsRecord } from "./dns-record-normalizer.js";
 
@@ -6,6 +8,7 @@ const proxiableRecordTypes = new Set(["A", "AAAA", "CNAME"]);
 const zoneIdPattern = /^[a-z0-9]{32}$/i;
 const recordIdPattern = /^[a-z0-9]{32}$/i;
 const maxBulkRecords = 100;
+export const speedDeployManagedComment = "一键加速优选域名";
 
 function assertCloudflareId(value, label, pattern = zoneIdPattern) {
   if (!pattern.test(String(value || ""))) {
@@ -102,6 +105,14 @@ function normalizeRecordInput(input, { partial = false } = {}) {
 
 function sameDnsValue(left, right) {
   return String(left ?? "").trim().toLowerCase() === String(right ?? "").trim().toLowerCase();
+}
+
+function matchesExpectedRecord(current, expected) {
+  return Object.entries(expected || {}).every(([key, value]) =>
+    ["type", "name", "content"].includes(key)
+      ? sameDnsValue(current[key], value)
+      : isDeepStrictEqual(current[key], value)
+  );
 }
 
 export class DnsRecordsService {
@@ -221,27 +232,50 @@ export class DnsRecordsService {
 
     if (existingRecords.length === 1) {
       const [record] = existingRecords;
-
-      if (
-        sameDnsValue(record.content, recordBody.content) &&
-        record.ttl === recordBody.ttl &&
-        record.proxied === false &&
-        sameDnsValue(record.comment, recordBody.comment)
-      ) {
-        return record;
-      }
-
-      return this.updateRecord(zoneId, record.id, recordBody);
+      return this.withRecordMutation(zoneId, record.id, async () => {
+        const current = (await this.listRecords(zoneId)).find((item) => item.id === record.id);
+        if (!current || current.type !== "CNAME" || !sameDnsValue(current.name, recordBody.name)) {
+          throw new HttpError(409, "DNS 记录已发生变化，请重新读取后重试。");
+        }
+        if (current.comment === speedDeployManagedComment) {
+          throw new HttpError(409, `${current.name} 正由一键加速管理，请先删除对应加速部署后再添加 Worker 优选`);
+        }
+        if (
+          sameDnsValue(current.content, recordBody.content) &&
+          current.ttl === recordBody.ttl &&
+          current.proxied === false &&
+          sameDnsValue(current.comment, recordBody.comment)
+        ) {
+          return current;
+        }
+        const payload = await this.cloudflareClient.patch(
+          `zones/${zoneId}/dns_records/${record.id}`,
+          recordBody
+        );
+        return normalizeDnsRecord(payload.result);
+      });
     }
 
     return this.createRecord(zoneId, recordBody);
   }
 
-  async updateRecord(zoneId, recordId, input) {
+  async updateRecord(zoneId, recordId, input, { expectedRecord, unchangedRecord } = {}) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(recordId, "DNS 记录 ID", recordIdPattern);
     const body = normalizeRecordInput(input);
     return this.withRecordMutation(zoneId, recordId, async () => {
+      if (expectedRecord || unchangedRecord) {
+        const current = (await this.listRecords(zoneId)).find((record) => record.id === recordId);
+        if (!current) {
+          throw new HttpError(409, "DNS 记录已发生变化，无法安全恢复。");
+        }
+        if (unchangedRecord && matchesExpectedRecord(current, unchangedRecord)) {
+          return current;
+        }
+        if (expectedRecord && !matchesExpectedRecord(current, expectedRecord)) {
+          throw new HttpError(409, "DNS 记录已发生变化，无法安全恢复。");
+        }
+      }
       const payload = await this.cloudflareClient.patch(
         `zones/${zoneId}/dns_records/${recordId}`,
         body
@@ -251,10 +285,17 @@ export class DnsRecordsService {
     });
   }
 
-  async deleteRecord(zoneId, recordId) {
+  async deleteRecord(zoneId, recordId, { expectedRecord } = {}) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(recordId, "DNS 记录 ID", recordIdPattern);
     return this.withRecordMutation(zoneId, recordId, async () => {
+      if (expectedRecord) {
+        const current = (await this.listRecords(zoneId)).find((record) => record.id === recordId);
+        if (!current) return { id: recordId };
+        if (!matchesExpectedRecord(current, expectedRecord)) {
+          throw new HttpError(409, "DNS 记录已发生变化，无法安全清理。");
+        }
+      }
       const payload = await this.cloudflareClient.delete(
         `zones/${zoneId}/dns_records/${recordId}`
       );

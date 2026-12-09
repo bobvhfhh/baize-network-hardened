@@ -259,6 +259,30 @@ function normalizePagesProject(project = {}) {
   };
 }
 
+function hasPagesWriteConfirmation(project, projectName, body) {
+  assertResourceItem(project, project?.name || project?.id);
+  const mismatch = () => {
+    throw new HttpError(502, "Cloudflare Pages 构建配置写入结果未确认，请重新读取后重试。");
+  };
+  let complete = true;
+  if (project.name === undefined) complete = false;
+  else if (project.name !== projectName) mismatch();
+
+  if (Object.hasOwn(body, "production_branch")) {
+    if (project.production_branch === undefined) complete = false;
+    else if (project.production_branch !== body.production_branch) mismatch();
+  }
+  for (const [field, value] of Object.entries(body.build_config || {})) {
+    const config = project.build_config;
+    if (!config || typeof config !== "object" || Array.isArray(config) || config[field] === undefined) {
+      complete = false;
+    } else if (config[field] !== value && !(config[field] === null && value === "")) {
+      mismatch();
+    }
+  }
+  return complete;
+}
+
 function normalizeD1Database(database = {}) {
   assertResourceItem(database, database?.uuid || database?.id);
   return {
@@ -740,10 +764,20 @@ export class DeveloperResourcesService {
       `accounts/${resolved.accountId}/pages/projects/${encodeURIComponent(normalizedProjectName)}`,
       body
     );
+    let confirmed = payload.result;
+    if (!hasPagesWriteConfirmation(confirmed, normalizedProjectName, body)) {
+      const latest = await this.cloudflareClient.get(
+        `accounts/${resolved.accountId}/pages/projects/${encodeURIComponent(normalizedProjectName)}`
+      );
+      confirmed = latest.result;
+      if (!hasPagesWriteConfirmation(confirmed, normalizedProjectName, body)) {
+        throw new HttpError(502, "Cloudflare Pages 构建配置写入结果未确认，请重新读取后重试。");
+      }
+    }
 
     return {
       accountId: resolved.accountId,
-      item: normalizePagesProject(payload.result || {}),
+      item: normalizePagesProject(confirmed),
     };
   }
 

@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +7,7 @@ import { join } from "node:path";
 import { createConfig } from "../src/config/env.js";
 import { expectedRequestOrigin, sameOriginRequest } from "../src/lib/request-origin.js";
 import { startServer } from "../src/server.js";
+import { startFetchSafeServer } from "./helpers/fetch-safe-server.js";
 
 test("same origin checks do not trust forwarded proto unless explicitly enabled", () => {
   const request = {
@@ -126,10 +126,9 @@ test("invalid configured origins fail closed instead of falling back to the requ
 test("ephemeral loopback ports update the derived public origin after binding", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "network-origin-port-"));
   const config = createConfig({ DATA_DIR: dataDir, PORT: "0", SETUP_TOKEN: "test-setup-token" });
-  const server = startServer({ config, logger: { log() {} } });
+  const server = await startFetchSafeServer({ config, logger: { log() {} } });
 
   try {
-    await once(server, "listening");
     const address = server.address();
     const port = typeof address === "object" && address ? address.port : 0;
     const origin = `http://127.0.0.1:${port}`;

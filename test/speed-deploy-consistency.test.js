@@ -147,5 +147,4 @@ test("speed deploy serializes Zone writes through compensation before starting t
   assert.equal(success.accessDomain, "next.example.com");
   assert.deepEqual(api.stored.records.get(record.id), record);
   assert.equal(api.stored.ssl, "strict");
-  assert.equal(api.service.zoneMutationLocks.size, 0);
 });

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +11,7 @@ import { startServer } from "../src/server.js";
 import { PersistentSecretService, encryptionKeyRecoveryMessage } from "../src/services/persistent-secret-service.js";
 import { SecretBox } from "../src/services/secret-box.js";
 import { SqliteStore } from "../src/services/sqlite-store.js";
+import { startFetchSafeServer } from "./helpers/fetch-safe-server.js";
 
 const originalKey = "original-database-encryption-key-material";
 const incorrectKey = "different-database-encryption-key-material";
@@ -75,10 +75,9 @@ async function assertRestoredStartup(config, { accounts = true } = {}) {
     container.sqliteStore.close();
   }
 
-  const server = startServer({ config, logger: { log() {} } });
+  const server = await startFetchSafeServer({ config, logger: { log() {} } });
 
   try {
-    await once(server, "listening");
     assert.equal((await fetch(`${config.server.publicOrigin}/api/session/status`)).status, 200);
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -94,7 +93,9 @@ test("new empty databases create a private key and initialize normally", async (
   try {
     assert.equal(container.panelAuthService.getSetupState().panelUserRequired, true);
     assert.ok((await readFile(config.database.secretPath, "utf8")).trim().length >= 32);
-    assert.equal((await stat(config.database.secretPath)).mode & 0o777, 0o600);
+    if (process.platform !== "win32") {
+      assert.equal((await stat(config.database.secretPath)).mode & 0o777, 0o600);
+    }
   } finally {
     container.sqliteStore.close();
   }
