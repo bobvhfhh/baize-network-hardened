@@ -6,24 +6,24 @@
 
 | 编号 | 范围 | 关键入口 | 已覆盖轮次 |
 | --- | --- | --- | --- |
-| C1 | 启动、配置与依赖组装 | `src/server.js`、`src/app.js`、`src/bootstrap.js`、`src/config/*` | 第 1 轮；第 13 轮复核（规则队列组装） |
+| C1 | 启动、配置与依赖组装 | `src/server.js`、`src/app.js`、`src/bootstrap.js`、`src/config/*` | 第 1 轮；第 13 轮复核（规则队列组装）；第 14 轮复核（启动关闭与 SQLite 生命周期） |
 | C2 | HTTP 路由、请求体、来源、CSRF、静态文件与错误响应 | `src/routes/api-routes.js`、`src/lib/*`、`src/middleware/static-files.js` | 第 1 轮初查；第 2 轮复核 |
 | C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核 |
-| C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核 |
+| C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核；第 14 轮复核（SQLite 连接释放） |
 | C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核 |
 | C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认） |
 | C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复） |
 | C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列）；第 13 轮复核（防火墙/页面规则跨服务队列） |
-| C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验）；第 10 轮复核（写入结果确认） |
+| C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验）；第 10 轮复核（写入结果确认）；第 14 轮复核（共享设置队列覆盖加速部署） |
 | C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认）；第 13 轮复核（跨服务队列与 Ruleset 入口创建） |
 | C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列）；第 13 轮复核（跨服务队列） |
-| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认）；第 13 轮复核（确认与补偿链路；并发线索留第 14 轮） |
-| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘） |
+| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认）；第 13 轮复核（确认与补偿链路；并发线索留第 14 轮）；第 14 轮复核（设置队列与补偿）；第 15 轮复核（补偿恢复与正向更新的锁内快照校验，R15-01） |
+| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘）；第 15 轮复核（Worker 优选拒绝接管一键加速管理的同名 CNAME，R15-02） |
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
 | C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核 |
 | C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复）；第 8 轮复核（Worker 草稿异步重绘） |
 | C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核（含修复） |
-| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复） |
+| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复）；第 14 轮复核（Windows 平台断言与 Fetch 安全端口夹具） |
 
 ## 第 1 轮记录
 
@@ -413,7 +413,35 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 | 工作区保全 | 复现与验证记录保存在 `artifacts/audit/`（`round13-*`）；审计文档未被 Codex 修改。 |
 | 提交与推送 | 代码提交 `5b0b9f6` 已推送 `origin/main`；远端 SHA 直接核实与本地一致。 |
 
-本轮发现并修复 3 类新的可验证问题，连续无新问题的复查计数再次重新开始：第 14 轮为整体复查第 1 轮（重新计数），第 15 轮为整体复查第 2 轮（最终复查）。
+本轮发现并修复 3 类新的可验证问题，连续无新问题的复查计数再次重新开始：第 14 轮按整体复查第 1 轮（重新计数）执行；第 14 轮审查中又发现并修复 3 类问题（R14-01～R14-03），计数再次重置，第 15 轮按整体复查第 1 轮（重新计数）执行。
+
+## 第 14 轮记录
+
+检查角度：正式审查加速部署 SSL 快照/补偿并发、startServer SQLite 泄漏、Windows 平台断言三项修复。Claude 亲自查看了实际 diff、未跟踪测试与调用链，并独立复跑；Codex 在审查期间继续补充了同一主题的修复（单层共享队列、DNS 删除确认、Pages 构建配置写入确认、Fetch 安全端口夹具迁移）。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R14-01 加速部署补偿用旧快照覆盖后发已确认 SSL | 部署与普通 SSL 设置写入互不等待；部署失败补偿回写 `sslBefore` 时，可覆盖期间已成功保存的 `flexible`。双锁候选实现还会让“部署 A 挂起 → 部署 B 排队 → SSL 保存”重排为 `strict`。 | 部署、删除与 SSL/缓存/自动优化设置共享同一 `ZoneSettingsMutationQueue`，部署持锁覆盖快照读取、正向写入、补偿与失败汇总；`withZoneMutation` 直接进入共享队列，取消私有 Map。`speed-deploy-settings-concurrency.test.js` 覆盖等待、快照、补偿、失败恢复、跨 Zone 并行与排队顺序。 |
+| R14-02 startServer 正常关闭与监听失败泄漏 SQLite | 旧实现只关闭 HTTP 服务，容器创建的 SQLite 连接未关闭；Windows 删除临时目录出现 `EBUSY`。 | `close` 事件及同步/异步监听失败均关闭 SQLite，重复关闭有守卫；成功监听后移除启动错误处理器，无其他错误监听者时继续抛出原错误。`server-lifecycle.test.js` 3 项修复前均为 `database is locked`。 |
+| R14-03 Windows 平台断言失败 | `createConfig` 路径断言使用 `/var/lib/network/...`，POSIX `0600/0644` 权限断言在 Windows 不成立。 | 路径使用 `join` 生成平台路径；POSIX mode 断言仅在非 `win32` 执行，文件内容、密钥与初始化断言继续执行。README 同步说明 Windows/Linux Node.js 24 支持范围。 |
+
+第 14 轮审查结论：
+
+- 三项修复均通过独立复跑：`server-lifecycle.test.js` 3/3；并发测试其余 13 项通过；`startServer + server.close` 后临时目录删除由 `EBUSY` 变为 `ok`；Windows 路径/权限相关用例不再失败。
+- 审查期间新增的单层共享队列消除了双锁重排，队列顺序回归稳定；新增访问记录的补偿删除使用 `expectedRecord`，避免覆盖后发编辑（新增路径通过）。
+- 测试端口夹具迁移：直接 HTTP fixture 复用 `listenOnFetchSafePort`，两个 `startServer` 用例使用 `fetch-safe-server.js` 在关闭整套服务后重试，错误传播与 SQLite 释放保留；强制禁止端口 6000 的全量 1388/1388（Codex 日志）。
+- 验证：`npm run check` 通过；相关 208 项 207 通过；`git diff --check` 通过。未通过项为 R15-01，已在第 15 轮修复并全绿。
+
+## 第 15 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。对照 C1–C18 与前十四轮记录，从资源契约、输入与异常、请求身份、边界、数据一致性及关键测试复核，重点检查共享队列后的补偿路径与测试夹具迁移。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R15-01 已存在访问记录的部署补偿覆盖后发已确认 DNS | `speed-deploy-settings-concurrency.test.js` 的既有记录并发用例确定性失败：部署挂起于 SSL 写入时，Worker 更新 DNS 为 `worker.example.net`；失败补偿随后把它覆盖回部署前快照 `before.example.net`。既有访问记录非面板管理时，部署更新后注册“恢复原快照”；补偿直接 `updateRecord(existingAccess.id, existingAccess)`，覆盖其间 Worker 优选或用户编辑已确认的 DNS。新增记录路径已用 `deleteRecord(..., { expectedRecord })` 防覆盖，既有记录恢复路径未做同等条件校验。 | `DnsRecordsService.updateRecord` 增加锁内重读：`unchangedRecord`（原快照）匹配时跳过 PATCH；`expectedRecord`（本次部署写入的受管值：CNAME、accessDomain、optimizedDomain、ttl 1、proxied false、管理备注）匹配时才恢复并保留逐字段确认；两者都不匹配返回 409「DNS 记录已发生变化，无法安全恢复。」并保留现值。加速部署正向更新用户已有 CNAME 时也校验预检快照，避免 Worker 先写入后被旧快照覆盖。回归覆盖第三方改写、原快照仍在时跳过补偿、Worker 先持记录锁等场景。 |
+| R15-02 Worker 优选静默接管一键加速管理的同名 CNAME | Worker 优选对同一主机名调用 `upsertCnameRecord` 时，会把一键加速管理的 CNAME 改成 Worker 优选值并返回成功；部署结果与实际 DNS 不一致，`listManagedDomains` 因 comment 变化不再识别该加速域名。 | `upsertCnameRecord` 在记录锁内重读当前记录：comment 为「一键加速优选域名」时返回 409，说明该域名正由一键加速管理、需先删除对应加速部署，不写入；用户自建或其它备注的既有 CNAME 保持原改写行为。`createPreferredRoute` 的新建路由失败清理保持。回归覆盖部署挂起期间、部署成功后、用户自建对照，以及部署先/Worker 先两种记录锁顺序。 |
+
+第 15 轮结论：发现 2 项新的可验证问题（R15-01、R15-02），连续无新问题计数停止。修复后相关专项 169/169、全量 1415/1415、`npm run check`、`git diff --check` 全部通过；Claude 独立复跑专项 20/20、相关 59/59 与全量 1415/1415。代码提交 `51d9907` 已推送 `origin/main`，远端 SHA 直接核实一致。修复并全绿后从第 16 轮重新计数：第 16 轮为整体复查第 1 轮，第 17 轮为第 2 轮（最终复查）。
 
 ## 验证汇总
 
@@ -441,9 +469,12 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 - 第 11 轮 Windows 全量：1338 项，Claude 复跑 1327 通过、11 项环境相关失败（4 项路径/权限、4 项 EBUSY、2 项 ENOTEMPTY、1 项父测试汇总）；未出现 `bad port`；完整回归需在 Linux Node.js 24 环境复核。
 - 第 12 轮 Windows 全量：1353 项，Claude 复跑 1345 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；Codex 最终复跑同为 1345/8，串行诊断另有 2 项 ENOTEMPTY；完整回归需在 Linux Node.js 24 环境复核。
 - 第 13 轮 Windows 全量：1377 项，Claude 复跑 1369 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；完整回归需在 Linux Node.js 24 环境复核。
+- 第 14 轮专项回归：`server-lifecycle` 3/3、`speed-deploy-settings-concurrency` 13/14（R15-01 失败）、`pages-build-write-confirmation` 15/15、`fetch-safe-port` 10/10；相关 208 项 207 通过（Claude 复跑）。
+- 第 14 轮 Windows 全量：1409 项，1408 通过、1 失败（R15-01），0 跳过；`npm run check` 与 `git diff --check` 通过。
+- 第 14/15 轮最终（R15-01/R15-02 修复后）：相关专项 169/169；`speed-deploy-settings-concurrency` 20/20、相关 6 文件 59/59（Claude 复跑）；Windows 全量 1415 项，1415 通过、0 失败、0 跳过（Claude 复跑）；`npm run check` 与 `git diff --check` 通过。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最新提交与推送：第 13 轮代码提交 `5b0b9f6` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
+- 最新提交与推送：第 14/15 轮代码提交 `51d9907` 已推送 `origin/main`，远端 SHA 直接核实与本地一致（`51d9907583b32cc87b7b7e1ca79925baf36bbedd`）；审计记录随后单独提交。
 
 ## 环境限制
 
-本机没有已安装的 WSL 发行版和可用 Docker；Windows 原生全量回归的失败均落在 Unix 路径/权限断言及 SQLite 临时目录清理。README 要求完整回归在 Linux Node.js 24 环境运行；最终以 Linux CI 结果为准。本机检查日志与复核产物保存在工作区的 `artifacts/audit/`（由 `.gitignore` 排除）。
+本机没有已安装的 WSL 发行版和可用 Docker。Windows 原生回归的路径/权限断言与 startServer SQLite 释放问题已修复；Fetch 禁止端口造成的 `bad port` 抖动已由测试夹具迁移规避；R15-01/R15-02 修复后 Windows 全量 1415/1415 通过、0 跳过，当前无环境相关失败。README 要求完整回归在 Linux Node.js 24 环境运行；最终以 Linux CI 结果为准。本机检查日志与复核产物保存在工作区的 `artifacts/audit/`（由 `.gitignore` 排除）。
