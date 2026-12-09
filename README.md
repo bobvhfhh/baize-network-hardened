@@ -10,7 +10,7 @@
 
 ## 一条命令安装
 
-服务器先准备好 **Git、curl、Docker Engine 28.0.0+ 稳定版和 Docker Compose 2.24.4+**；缺少工具时看[安装前准备](./DEPLOYMENT.md#安装前准备)。在服务器终端复制整条命令：
+在 Linux 服务器准备好 **Bash、Git、curl、sha256sum、Docker Engine 28.0.0+ 稳定版和 Docker Compose 2.24.4+**，并确认当前账号可运行 Docker；缺少工具时看[安装前准备](./DEPLOYMENT.md#安装前准备)。在准备存放项目的目录运行这一条命令：
 
 ```bash
 git clone --depth 1 --branch main https://github.com/bobvhfhh/liangyi-network.git && bash liangyi-network/scripts/install.sh
@@ -25,23 +25,19 @@ git clone --depth 1 --branch main https://github.com/bobvhfhh/liangyi-network.gi
 
 打开显示的地址，输入初始化口令，创建管理员、绑定身份验证器的 **TOTP**，再填写 Cloudflare **API Token** 即可使用。[DNS 最小权限设置见下方](#cloudflare-最小权限)。
 
-如果安装中断，保留原目录，运行这一条继续：
-
-```bash
-bash liangyi-network/scripts/install.sh
-```
-
-已经进入 `liangyi-network` 目录时，改用 `bash scripts/install.sh`。从旧名 `baize-network-hardened` 升级时，保留原安装目录，按[改名后的升级说明](./DEPLOYMENT.md#仓库改名后的已有安装)操作。
+安装中断后，保留原目录，在该目录内运行 `bash scripts/install.sh` 继续；仍在 clone 时的父目录则运行 `bash liangyi-network/scripts/install.sh`。已有安装的更新与从旧名 `baize-network-hardened` 升级，按[升级说明](./DEPLOYMENT.md#升级与回退)在原安装目录操作。
 
 ## 功能
 
 - **初始化与登录**：一次性初始化口令、管理员账户、强制 TOTP 双因素认证、HttpOnly 随机会话与登录后写操作的 CSRF 校验。
 - **多账号管理**：保存多个 Cloudflare 账号，登录后在顶部切换；新账号默认使用限定权限的 API Token，同时兼容 Global API Key。
-- **域名与 DNS**：读取、新增 Zone；新增、编辑、删除及批量管理 DNS 记录，支持按类型、域名和内容/IP 搜索。
+- **域名与 DNS**：读取、新增 Zone；DNS 创建和编辑支持 A、AAAA、CNAME、TXT、MX、NS，支持批量新增、批量删除及按类型、域名和内容/IP 搜索。
 - **单域名配置**：管理 SSL/TLS、缓存、防火墙、统计分析、页面规则和证书。
 - **Workers 与开发资源**：管理 Worker 脚本、路由、自定义域、绑定、Secrets、定时任务，以及 Pages、D1、R2、KV、Tunnels 和 Worker 模板。
 - **SaaS 加速与 Worker 优选**：显式选择优选域名，SaaS 加速需填写经过校验的自有回退源。
 - **数据与历史**：SQLite 持久化、scrypt 密码哈希、AES-256-GCM 敏感字段加密和管理操作结果记录。
+
+D1 SQL 控制台默认关闭，显式设置 `ENABLE_D1_SQL_CONSOLE=true` 后默认只允许单条 SELECT/WITH 查询；写入还需 `ENABLE_D1_SQL_MUTATIONS=true`。R2 对象与 KV 值通过文本编辑器读写。
 
 ### 本版加固
 
@@ -87,7 +83,7 @@ bash liangyi-network/scripts/install.sh
 
 ## 界面预览
 
-以下图片由当前两仪界面使用本地模拟数据生成，展示域名、DNS、加速和 Worker 优选功能。
+以下图片由两仪界面使用本地模拟数据生成，展示域名、DNS 和 Worker 优选功能。
 
 ### 域名列表
 
@@ -96,10 +92,6 @@ bash liangyi-network/scripts/install.sh
 ### DNS 记录
 
 ![DNS 记录](./docs/screenshots/dns-records.jpg)
-
-### 一键加速
-
-![一键加速](./docs/screenshots/speed-deploy.jpg)
 
 ### Worker 优选
 
@@ -127,9 +119,10 @@ SaaS 一键加速还需要满足以下条件：
 
 - 当前 Zone 已存在自己的回退源域名，并配置开启代理的 A、AAAA 或 CNAME 记录。
 - 回退源属于当前 Zone，且不同于本次访问域名。
+- 源站域名若属于当前 Zone，需已配置 A、AAAA 或 CNAME 记录。
 - Cloudflare for SaaS 已具备所需能力，账号凭据具备相应权限。
 
-面板读取实际 Zone 和 DNS 记录，校验通过后设置 SaaS fallback origin，并创建或更新访问域名对应的 custom hostname。修改 Zone 的 fallback origin 会影响使用默认回退源的其他 custom hostname，需与这些站点的回源配置保持一致。Worker 优选同样要求显式填写优选域名。
+面板读取实际 Zone 和 DNS 记录，校验通过后写入访问域名的 CNAME、将整个 Zone 的 SSL 模式设为 **严格（strict）**、设置 SaaS fallback origin，并创建或更新访问域名对应的 custom hostname。SSL 模式影响整个 Zone；fallback origin 影响使用默认回退源的其他 custom hostname，需与这些站点的回源配置保持一致。缓存时间在域名缓存设置或页面规则中配置。Worker 优选同样要求显式填写优选域名。
 
 ## 常用操作
 
@@ -175,13 +168,35 @@ DEPLOYMENT.md               # 部署、迁移、备份与回退
 
 ## 开发与验证
 
+### 本地开发
+
+安装 Node.js 24 后，在项目根目录运行：
+
+```bash
+npm run dev
+```
+
+默认打开 `http://127.0.0.1:3000`，首次初始化口令保存在 `data/setup-token.txt`，数据库与加密密钥分别为 `data/panel.sqlite`、`data/secret.key`。这是原生 Node 启动配置；安装向导的 Docker 入口默认为 `https://localhost:8443`，数据库保存在 `panel-data` 卷，加密密钥通过 `panel-key` 卷挂载于 `/run/panel-key/secret.key`。
+
+常用环境变量如下，更多配置示例见 [.env.example](./.env.example)：
+
+| 变量 | 原生 Node 默认值与行为 |
+| --- | --- |
+| `HOST` / `PORT` | `127.0.0.1` / `3000` |
+| `DATA_DIR` / `SQLITE_PATH` | 项目根目录下的 `data` / 该目录下的 `panel.sqlite` |
+| `SECRET_KEY_PATH` / `SETUP_TOKEN_PATH` | 数据目录下的 `secret.key` / `setup-token.txt`；口令文件仅在首次初始化时生成 |
+| `PUBLIC_ORIGIN` / `SECURE_COOKIES` | 默认按 `HOST:PORT` 推导 HTTP 来源 / `false`；非回环监听要求 HTTPS 来源与 Secure Cookie |
+| `CLOUDFLARE_REQUEST_TIMEOUT_MS` | `15000`，Cloudflare 请求超时，单位毫秒 |
+| `ENABLE_D1_SQL_CONSOLE` / `ENABLE_D1_SQL_MUTATIONS` | 均为 `false`，按需显式设置为 `true` |
+
+应用从进程环境读取配置，`npm run dev` 不会自动加载 `.env` 文件。Docker 配置需写入 Compose 的 `services.panel.environment`；向导的域名、白名单和 HTTPS 端口由 `.env.install` 保存，设置方法见 [DEPLOYMENT.md](./DEPLOYMENT.md)。
+
 ### 本地检查
 
 完整本地检查使用 Linux 环境和 Node.js 24；Windows 用户可在 WSL 发行版中安装 Node.js 24 后运行。回归测试包含 Unix 路径和文件权限校验，CI 使用 Ubuntu 与 Node.js 24.23.0。在项目根目录运行：
 
 ```bash
-npm run check
-npm test
+npm run check && npm test
 ```
 
 **`npm run check`：JavaScript 语法检查。** 执行 `node scripts/check-syntax.js`，递归查找 `src`、`public`、`test` 和 `scripts` 中的 `.js` 文件，逐个调用 `node --check` 检查语法。成功时除 npm 的脚本信息外通常没有额外输出，退出码为 `0`；发现语法错误时输出错误位置，并以非零状态退出。适合修改 JavaScript 后快速检查。
@@ -190,29 +205,17 @@ npm test
 
 **`npm test`：自动化回归测试。** 执行 `node --test test/*.test.js`，使用 Node.js 内置测试运行器执行 `test` 目录下的 `*.test.js` 测试。测试使用临时 SQLite 和本地模拟 Cloudflare API，覆盖登录限流、API Token 认证、旧数据库迁移、凭据过滤、来源校验、DNS、开发资源和加速配置。运行时输出用例结果，结束时汇总测试总数、通过数和失败数；全部通过时失败数为 `0`、退出码为 `0`，失败时输出用例详情并以非零状态退出。
 
-修改完成后、提交前，建议依次运行这两条命令，检查语法和功能行为。
+上面的单行命令会先检查语法，通过后再运行功能回归。
 
 部署脚本验证还需要 Python 3、Git 和 Bash，在项目根目录运行：
 
 ```bash
-sh test/build-context.sh
-bash test/installer.sh
+sh test/build-context.sh && bash test/installer.sh
 ```
 
-### 版本验证记录
+### 验证记录
 
-**`0.1.1-hardened.14` 的验证结果（2026-12-07）：**
-
-| 验证 | 结果 |
-| --- | --- |
-| Node.js 全量回归 | **766/766 通过**；固定摘要 Node 24.23.0 容器，禁网、源码只读、非 root |
-| 安装器与构建 | **185/185 通过**；SVG 归档字节、忽略文件拒绝与失败后镜像 pin 保留检查通过 |
-| 旧版升级兼容 | **11/11 通过**；旧版数据库、密码、2FA、API Token 与密钥可继续使用 |
-| 真实 Chromium | 桌面与手机共 **6/6 场景、22 条检查**通过；四张当前页面截图已更新 |
-| 隔离 HTTPS 部署 | **17/17 通过**；含新品牌和图标、初始化、权限、持久化、白名单及精确版本核对 |
-| 镜像源码审计 | **146 个文件、9 层全部匹配**；应用归 root 所有，以 node 用户运行 |
-
-三轮复核与改名兼容说明见[安全复核记录](./docs/SECURITY-REVIEW.md)。Docker Engine 28+ 的新安装正向路径由离线测试验证；本轮 HTTPS 验收直接验证应用镜像，临时资源已清理。Cloudflare 写操作使用本地模拟 API。上一版记录见 [.13 记录](./docs/SECURITY-REVIEW-HARDENED13.md)。
+逐轮问题、修复与实际验证结果见[仓库查漏补缺记录](./docs/REPOSITORY-AUDIT-2026-12-07.md)。2026-12-07 的品牌、改名、旧版升级和 HTTPS 验证见[安全复核记录](./docs/SECURITY-REVIEW.md)，上一版记录见 [.13 记录](./docs/SECURITY-REVIEW-HARDENED13.md)。这些记录标注各次验证的提交、环境和结果；当前提交的检查由上述命令及 GitHub Actions 执行。
 
 ## 许可与致谢
 
