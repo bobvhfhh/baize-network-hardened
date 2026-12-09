@@ -4,6 +4,7 @@ import { normalizeDnsRecord } from "./dns-record-normalizer.js";
 import { normalizeFirewallRule } from "./firewall-rules-service.js";
 import { normalizePageRule } from "./page-rules-service.js";
 import { assertZoneSettingWrite } from "./zone-setting-write-confirmation.js";
+import { ZoneSettingsMutationQueue } from "./zone-settings-mutation-queue.js";
 import {
   automationFirewallDefinitionsByKey,
   automationPageRuleDefinitionsByKey,
@@ -201,11 +202,12 @@ function readCloudflareErrorMessage(error) {
 }
 
 export class AutomationService {
-  constructor({ cloudflareClient, dnsRecordsService, perPage = 100 }) {
+  constructor({ cloudflareClient, dnsRecordsService, perPage = 100, zoneSettingsMutationQueue }) {
     this.cloudflareClient = cloudflareClient;
     this.dnsRecordsService = dnsRecordsService;
     this.perPage = perPage;
     this.ruleMutationLocks = new Map();
+    this.zoneSettingsMutationQueue = zoneSettingsMutationQueue || new ZoneSettingsMutationQueue();
   }
 
   async withRuleMutation(zoneId, ruleKey, operation) {
@@ -221,6 +223,14 @@ export class AutomationService {
       release();
       if (this.ruleMutationLocks.get(key) === current) this.ruleMutationLocks.delete(key);
     }
+  }
+
+  async withDnsRecordMutation(zoneId, recordId, operation) {
+    if (this.dnsRecordsService?.withRecordMutation) {
+      return this.dnsRecordsService.withRecordMutation(zoneId, recordId, operation);
+    }
+
+    return this.withRuleMutation(zoneId, `dns-record:${recordId}`, operation);
   }
 
   async getState(zoneId) {
@@ -254,20 +264,22 @@ export class AutomationService {
   async updateSettings(zoneId, input) {
     assertCloudflareId(zoneId, "区域 ID");
     const updates = normalizePatchInput(input);
-    const applied = [];
-    const warnings = await this.applySettingUpdates(zoneId, updates, { applied });
+    return this.zoneSettingsMutationQueue.run(zoneId, async () => {
+      const applied = [];
+      const warnings = await this.applySettingUpdates(zoneId, updates, { applied });
 
-    if (warnings.length === updates.length) {
-      throw new HttpError(502, warnings[0]);
-    }
+      if (warnings.length === updates.length) {
+        throw new HttpError(502, warnings[0]);
+      }
 
-    const state = await this.getState(zoneId);
+      const state = await this.getState(zoneId);
 
-    return {
-      ...state,
-      applied,
-      warnings: [...warnings, ...state.warnings],
-    };
+      return {
+        ...state,
+        applied,
+        warnings: [...warnings, ...state.warnings],
+      };
+    });
   }
 
   async updateDnsProxy(zoneId, input = {}) {
@@ -277,46 +289,64 @@ export class AutomationService {
       throw new HttpError(400, "DNS 代理开关值无效");
     }
 
-    const records = await this.listRawDnsRecords(zoneId);
-    const candidates = records.filter((record) => {
-      const type = String(record.type || "").toUpperCase();
-      return proxiableRecordTypes.has(type) && record.proxiable !== false;
-    });
-    const targets = candidates.filter((record) => Boolean(record.proxied) !== input.enabled);
-    const warnings = [];
+    return this.withRuleMutation(zoneId, "dns-proxy", async () => {
+      const records = await this.listRawDnsRecords(zoneId);
+      const candidates = records.filter((record) => {
+        const type = String(record.type || "").toUpperCase();
+        return proxiableRecordTypes.has(type) && record.proxiable !== false;
+      });
+      const targets = candidates.filter((record) => Boolean(record.proxied) !== input.enabled);
+      const warnings = [];
+      let appliedCount = 0;
 
-    for (const record of targets) {
-      try {
-        const payload = await this.cloudflareClient.patch(
-          `zones/${zoneId}/dns_records/${record.id}`,
-          copyRecordForProxy(record, input.enabled)
-        );
-        const confirmed = normalizeDnsRecord(payload?.result);
-        if (confirmed.id !== record.id || payload.result.proxied !== input.enabled) {
-          throw new HttpError(502, "Cloudflare DNS 代理写入结果未确认，请重新读取后重试。");
+      for (const record of targets) {
+        try {
+          await this.withDnsRecordMutation(zoneId, record.id, async () => {
+            const latestRecords = await this.listRawDnsRecords(zoneId);
+            const latest = latestRecords.find((item) => item.id === record.id);
+            if (!latest) {
+              throw new HttpError(502, "Cloudflare DNS 记录已不存在，请重新读取后重试。");
+            }
+            if (!proxiableRecordTypes.has(String(latest.type).toUpperCase()) || latest.proxiable === false) {
+              throw new HttpError(502, "Cloudflare DNS 记录类型或代理能力已变化，请重新读取后重试。");
+            }
+            if (Boolean(latest.proxied) === input.enabled) {
+              return;
+            }
+
+            const payload = await this.cloudflareClient.patch(
+              `zones/${zoneId}/dns_records/${record.id}`,
+              copyRecordForProxy(latest, input.enabled)
+            );
+            const confirmed = normalizeDnsRecord(payload?.result);
+            if (confirmed.id !== record.id || payload.result.proxied !== input.enabled) {
+              throw new HttpError(502, "Cloudflare DNS 代理写入结果未确认，请重新读取后重试。");
+            }
+            appliedCount += 1;
+          });
+        } catch (error) {
+          warnings.push(`${record.name}: ${readCloudflareErrorMessage(error)}`);
         }
-      } catch (error) {
-        warnings.push(`${record.name}: ${readCloudflareErrorMessage(error)}`);
       }
-    }
 
-    if (warnings.length === targets.length && targets.length > 0) {
-      throw new HttpError(502, warnings[0]);
-    }
+      if (warnings.length === targets.length && targets.length > 0) {
+        throw new HttpError(502, warnings[0]);
+      }
 
-    const state = await this.getState(zoneId);
+      const state = await this.getState(zoneId);
 
-    return {
-      ...state,
-      applied: [
-        {
-          id: "proxy_dns_records",
-          value: input.enabled,
-          count: targets.length - warnings.length,
-        },
-      ],
-      warnings: [...warnings, ...state.warnings],
-    };
+      return {
+        ...state,
+        applied: [
+          {
+            id: "proxy_dns_records",
+            value: input.enabled,
+            count: appliedCount,
+          },
+        ],
+        warnings: [...warnings, ...state.warnings],
+      };
+    });
   }
 
   async updateFirewallToggle(zoneId, key, input = {}) {
@@ -426,21 +456,23 @@ export class AutomationService {
 
       return { definition, value };
     });
-    const applied = [];
-    const warnings = await this.applySettingUpdates(zoneId, updates, { applied });
+    return this.zoneSettingsMutationQueue.run(zoneId, async () => {
+      const applied = [];
+      const warnings = await this.applySettingUpdates(zoneId, updates, { applied });
 
-    if (warnings.length === updates.length) {
-      throw new HttpError(502, warnings[0]);
-    }
+      if (warnings.length === updates.length) {
+        throw new HttpError(502, warnings[0]);
+      }
 
-    const state = await this.getState(zoneId);
+      const state = await this.getState(zoneId);
 
-    return {
-      ...state,
-      preset: preset.key,
-      applied,
-      warnings: [...warnings, ...state.warnings],
-    };
+      return {
+        ...state,
+        preset: preset.key,
+        applied,
+        warnings: [...warnings, ...state.warnings],
+      };
+    });
   }
 
   async getZone(zoneId) {

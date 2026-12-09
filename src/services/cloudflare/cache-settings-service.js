@@ -1,6 +1,7 @@
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
 import { assertZoneSettingWrite } from "./zone-setting-write-confirmation.js";
+import { ZoneSettingsMutationQueue } from "./zone-settings-mutation-queue.js";
 
 const cacheSettingDefinitions = [
   {
@@ -148,8 +149,9 @@ function normalizePurgeBody(input = {}) {
 }
 
 export class CacheSettingsService {
-  constructor({ cloudflareClient }) {
+  constructor({ cloudflareClient, zoneSettingsMutationQueue }) {
     this.cloudflareClient = cloudflareClient;
+    this.zoneSettingsMutationQueue = zoneSettingsMutationQueue || new ZoneSettingsMutationQueue();
   }
 
   async getSettings(zoneId) {
@@ -190,19 +192,21 @@ export class CacheSettingsService {
     assertCloudflareId(zoneId, "区域 ID");
     const updates = normalizeCacheInput(input);
 
-    const results = await Promise.allSettled(
-      updates.map(async ({ definition, value }) => {
-        const payload = await this.cloudflareClient.patch(`zones/${zoneId}/settings/${definition.id}`, { value });
-        assertZoneSettingWrite(payload?.result, definition.id, value);
-      })
-    );
-    const failure = results.find((result) => result.status === "rejected");
+    return this.zoneSettingsMutationQueue.run(zoneId, async () => {
+      const results = await Promise.allSettled(
+        updates.map(async ({ definition, value }) => {
+          const payload = await this.cloudflareClient.patch(`zones/${zoneId}/settings/${definition.id}`, { value });
+          assertZoneSettingWrite(payload?.result, definition.id, value);
+        })
+      );
+      const failure = results.find((result) => result.status === "rejected");
 
-    if (failure) {
-      throw failure.reason;
-    }
+      if (failure) {
+        throw failure.reason;
+      }
 
-    return this.getSettings(zoneId);
+      return this.getSettings(zoneId);
+    });
   }
 
   async purgeCache(zoneId, input) {

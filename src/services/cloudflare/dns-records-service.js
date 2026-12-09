@@ -108,6 +108,22 @@ export class DnsRecordsService {
   constructor({ cloudflareClient, perPage = 100 }) {
     this.cloudflareClient = cloudflareClient;
     this.perPage = perPage;
+    this.mutationLocks = new Map();
+  }
+
+  async withRecordMutation(zoneId, recordId, operation) {
+    const key = `${String(zoneId).toLowerCase()}:${String(recordId).toLowerCase()}`;
+    const previous = this.mutationLocks.get(key);
+    let release;
+    const current = new Promise((resolve) => { release = resolve; });
+    this.mutationLocks.set(key, current);
+    if (previous) await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.mutationLocks.get(key) === current) this.mutationLocks.delete(key);
+    }
   }
 
   async listRecords(zoneId) {
@@ -224,22 +240,27 @@ export class DnsRecordsService {
   async updateRecord(zoneId, recordId, input) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(recordId, "DNS 记录 ID", recordIdPattern);
-    const payload = await this.cloudflareClient.patch(
-      `zones/${zoneId}/dns_records/${recordId}`,
-      normalizeRecordInput(input)
-    );
+    const body = normalizeRecordInput(input);
+    return this.withRecordMutation(zoneId, recordId, async () => {
+      const payload = await this.cloudflareClient.patch(
+        `zones/${zoneId}/dns_records/${recordId}`,
+        body
+      );
 
-    return normalizeDnsRecord(payload.result);
+      return normalizeDnsRecord(payload.result);
+    });
   }
 
   async deleteRecord(zoneId, recordId) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(recordId, "DNS 记录 ID", recordIdPattern);
-    const payload = await this.cloudflareClient.delete(
-      `zones/${zoneId}/dns_records/${recordId}`
-    );
+    return this.withRecordMutation(zoneId, recordId, async () => {
+      const payload = await this.cloudflareClient.delete(
+        `zones/${zoneId}/dns_records/${recordId}`
+      );
 
-    return { id: payload.result?.id || recordId };
+      return { id: payload.result?.id || recordId };
+    });
   }
 
   async deleteRecords(zoneId, recordIds = []) {

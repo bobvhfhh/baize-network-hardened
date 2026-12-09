@@ -19,6 +19,7 @@ import { SqliteStore } from "./services/sqlite-store.js";
 import { SslSettingsService } from "./services/cloudflare/ssl-settings-service.js";
 import { WorkersService } from "./services/cloudflare/workers-service.js";
 import { ZonesService } from "./services/cloudflare/zones-service.js";
+import { ZoneSettingsMutationQueue } from "./services/cloudflare/zone-settings-mutation-queue.js";
 import { AnalyticsController } from "./controllers/analytics-controller.js";
 import { AutomationController } from "./controllers/automation-controller.js";
 import { CacheSettingsController } from "./controllers/cache-settings-controller.js";
@@ -70,8 +71,10 @@ export function createContainer(config) {
   const developerResourcesService = new DeveloperResourcesService({
     cloudflareClient,
   });
+  const zoneSettingsMutationQueue = new ZoneSettingsMutationQueue();
   const cacheSettingsService = new CacheSettingsService({
     cloudflareClient,
+    zoneSettingsMutationQueue,
   });
   const certificatesService = new CertificatesService({
     cloudflareClient,
@@ -88,10 +91,12 @@ export function createContainer(config) {
   });
   const sslSettingsService = new SslSettingsService({
     cloudflareClient,
+    zoneSettingsMutationQueue,
   });
   const automationService = new AutomationService({
     cloudflareClient,
     dnsRecordsService,
+    zoneSettingsMutationQueue,
   });
   const workersService = new WorkersService({
     cloudflareClient,
