@@ -356,6 +356,35 @@ Claude 复核了实际 diff：规则队列按 Zone+规则键串行，覆盖读�
 
 本轮发现 2 类产品问题和 1 类测试基础设施问题，因此连续无新问题的复查计数再次重新开始：第 12 轮为整体复查第 1 轮（重新计数），第 13 轮为整体复查第 2 轮（最终复查）。
 
+## 第 12 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。对照 C1–C18 与前十一轮记录，重点复核跨服务并发与幂等、写入确认、DNS 代理批量启停、设置写入串行、错误映射与测试覆盖。本轮发现并修复 2 类新的可验证问题。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R12-01 DNS 代理批量启停与普通 DNS 更新竞态 | `AutomationService.updateDnsProxy` 在 Zone 级别没有串行队列，读取、筛选、逐条 PATCH 和状态重读可与其他代理请求交错；同一记录的普通 DNS 编辑还可能在代理 PATCH 期间被旧记录快照覆盖，导致类型、名称、内容、TTL 或备注回退。修复前 7 项回归中 5 项失败；中间版本仍以 1 项失败证明普通 DNS 更新没有共享记录锁；边界回归复现了等待期间记录已变为目标状态仍计入 `applied`、记录类型变化后继续代理写入。 | `updateDnsProxy` 按 Zone + `dns-proxy` 使用 `withRuleMutation` 串行覆盖读取、写入、确认和状态重读；`DnsRecordsService` 增加按 Zone+记录 ID 的 `withRecordMutation`，普通 DNS 更新/删除与代理写入共享记录锁；锁内重读最新记录并按完整字段 PATCH，仅改变 `proxied`；记录已处于目标状态不重复计数，类型/代理能力变化或记录消失时返回格式化 502。新增 `test/automation-dns-concurrency.test.js` 10 项，修复后 10/10 通过。 |
+| R12-02 自动优化、缓存与 SSL 设置跨服务并发覆盖 | 自动优化普通设置和预设仅在 `AutomationService` 私有队列中串行；`CacheSettingsService.updateSettings` 与 `SslSettingsService.updateSettings` 会写相同的 Zone 设置，但没有共享该队列。自动优化先发起 `cache_level` PATCH 并挂起时，缓存页后发的 PATCH 仍会同时发出，先发写入可能最后完成并覆盖后发值。修复前两个回归均观察到第二个 PATCH 在首个请求挂起时发出（`2 !== 1`）。 | 新增 `ZoneSettingsMutationQueue`，按小写 Zone ID 排队；`bootstrap.js` 创建一个实例并注入 `AutomationService`、`CacheSettingsService` 和 `SslSettingsService`。三个服务的 `updateSettings` 以及 `applyPreset` 都将 PATCH、写入确认和最终状态读取放在同一个 Zone 队列操作中；不同 Zone 独立执行；单独构造服务时保留本地队列以兼容现有调用。新增 `test/zone-setting-cross-service-concurrency.test.js` 3 项，修复后 3/3 通过；`test/automation-setting-concurrency.test.js` 2 项继续覆盖服务内设置/预设顺序。 |
+
+待下轮核实项：自动优化防火墙 toggle 使用 `AutomationService` 自有的 `firewall:<key>` 锁，而 `FirewallRulesService` 的 create/update/delete 没有对应队列；页面规则 toggle 与 `PageRulesService` 的写入也未共享跨服务锁。本轮只核实并记录，未复现/未改动，留给第 13 轮判断是否构成可证实的竞态并决定修复。
+
+### 第 12 轮审查结论
+
+Claude 复核实际 diff（9 个文件，+649/−94）：共享队列在操作完成或抛错时释放对应 Zone 锁，bootstrap 注入同一实例；DNS 代理在记录锁内重读最新记录、校验类型/代理能力/当前状态并按完整记录字段 PATCH，`applied.count` 只统计实际写入；缓存/SSL/自动优化设置写入、确认与最终读取整体串行，跨 Zone 仍并行。未发现阻塞问题。独立运行 `npm run check`（退出码 0）、新增 3 个测试文件 15/15 通过、`git diff --check`（退出码 0）；全量 `npm test` 1353 项，1345 通过、8 失败，失败均为既有 Windows 类别（4 项 Unix 路径/权限断言、4 项 SQLite EBUSY），未出现在本轮修改的测试中。Codex 另跑本轮新增与相关专项 269/269、全量同为 1345 通过/8 失败，串行诊断另有 2 项 `ENOTEMPTY` 清理波动。
+
+第 12 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| 本轮新增与相关专项 | Codex 269/269 通过，0 失败；Claude 复跑新增 3 文件 15/15。 |
+| 跨服务队列回归 | 3/3 通过；修复前 2 项因后发 PATCH 提前发出而失败。 |
+| `npm test`（Windows 原生） | Claude 复跑 1353 项，1345 通过、8 失败、0 跳过；失败为 4 项 Unix 路径/权限断言、4 项 SQLite EBUSY，均为既有环境类别；Codex 最终复跑同为 1345/8，串行诊断另有 2 项 ENOTEMPTY。 |
+| `git diff --check` | 通过，退出码 0。 |
+| 工作区保全 | 复现与验证记录保存在 `artifacts/audit/round12-*`；审计文档未被 Codex 修改。 |
+| 提交与推送 | 代码提交 `1d70e4b` 已推送 `origin/main`；本轮审计记录随后单独提交，远端 SHA 直接核实。 |
+
+本轮发现并修复 2 类产品问题，连续无新问题的复查计数再次重新开始：第 13 轮为整体复查第 1 轮（重新计数），第 14 轮为整体复查第 2 轮（最终复查）。
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
@@ -369,6 +398,7 @@ Claude 复核了实际 diff：规则队列按 Zone+规则键串行，覆盖读�
 - 第 9 轮专项回归：6 文件 213/213；相关 11 文件 204/204（Claude 复核）。
 - 第 10 轮专项回归：12 文件 281/281；相关 15 文件 399/399（Claude 复核）。
 - 第 11 轮专项回归：15 文件 316/316；相关 21 文件 424/424；端口/环境/认证 3 文件 72/72（Claude 复核）。
+- 第 12 轮专项回归：Codex 新增与相关 269/269；Claude 复跑新增 3 文件 15/15；跨服务队列 3/3（修复前 2 项失败）。
 - 第 3 轮 Windows 全量：884 项，873 通过、11 项环境相关失败。
 - 第 4 轮 Windows 全量：977 项，964 通过、13 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
 - 第 5 轮 Windows 全量：982 项，974 通过、8 项环境相关失败；完整回归需在 Linux Node.js 24 环境复核。
@@ -378,8 +408,9 @@ Claude 复核了实际 diff：规则队列按 Zone+规则键串行，覆盖读�
 - 第 9 轮 Windows 全量：1221 项，Claude 复跑 1209 通过、12 项环境相关失败（4 项路径/权限、4 项 EBUSY、2 项 ENOTEMPTY、2 项父测试汇总）；Codex 另一次运行 1210 通过、11 失败，差异为临时目录清理竞态；完整回归需在 Linux Node.js 24 环境复核。
 - 第 10 轮 Windows 全量：1315 项，Claude 复跑 1307 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；Codex 另一次运行 1304 通过、11 失败，差异为临时目录清理竞态；完整回归需在 Linux Node.js 24 环境复核。
 - 第 11 轮 Windows 全量：1338 项，Claude 复跑 1327 通过、11 项环境相关失败（4 项路径/权限、4 项 EBUSY、2 项 ENOTEMPTY、1 项父测试汇总）；未出现 `bad port`；完整回归需在 Linux Node.js 24 环境复核。
+- 第 12 轮 Windows 全量：1353 项，Claude 复跑 1345 通过、8 项环境相关失败（4 项路径/权限、4 项 EBUSY）；Codex 最终复跑同为 1345/8，串行诊断另有 2 项 ENOTEMPTY；完整回归需在 Linux Node.js 24 环境复核。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最新提交与推送：第 11 轮代码提交 `f174329` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
+- 最新提交与推送：第 12 轮代码提交 `1d70e4b` 已推送 `origin/main`；远端 SHA 直接核实与本地一致，工作区干净（本轮审计记录随后单独提交）。
 
 ## 环境限制
 
