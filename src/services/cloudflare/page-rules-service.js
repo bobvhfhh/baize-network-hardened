@@ -1,5 +1,6 @@
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
+import { ZoneRuleMutationQueue } from "./zone-rule-mutation-queue.js";
 
 const pageRuleStatusValues = new Set(["active", "disabled"]);
 const cacheLevelValues = new Set([
@@ -319,10 +320,15 @@ function mergePageRuleUpdate(update, current) {
 }
 
 export class PageRulesService {
-  constructor({ cloudflareClient, perPage = 50 }) {
+  constructor({ cloudflareClient, perPage = 50, zoneRuleMutationQueue }) {
     this.cloudflareClient = cloudflareClient;
     this.perPage = perPage;
     this.mutationLocks = new Map();
+    this.zoneRuleMutationQueue = zoneRuleMutationQueue || new ZoneRuleMutationQueue();
+  }
+
+  withZoneRuleMutation(zoneId, operation) {
+    return this.zoneRuleMutationQueue.run(`page-rules:${zoneId}`, operation);
   }
 
   async withRuleMutation(zoneId, ruleId, operation) {
@@ -374,19 +380,22 @@ export class PageRulesService {
 
   async createRule(zoneId, input) {
     assertCloudflareId(zoneId, "区域 ID");
-    const payload = await this.cloudflareClient.post(
-      `zones/${zoneId}/pagerules`,
-      normalizePageRuleInput(input)
-    );
+    const body = normalizePageRuleInput(input);
+    return this.withZoneRuleMutation(zoneId, async () => {
+      const payload = await this.cloudflareClient.post(
+        `zones/${zoneId}/pagerules`,
+        body
+      );
 
-    return normalizePageRule(payload.result || {});
+      return normalizePageRule(payload.result || {});
+    });
   }
 
   async updateRule(zoneId, ruleId, input) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(ruleId, "页面规则 ID");
     const update = normalizePageRuleUpdate(input);
-    return this.withRuleMutation(zoneId, ruleId, async () => {
+    return this.withZoneRuleMutation(zoneId, () => this.withRuleMutation(zoneId, ruleId, async () => {
       const path = `zones/${zoneId}/pagerules/${ruleId}`;
       let body = { status: update.status };
       if (Object.keys(update).some((key) => key !== "status")) {
@@ -397,15 +406,15 @@ export class PageRulesService {
       const payload = await this.cloudflareClient.patch(path, body);
       assertCurrentPageRule(payload.result, ruleId);
       return normalizePageRule(payload.result);
-    });
+    }));
   }
 
   async deleteRule(zoneId, ruleId) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(ruleId, "页面规则 ID");
-    return this.withRuleMutation(zoneId, ruleId, async () => {
+    return this.withZoneRuleMutation(zoneId, () => this.withRuleMutation(zoneId, ruleId, async () => {
       const payload = await this.cloudflareClient.delete(`zones/${zoneId}/pagerules/${ruleId}`);
       return { id: payload.result?.id || ruleId };
-    });
+    }));
   }
 }

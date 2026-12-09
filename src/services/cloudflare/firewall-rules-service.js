@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
+import { ZoneRuleMutationQueue } from "./zone-rule-mutation-queue.js";
 
 const firewallActions = new Set([
   "block",
@@ -270,9 +271,14 @@ function normalizeUpdateInput(input = {}) {
 }
 
 export class FirewallRulesService {
-  constructor({ cloudflareClient, perPage = 50 }) {
+  constructor({ cloudflareClient, perPage = 50, zoneRuleMutationQueue }) {
     this.cloudflareClient = cloudflareClient;
     this.perPage = perPage;
+    this.zoneRuleMutationQueue = zoneRuleMutationQueue || new ZoneRuleMutationQueue();
+  }
+
+  withZoneRuleMutation(zoneId, kind, operation) {
+    return this.zoneRuleMutationQueue.run(`${kind}:${zoneId}`, operation);
   }
 
   async listRules(zoneId) {
@@ -306,35 +312,43 @@ export class FirewallRulesService {
 
   async createRule(zoneId, input) {
     assertCloudflareId(zoneId, "区域 ID");
-    const payload = await this.cloudflareClient.post(
-      `zones/${zoneId}/firewall/rules`,
-      normalizeCreateInput(input)
-    );
-    const result = Array.isArray(payload.result) ? payload.result[0] : payload.result;
+    const body = normalizeCreateInput(input);
+    return this.withZoneRuleMutation(zoneId, "firewall", async () => {
+      const payload = await this.cloudflareClient.post(
+        `zones/${zoneId}/firewall/rules`,
+        body
+      );
+      const result = Array.isArray(payload.result) ? payload.result[0] : payload.result;
 
-    return normalizeFirewallRule(result || {});
+      return normalizeFirewallRule(result || {});
+    });
   }
 
   async updateRule(zoneId, ruleId, input) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(ruleId, "防火墙规则 ID");
-    const payload = await this.cloudflareClient.patch(
-      `zones/${zoneId}/firewall/rules/${ruleId}`,
-      normalizeUpdateInput(input)
-    );
-    const result = Array.isArray(payload.result) ? payload.result[0] : payload.result;
+    const body = normalizeUpdateInput(input);
+    return this.withZoneRuleMutation(zoneId, "firewall", async () => {
+      const payload = await this.cloudflareClient.patch(
+        `zones/${zoneId}/firewall/rules/${ruleId}`,
+        body
+      );
+      const result = Array.isArray(payload.result) ? payload.result[0] : payload.result;
 
-    return normalizeFirewallRule(result || {});
+      return normalizeFirewallRule(result || {});
+    });
   }
 
   async deleteRule(zoneId, ruleId) {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareId(ruleId, "防火墙规则 ID");
-    const payload = await this.cloudflareClient.delete(
-      `zones/${zoneId}/firewall/rules/${ruleId}`
-    );
+    return this.withZoneRuleMutation(zoneId, "firewall", async () => {
+      const payload = await this.cloudflareClient.delete(
+        `zones/${zoneId}/firewall/rules/${ruleId}`
+      );
 
-    return { id: payload.result?.id || ruleId };
+      return { id: payload.result?.id || ruleId };
+    });
   }
 
   async getRulesetState(zoneId) {
@@ -384,23 +398,25 @@ export class FirewallRulesService {
     assertCloudflareId(zoneId, "区域 ID");
     const phase = normalizeRulesetPhase(input);
     const rule = { ...normalizeRulesetRuleInput(input, phase), ref: randomUUID().replaceAll("-", "") };
-    const entrypoint = await this.getRulesetEntrypoint(zoneId, phase).catch((error) => {
-      if (error.statusCode === 404) {
-        return null;
-      }
+    return this.zoneRuleMutationQueue.run(`ruleset:${zoneId}`, async () => {
+      const entrypoint = await this.getRulesetEntrypoint(zoneId, phase).catch((error) => {
+        if (error.statusCode === 404) {
+          return null;
+        }
 
-      throw error;
+        throw error;
+      });
+      const payload = entrypoint
+        ? await this.cloudflareClient.post(`zones/${zoneId}/rulesets/${entrypoint.id}/rules`, rule)
+        : await this.cloudflareClient.post(`zones/${zoneId}/rulesets`, {
+            name: phase === "http_ratelimit" ? "Rate limiting rules" : "Custom WAF rules",
+            description: "Managed by Cloudflare 优选面板",
+            kind: "zone",
+            phase,
+            rules: [rule],
+          });
+      return writtenRulesetRule(payload.result, phase, entrypoint?.id, (item) => item?.ref === rule.ref);
     });
-    const payload = entrypoint
-      ? await this.cloudflareClient.post(`zones/${zoneId}/rulesets/${entrypoint.id}/rules`, rule)
-      : await this.cloudflareClient.post(`zones/${zoneId}/rulesets`, {
-          name: phase === "http_ratelimit" ? "Rate limiting rules" : "Custom WAF rules",
-          description: "Managed by Cloudflare 优选面板",
-          kind: "zone",
-          phase,
-          rules: [rule],
-        });
-    return writtenRulesetRule(payload.result, phase, entrypoint?.id, (item) => item?.ref === rule.ref);
   }
 
   async updateRulesetRule(zoneId, rulesetId, ruleId, input = {}) {
@@ -411,11 +427,14 @@ export class FirewallRulesService {
       throw new HttpError(400, "更新 Ruleset 规则时必须提供阶段 phase");
     }
     const phase = normalizeRulesetPhase(input);
-    const payload = await this.cloudflareClient.patch(
-      `zones/${zoneId}/rulesets/${rulesetId}/rules/${ruleId}`,
-      normalizeRulesetRuleInput(input, phase)
-    );
-    return writtenRulesetRule(payload.result, phase, rulesetId, (item) => item?.id === ruleId);
+    const body = normalizeRulesetRuleInput(input, phase);
+    return this.zoneRuleMutationQueue.run(`ruleset:${zoneId}`, async () => {
+      const payload = await this.cloudflareClient.patch(
+        `zones/${zoneId}/rulesets/${rulesetId}/rules/${ruleId}`,
+        body
+      );
+      return writtenRulesetRule(payload.result, phase, rulesetId, (item) => item?.id === ruleId);
+    });
   }
 
   async deleteRulesetRule(zoneId, rulesetId, ruleId) {
@@ -423,10 +442,12 @@ export class FirewallRulesService {
     assertCloudflareResourceId(rulesetId, "Ruleset ID");
     assertCloudflareResourceId(ruleId, "Ruleset 规则 ID");
 
-    await this.cloudflareClient.delete(
-      `zones/${zoneId}/rulesets/${rulesetId}/rules/${ruleId}`
-    );
+    return this.zoneRuleMutationQueue.run(`ruleset:${zoneId}`, async () => {
+      await this.cloudflareClient.delete(
+        `zones/${zoneId}/rulesets/${rulesetId}/rules/${ruleId}`
+      );
 
-    return { id: ruleId, rulesetId };
+      return { id: ruleId, rulesetId };
+    });
   }
 }

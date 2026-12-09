@@ -4,6 +4,7 @@ import { normalizeDnsRecord } from "./dns-record-normalizer.js";
 import { normalizeFirewallRule } from "./firewall-rules-service.js";
 import { normalizePageRule } from "./page-rules-service.js";
 import { assertZoneSettingWrite } from "./zone-setting-write-confirmation.js";
+import { ZoneRuleMutationQueue } from "./zone-rule-mutation-queue.js";
 import { ZoneSettingsMutationQueue } from "./zone-settings-mutation-queue.js";
 import {
   automationFirewallDefinitionsByKey,
@@ -202,11 +203,12 @@ function readCloudflareErrorMessage(error) {
 }
 
 export class AutomationService {
-  constructor({ cloudflareClient, dnsRecordsService, perPage = 100, zoneSettingsMutationQueue }) {
+  constructor({ cloudflareClient, dnsRecordsService, perPage = 100, zoneRuleMutationQueue, zoneSettingsMutationQueue }) {
     this.cloudflareClient = cloudflareClient;
     this.dnsRecordsService = dnsRecordsService;
     this.perPage = perPage;
     this.ruleMutationLocks = new Map();
+    this.zoneRuleMutationQueue = zoneRuleMutationQueue || new ZoneRuleMutationQueue();
     this.zoneSettingsMutationQueue = zoneSettingsMutationQueue || new ZoneSettingsMutationQueue();
   }
 
@@ -362,7 +364,7 @@ export class AutomationService {
       throw new HttpError(400, "防火墙规则开关值无效");
     }
 
-    return this.withRuleMutation(zoneId, `firewall:${key}`, async () => {
+    return this.zoneRuleMutationQueue.runConcurrent(`firewall:${zoneId}`, () => this.withRuleMutation(zoneId, `firewall:${key}`, async () => {
       const rules = await this.listFirewallRules(zoneId);
       const rule = findAutomationFirewallRule(rules, definition);
 
@@ -381,7 +383,7 @@ export class AutomationService {
       }
 
       return this.getState(zoneId);
-    });
+    }));
   }
 
   async updatePageRuleToggle(zoneId, key, input = {}) {
@@ -396,7 +398,7 @@ export class AutomationService {
       throw new HttpError(400, "页面规则开关值无效");
     }
 
-    return this.withRuleMutation(zoneId, `page-rules:${key}`, async () => {
+    return this.zoneRuleMutationQueue.runConcurrent(`page-rules:${zoneId}`, () => this.withRuleMutation(zoneId, `page-rules:${key}`, async () => {
       const zone = await this.getZone(zoneId);
       const pattern = definition.pattern(zone.name);
 
@@ -422,7 +424,7 @@ export class AutomationService {
       }
 
       return this.getState(zoneId);
-    });
+    }));
   }
 
   async updateTieredCaching(zoneId, input = {}) {
