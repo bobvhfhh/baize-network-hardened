@@ -587,6 +587,7 @@ test("manages Workers scripts, subdomain, routes, and custom domains through Clo
         ["PUT", `/accounts/${accountId}/workers/scripts/hello-worker`],
         ["GET", `/zones/${zoneId}/workers/routes`],
         ["POST", `/zones/${zoneId}/workers/routes`],
+        ["GET", `/zones/${zoneId}/dns_records`],
         ["GET", `/zones/${zoneId}/workers/routes`],
         ["POST", `/zones/${zoneId}/workers/routes`],
         ["GET", `/zones/${zoneId}/dns_records`],

@@ -368,10 +368,10 @@ export function bindEvents(actions) {
     input.addEventListener("change", () => actions.toggleCacheSetting(input));
   });
 
-  document.querySelectorAll("[data-ssl-setting]").forEach((input) => {
-    input.addEventListener("change", () => {
-      const value = input.type === "checkbox" ? input.checked : input.value;
-      actions.updateSslSetting(input.dataset.sslSetting, value);
+  document.querySelectorAll("[data-ssl-setting]").forEach((control) => {
+    control.addEventListener(control.tagName === "BUTTON" ? "click" : "change", () => {
+      const value = control.type === "checkbox" ? control.checked : control.value;
+      actions.updateSslSetting(control.dataset.sslSetting, value);
     });
   });
 

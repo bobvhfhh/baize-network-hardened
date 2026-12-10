@@ -1,6 +1,8 @@
 import { HttpError } from "../lib/http-error.js";
 import { readJsonBody } from "../lib/request-body.js";
 
+const maxBulkCreateBodyBytes = 4 * 1024 * 1024;
+
 export class DnsRecordsController {
   constructor({ dnsRecordsService }) {
     this.dnsRecordsService = dnsRecordsService;
@@ -18,7 +20,10 @@ export class DnsRecordsController {
   };
 
   createBulk = async ({ request, params }) => {
-    const body = await readJsonBody(request, { allowArray: true });
+    const body = await readJsonBody(request, {
+      allowArray: true,
+      maxBytes: maxBulkCreateBodyBytes,
+    });
     const records = await this.dnsRecordsService.createRecords(
       params.zoneId,
       Array.isArray(body) ? body : body.records

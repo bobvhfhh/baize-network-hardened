@@ -82,6 +82,31 @@ function normalizeRoute(route = {}) {
   };
 }
 
+function sameDnsValue(left, right) {
+  return String(left ?? "").trim().toLowerCase() === String(right ?? "").trim().toLowerCase();
+}
+
+function matchesPreferredDnsTarget(record, expected) {
+  return record?.type === "CNAME" &&
+    sameDnsValue(record.name, expected.name) &&
+    sameDnsValue(record.content, expected.content) &&
+    record.ttl === expected.ttl &&
+    record.proxied === expected.proxied &&
+    sameDnsValue(record.comment, expected.comment);
+}
+
+function samePreferredDnsSnapshot(record, snapshot) {
+  return record?.id === snapshot?.id &&
+    sameDnsValue(record.type, snapshot.type) &&
+    sameDnsValue(record.name, snapshot.name) &&
+    sameDnsValue(record.content, snapshot.content) &&
+    record.ttl === snapshot.ttl &&
+    record.priority === snapshot.priority &&
+    record.proxied === snapshot.proxied &&
+    sameDnsValue(record.comment, snapshot.comment) &&
+    isDeepStrictEqual(record.tags, snapshot.tags);
+}
+
 function normalizeDomain(domain = {}) {
   assertWorkerResource(domain, domain?.id);
   return {
@@ -629,22 +654,22 @@ export class WorkersService {
     this.dnsRecordsService = dnsRecordsService;
     this.perPage = perPage;
     this.workerMutationLocks = new Map();
-    this.preferredRouteMutationLocks = new Map();
+    this.routeMutationLocks = new Map();
   }
 
-  async withPreferredRouteMutation(zoneId, pattern, operation) {
-    const key = JSON.stringify([zoneId.toLowerCase(), pattern]);
-    const previous = this.preferredRouteMutationLocks.get(key);
+  async withRouteMutation(zoneId, operation) {
+    const key = String(zoneId).toLowerCase();
+    const previous = this.routeMutationLocks.get(key);
     let release;
     const current = new Promise((resolve) => { release = resolve; });
-    this.preferredRouteMutationLocks.set(key, current);
+    this.routeMutationLocks.set(key, current);
     if (previous) await previous;
     try {
       return await operation();
     } finally {
       release();
-      if (this.preferredRouteMutationLocks.get(key) === current) {
-        this.preferredRouteMutationLocks.delete(key);
+      if (this.routeMutationLocks.get(key) === current) {
+        this.routeMutationLocks.delete(key);
       }
     }
   }
@@ -999,9 +1024,15 @@ export class WorkersService {
       {}
     );
 
+    const tail = payload?.result;
+    if (!tail || typeof tail !== "object" || Array.isArray(tail) ||
+        ![tail.id, tail.url].some((value) => typeof value === "string" && value.trim())) {
+      throw new HttpError(502, "Cloudflare 已接受请求但未返回 Tail 会话信息，请重试或到 Cloudflare 控制台确认");
+    }
+
     return {
       accountId: resolved.accountId,
-      tail: payload.result || {},
+      tail,
       note: "Cloudflare Tail 会话用于实时日志流，请使用返回的 url 或 id 在前端建立日志查看连接。",
     };
   }
@@ -1091,6 +1122,15 @@ export class WorkersService {
     return fetchedZoneName;
   }
 
+  async createRouteWithoutLock(zoneId, input = {}) {
+    const payload = await this.cloudflareClient.post(`zones/${zoneId}/workers/routes`, {
+      pattern: input.pattern,
+      script: input.scriptName,
+    });
+
+    return normalizeRoute(payload.result || {});
+  }
+
   async createRoute(zoneId, input = {}) {
     assertCloudflareId(zoneId, "区域 ID");
     const workerName = assertWorkerName(input.scriptName);
@@ -1098,12 +1138,62 @@ export class WorkersService {
     const pattern = normalizeZoneScopedHostname(input.pattern, zoneName, {
       allowPath: true,
     });
-    const payload = await this.cloudflareClient.post(`zones/${zoneId}/workers/routes`, {
-      pattern,
-      script: workerName,
-    });
+    return this.withRouteMutation(zoneId, () =>
+      this.createRouteWithoutLock(zoneId, { pattern, scriptName: workerName })
+    );
+  }
 
-    return normalizeRoute(payload.result || {});
+  async restorePreferredDnsRecord(zoneId, hostname, previousRecords, expected) {
+    const currentRecords = (await this.dnsRecordsService.listRecords(zoneId))
+      .filter((record) => sameDnsValue(record.name, hostname));
+
+    if (currentRecords.length === previousRecords.length &&
+        previousRecords.every((previous) =>
+          currentRecords.some((record) => samePreferredDnsSnapshot(record, previous)))) {
+      return;
+    }
+
+    if (previousRecords.length === 1) {
+      const previous = previousRecords[0];
+
+      const current = currentRecords.find((record) => record.id === previous.id);
+      if (!current || !matchesPreferredDnsTarget(current, expected)) {
+        throw new HttpError(409, `DNS record ${hostname} changed during rollback; review its current value`);
+      }
+
+      const restored = await this.dnsRecordsService.updateRecord(
+        zoneId,
+        previous.id,
+        {
+          type: previous.type,
+          name: previous.name,
+          content: previous.content,
+          ttl: previous.ttl,
+          proxied: previous.proxied,
+          comment: previous.comment,
+        },
+        { expectedRecord: expected, unchangedRecord: previous }
+      );
+      if (!samePreferredDnsSnapshot(restored, previous)) {
+        throw new HttpError(502, `DNS record ${hostname} restore response was not confirmed`);
+      }
+      return;
+    }
+
+    if (previousRecords.length === 0 && currentRecords.length === 0) return;
+    if (previousRecords.length !== 0 || currentRecords.some((record) => !matchesPreferredDnsTarget(record, expected))) {
+      throw new HttpError(409, `DNS record ${hostname} changed during rollback; review its current value`);
+    }
+
+    for (const record of currentRecords) {
+      await this.dnsRecordsService.deleteRecord(zoneId, record.id, { expectedRecord: expected });
+    }
+
+    const remaining = (await this.dnsRecordsService.listRecords(zoneId))
+      .filter((record) => sameDnsValue(record.name, hostname));
+    if (remaining.length) {
+      throw new HttpError(502, `DNS record ${hostname} delete was not confirmed`);
+    }
   }
 
   async createPreferredRoute(zoneId, input = {}) {
@@ -1125,7 +1215,17 @@ export class WorkersService {
       throw new HttpError(400, "Worker 优选路由模式必须是访问域名 + /*");
     }
 
-    return this.withPreferredRouteMutation(zoneId, pattern, async () => {
+    return this.withRouteMutation(zoneId, async () => {
+      const dnsTarget = {
+        type: "CNAME",
+        name: accessHostname,
+        content: preferredHostname,
+        ttl: 1,
+        proxied: false,
+        comment: preferredRouteComment,
+      };
+      const previousRecords = (await this.dnsRecordsService.listRecords(zoneId))
+        .filter((record) => sameDnsValue(record.name, accessHostname));
       const existingRoute = (await this.listRoutes(zoneId)).find(
         (route) => route.pattern === pattern
       );
@@ -1139,34 +1239,34 @@ export class WorkersService {
 
       const route =
         existingRoute ||
-        (await this.createRoute(zoneId, {
-          pattern,
-          scriptName: workerName,
-          zoneName,
-        }));
+        (await this.createRouteWithoutLock(zoneId, { pattern, scriptName: workerName }));
       let dnsRecord;
 
       try {
-        dnsRecord = await this.dnsRecordsService.upsertCnameRecord(zoneId, {
-          name: accessHostname,
-          content: preferredHostname,
-          ttl: 1,
-          proxied: false,
-          comment: preferredRouteComment,
-        });
+        dnsRecord = await this.dnsRecordsService.upsertCnameRecord(zoneId, dnsTarget);
       } catch (error) {
+        const cleanupFailures = [];
+        try {
+          await this.restorePreferredDnsRecord(zoneId, accessHostname, previousRecords, dnsTarget);
+        } catch (cleanupError) {
+          cleanupFailures.push(`DNS ${accessHostname}: ${cleanupError.message}`);
+        }
+
         if (!existingRoute && route?.id) {
           try {
-            await this.deleteRoute(zoneId, route.id);
+            await this.deleteRouteWithoutLock(zoneId, route.id);
           } catch (cleanupError) {
-            throw new HttpError(error.statusCode || 502,
-              error.message + "；新建 Worker 路由 " + route.id + " 清理失败：" + cleanupError.message + "。请刷新路由列表后清理。");
+            cleanupFailures.push(`Worker route ${route.id}: ${cleanupError.message}`);
           }
+        }
+
+        if (cleanupFailures.length) {
+          throw new HttpError(error.statusCode || 502,
+            `${error.message}; cleanup failed: ${cleanupFailures.join("; ")}`);
         }
 
         throw error;
       }
-
       return {
         accessHostname,
         dnsRecord,
@@ -1183,6 +1283,10 @@ export class WorkersService {
     assertCloudflareId(zoneId, "区域 ID");
     assertCloudflareResourceId(routeId, "Worker 路由 ID");
 
+    return this.withRouteMutation(zoneId, () => this.deleteRouteWithoutLock(zoneId, routeId));
+  }
+
+  async deleteRouteWithoutLock(zoneId, routeId) {
     await this.cloudflareClient.delete(`zones/${zoneId}/workers/routes/${routeId}`);
 
     return { id: routeId };

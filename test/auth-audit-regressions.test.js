@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { generateTotpSecret, PanelAuthService } from "../src/services/panel-auth
 import { SqliteStore } from "../src/services/sqlite-store.js";
 import { allocateFetchSafePort, listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/temp-dir.js";
 
 const password = "synthetic-audit-password";
 const keyMaterial = "synthetic-auth-audit-encryption-key-material";
@@ -288,7 +289,7 @@ test("server CLI starts from an absolute checkout path containing spaces, # and 
       child.kill();
     }
     await closed;
-    await rm(fixtureRoot, { recursive: true, force: true });
+    await removeTempDir(fixtureRoot);
   });
 
   await new Promise((resolve, reject) => {

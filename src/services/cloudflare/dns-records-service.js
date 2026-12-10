@@ -115,6 +115,34 @@ function matchesExpectedRecord(current, expected) {
   );
 }
 
+function matchesCnameTarget(record, expected) {
+  return record?.type === expected.type &&
+    sameDnsValue(record.name, expected.name) &&
+    sameDnsValue(record.content, expected.content) &&
+    record.ttl === expected.ttl &&
+    record.proxied === expected.proxied &&
+    sameDnsValue(record.comment, expected.comment);
+}
+
+function sameDnsRecord(left, right) {
+  return left?.id === right?.id &&
+    sameDnsValue(left?.type, right?.type) &&
+    sameDnsValue(left?.name, right?.name) &&
+    sameDnsValue(left?.content, right?.content) &&
+    left?.ttl === right?.ttl &&
+    left?.priority === right?.priority &&
+    left?.proxied === right?.proxied &&
+    sameDnsValue(left?.comment, right?.comment) &&
+    isDeepStrictEqual(left?.tags, right?.tags);
+}
+
+function possibleCnameWriteError(name, writeError, readError) {
+  const detail = readError ? ` Read-back failed: ${readError.message}` : "";
+  return new HttpError(502,
+    `Cloudflare DNS write for ${name} could not be confirmed; the record may have been written. ` +
+    `Check its current value before retrying. Original error: ${writeError.message}${detail}`);
+}
+
 export class DnsRecordsService {
   constructor({ cloudflareClient, perPage = 100 }) {
     this.cloudflareClient = cloudflareClient;
@@ -135,6 +163,28 @@ export class DnsRecordsService {
       release();
       if (this.mutationLocks.get(key) === current) this.mutationLocks.delete(key);
     }
+  }
+
+  async confirmCnameWrite(zoneId, recordBody, previousRecord, writeError) {
+    let records;
+    try {
+      records = (await this.listRecords(zoneId))
+        .filter((record) => sameDnsValue(record.name, recordBody.name));
+    } catch (readError) {
+      throw possibleCnameWriteError(recordBody.name, writeError, readError);
+    }
+
+    const confirmed = records.find((record) =>
+      (!previousRecord || record.id === previousRecord.id) && matchesCnameTarget(record, recordBody)
+    );
+    if (confirmed) return confirmed;
+
+    const unchanged = previousRecord
+      ? records.some((record) => sameDnsRecord(record, previousRecord))
+      : records.length === 0;
+    if (unchanged) throw writeError;
+
+    throw possibleCnameWriteError(recordBody.name, writeError);
   }
 
   async listRecords(zoneId) {
@@ -248,15 +298,32 @@ export class DnsRecordsService {
         ) {
           return current;
         }
-        const payload = await this.cloudflareClient.patch(
-          `zones/${zoneId}/dns_records/${record.id}`,
-          recordBody
-        );
-        return normalizeDnsRecord(payload.result);
+        let writeError;
+        try {
+          const payload = await this.cloudflareClient.patch(
+            `zones/${zoneId}/dns_records/${record.id}`,
+            recordBody
+          );
+          const written = normalizeDnsRecord(payload?.result);
+          if (written.id === record.id && matchesCnameTarget(written, recordBody)) return written;
+          writeError = new HttpError(502, "Cloudflare DNS CNAME update response did not match the requested value");
+        } catch (error) {
+          writeError = error;
+        }
+        return this.confirmCnameWrite(zoneId, recordBody, current, writeError);
       });
     }
 
-    return this.createRecord(zoneId, recordBody);
+    let writeError;
+    try {
+      const payload = await this.cloudflareClient.post(`zones/${zoneId}/dns_records`, recordBody);
+      const written = normalizeDnsRecord(payload?.result);
+      if (matchesCnameTarget(written, recordBody)) return written;
+      writeError = new HttpError(502, "Cloudflare DNS CNAME create response did not match the requested value");
+    } catch (error) {
+      writeError = error;
+    }
+    return this.confirmCnameWrite(zoneId, recordBody, null, writeError);
   }
 
   async updateRecord(zoneId, recordId, input, { expectedRecord, unchangedRecord } = {}) {

@@ -1,6 +1,6 @@
 import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { createConfig } from "../src/config/env.js";
 import { readJsonBody } from "../src/lib/request-body.js";
 import { generateTotpSecret } from "../src/services/panel-auth-service.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/temp-dir.js";
 
 const zoneId = "a".repeat(32);
 const recordId = "b".repeat(32);
@@ -27,7 +28,7 @@ async function startPanel(t, { configured = false } = {}) {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
     container.sqliteStore.close();
-    await rm(dataDir, { force: true, recursive: true });
+    await removeTempDir(dataDir);
   });
 
   if (configured) {
@@ -118,10 +119,32 @@ test("DNS bulk accepts array and object formats while single writes reject array
   for (const body of [[record], { records: [record] }]) {
     assert.equal((await panel.post(`${path}/bulk`, body)).status, 201);
   }
+
+  const largeRecords = Array.from({ length: 20 }, (_, index) => ({
+    type: "TXT",
+    name: `_large-${index}.example.invalid`,
+    content: "x".repeat(4096),
+  }));
+  assert.ok(Buffer.byteLength(JSON.stringify({ records: largeRecords })) > 64 * 1024);
+  const largeResponse = await panel.post(`${path}/bulk`, { records: largeRecords });
+  assert.equal(largeResponse.status, 201);
+  assert.equal(largeResponse.body.records.length, 20);
+
+  const overLimitResponse = await panel.post(`${path}/bulk`, {
+    records: [{ type: "TXT", name: "large.example.invalid", content: "x".repeat(4 * 1024 * 1024) }],
+  });
+  assert.equal(overLimitResponse.status, 413);
+
+  const oversizedSingleResponse = await panel.post(path, {
+    type: "TXT", name: "large.example.invalid", content: "x".repeat(70 * 1024),
+  });
+  assert.equal(oversizedSingleResponse.status, 413);
+
   for (const body of [[recordId], { recordIds: [recordId] }]) {
     assert.equal((await panel.post(`${path}/bulk-delete`, body)).status, 200);
   }
-  assert.deepEqual(writes.map(({ method }) => method), ["POST", "POST", "DELETE", "DELETE"]);
+  assert.equal(writes.filter(({ method }) => method === "POST").length, 22);
+  assert.deepEqual(writes.slice(-2).map(({ method }) => method), ["DELETE", "DELETE"]);
   assert.equal(writes[0].body.ttl, 300);
   assert.equal(writes[0].body.priority, 1);
   assert.equal(writes[0].body.proxied, false);

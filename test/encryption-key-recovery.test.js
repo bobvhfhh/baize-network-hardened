@@ -12,6 +12,7 @@ import { PersistentSecretService, encryptionKeyRecoveryMessage } from "../src/se
 import { SecretBox } from "../src/services/secret-box.js";
 import { SqliteStore } from "../src/services/sqlite-store.js";
 import { startFetchSafeServer } from "./helpers/fetch-safe-server.js";
+import { removeTempDir } from "./helpers/temp-dir.js";
 
 const originalKey = "original-database-encryption-key-material";
 const incorrectKey = "different-database-encryption-key-material";
@@ -21,7 +22,7 @@ const totpSecret = "synthetic-stored-totp-secret";
 
 async function fixture(t, { accounts = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "cf-panel-key-recovery-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTempDir(dir));
   const secretPath = join(dir, "secret.key");
   const databasePath = join(dir, "panel.sqlite");
   await writeFile(secretPath, `${originalKey}\n`, { mode: 0o600 });
@@ -86,7 +87,7 @@ async function assertRestoredStartup(config, { accounts = true } = {}) {
 
 test("new empty databases create a private key and initialize normally", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cf-panel-new-key-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTempDir(dir));
   const config = createConfig({ DATA_DIR: dir });
   const container = createContainer(config);
 
@@ -183,7 +184,7 @@ test("startup validates every encrypted administrator and account field", async 
 
 test("legacy ciphertext is checked before schema migration and migrates with the original key", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cf-panel-legacy-key-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTempDir(dir));
   const databasePath = join(dir, "panel.sqlite");
   const database = new DatabaseSync(databasePath);
   database.exec(`CREATE TABLE cloudflare_accounts (
@@ -213,7 +214,7 @@ test("legacy ciphertext is checked before schema migration and migrates with the
 
 test("exclusive key creation preserves another creator's valid key", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cf-panel-exclusive-key-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTempDir(dir));
   const secretPath = join(dir, "secret.key");
   await writeFile(secretPath, `${originalKey}\n`, { mode: 0o600 });
   const service = new PersistentSecretService({ secretPath });

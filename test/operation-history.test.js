@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { allocatePanelPort, preparePanelTestEnvironment } from "./helpers/panel-test-environment.js";
+import { OperationHistoryService } from "../src/services/operation-history-service.js";
 
 async function listen(server) {
   const port = await listenOnFetchSafePort(server);
@@ -210,6 +211,16 @@ test("records mutating API operation history without exposing request bodies", a
     await panel.stop();
     cloudflareMock.close();
   }
+});
+
+test("operation history records mutating API paths regardless of prefix case", () => {
+  const history = new OperationHistoryService();
+
+  assert.equal(history.shouldRecord("POST", "/API/zones/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/purge-cache"), true);
+  assert.equal(history.shouldRecord("POST", "/API/session/logout"), false);
+  assert.equal(history.shouldRecord("POST", "/API/setup/complete"), false);
+  assert.equal(history.record({ method: "POST", pathname: "/API/zones/zone-id/purge-cache" }).path,
+    "zones/zone-id/purge-cache");
 });
 
 test("renders operation history view with filters and compact rows", async () => {

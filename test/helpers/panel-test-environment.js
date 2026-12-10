@@ -1,10 +1,11 @@
 import { createHmac } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { SqliteStore } from "../../src/services/sqlite-store.js";
 import { allocateFetchSafePort } from "./fetch-safe-port.js";
+import { removeTempDirSync } from "./temp-dir.js";
 
 const defaultTotpSecret = "JBSWY3DPEHPK3PXP";
 const defaultPassword = "strong-password";
@@ -370,7 +371,7 @@ export function preparePanelTestEnvironment(env = {}) {
       if (panels.get(panel.port) === panel) {
         panels.delete(panel.port);
       }
-      rmSync(dataDir, { force: true, recursive: true });
+      removeTempDirSync(dataDir);
     },
     registerPort(actualPort) {
       const normalizedActualPort = Number(actualPort);

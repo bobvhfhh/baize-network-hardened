@@ -13,13 +13,6 @@ function matchRoute(method, pathname) {
     };
   }
 
-  if (pathname === "/api/workers/queues") {
-    return {
-      key: `${method} /api/workers/queues`,
-      params: {},
-    };
-  }
-
   const developerResourcePagesBuildConfigMatch = pathname.match(
     /^\/api\/developer-resources\/pages\/(?<resourceId>[^/]{1,256})\/build-config$/i
   );
@@ -643,7 +636,7 @@ export function createApiRouter({
     ],
     ["GET /api/workers", workersController.list],
     ["POST /api/workers", workersController.create],
-    ["GET /api/workers/queues", workersController.listQueues],
+    ["GET /api/worker-queues", workersController.listQueues],
     ["GET /api/workers/:scriptName", workersController.get],
     ["PUT /api/workers/:scriptName", workersController.update],
     ["DELETE /api/workers/:scriptName", workersController.delete],
@@ -742,8 +735,9 @@ export function createApiRouter({
       return async (context) => {
         const startedAt = Date.now();
         const sessionCredentials = credentialSessionService?.getCredentials(context.request);
-        const isSessionRoute = context.url.pathname.startsWith("/api/session/");
-        const isSetupRoute = context.url.pathname.startsWith("/api/setup/");
+        const normalizedPathname = context.url.pathname.toLowerCase();
+        const isSessionRoute = normalizedPathname.startsWith("/api/session/");
+        const isSetupRoute = normalizedPathname.startsWith("/api/setup/");
         const setupRequired = Boolean(panelAuthService?.getSetupState?.().setupRequired);
         const requiresPanelLogin = !setupRequired && panelAuthService?.isConfigured() && !isSessionRoute && !isSetupRoute;
         let credentials = null;
@@ -850,7 +844,7 @@ export function createApiRouter({
       };
     },
     isApiPath(url) {
-      return url.pathname.startsWith("/api/");
+      return url.pathname.toLowerCase().startsWith("/api/");
     },
   };
 }

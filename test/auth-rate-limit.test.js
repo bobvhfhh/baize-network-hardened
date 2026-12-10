@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { createConfig } from "../src/config/env.js";
 import { generateTotpSecret } from "../src/services/panel-auth-service.js";
 import { RateLimiterService } from "../src/services/rate-limiter-service.js";
 import { allocatePanelPort, makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/temp-dir.js";
 
 const password = "strong-test-password";
 
@@ -30,7 +31,7 @@ async function startPanel(t, env = {}, { configured = true } = {}) {
   t.after(async () => {
     await new Promise((resolve) => server.close(resolve));
     container.sqliteStore.close();
-    await rm(dataDir, { force: true, recursive: true });
+    await removeTempDir(dataDir);
   });
 
   if (configured) {

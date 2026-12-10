@@ -1,6 +1,6 @@
 import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { CloudflareClient } from "../src/services/cloudflare/cloudflare-client.j
 import { DeveloperResourcesService } from "../src/services/cloudflare/developer-resources-service.js";
 import { generateTotpSecret } from "../src/services/panel-auth-service.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/temp-dir.js";
 
 const accountId = "a".repeat(32);
 const namespaceId = "b".repeat(32);
@@ -108,7 +109,7 @@ test("KV, R2 and Tunnel write errors keep private content out of HTTP responses 
   } finally {
     if (server.listening) await new Promise((resolve) => server.close(resolve));
     container.sqliteStore.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   }
 });
 

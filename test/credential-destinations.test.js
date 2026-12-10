@@ -1,6 +1,6 @@
 import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { createConfig } from "../src/config/env.js";
 import { CloudflareClient } from "../src/services/cloudflare/cloudflare-client.js";
 import { generateTotpSecret } from "../src/services/panel-auth-service.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/temp-dir.js";
 
 const official = "https://api.cloudflare.com/client/v4";
 
@@ -125,6 +126,6 @@ test("sensitive writes keep upstream error status and hide the echoed body in re
   } finally {
     if (server.listening) await new Promise((resolve) => server.close(resolve));
     container.sqliteStore.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   }
 });

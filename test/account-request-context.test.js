@@ -1,6 +1,6 @@
 import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { createContainer } from "../src/bootstrap.js";
 import { createConfig } from "../src/config/env.js";
 import { generateTotpSecret } from "../src/services/panel-auth-service.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/temp-dir.js";
 
 async function panel(t) {
   const dataDir = await mkdtemp(join(tmpdir(), "network-account-context-"));
@@ -40,7 +41,7 @@ async function panel(t) {
   t.after(async () => {
     await new Promise((done) => server.close(done));
     container.sqliteStore.close();
-    await rm(dataDir, { recursive: true, force: true });
+    await removeTempDir(dataDir);
   });
   await listenOnFetchSafePort(server);
   const origin = `http://127.0.0.1:${server.address().port}`;

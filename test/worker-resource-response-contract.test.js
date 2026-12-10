@@ -35,6 +35,25 @@ test("Worker settings never pass malformed bindings to the frontend", async () =
   assert.deepEqual((await api.getSettings(accountId, "demo")).bindings, []);
 });
 
+test("Worker Tail requires usable upstream session information", async () => {
+  const account = { id: accountId, name: "Test Account", type: "standard" };
+
+  for (const result of [undefined, null, [], {}, { id: "" }, { url: "  " }, { id: 12, url: null }]) {
+    const api = new WorkersService({ cloudflareClient: {
+      async get() { return { result: [account] }; },
+      async post() { return { ...(result === undefined ? {} : { result }) }; },
+    } });
+    await assert.rejects(api.createTail(accountId, "demo"), { statusCode: 502 });
+  }
+
+  const tail = { id: "tail-1", url: "wss://tail.example.invalid/session" };
+  const api = new WorkersService({ cloudflareClient: {
+    async get() { return { result: [account] }; },
+    async post() { return { result: tail }; },
+  } });
+  assert.deepEqual((await api.createTail(accountId, "demo")).tail, tail);
+});
+
 test("Worker route and domain creation require an upstream resource confirmation", async () => {
   for (const result of malformed) {
     const api = new WorkersService({ cloudflareClient: {

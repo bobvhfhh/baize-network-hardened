@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { removeTempDir } from "./helpers/temp-dir.js";
 
 import { createContainer } from "../src/bootstrap.js";
 import { createConfig } from "../src/config/env.js";
@@ -23,7 +24,7 @@ async function fixture(t, { failDeploy = true, failRestore = false, failAccessUp
   const container = createContainer(createConfig({ DATA_DIR: directory }));
   t.after(async () => {
     container.sqliteStore.close();
-    await rm(directory, { force: true, recursive: true });
+    await removeTempDir(directory);
   });
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();

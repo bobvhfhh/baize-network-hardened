@@ -665,7 +665,7 @@ export async function createWorkerTail(scriptName, accountId = "") {
 }
 
 export async function fetchWorkerQueues(accountId = "") {
-  const response = await apiFetch(`/api/workers/queues${accountQuery(accountId)}`);
+  const response = await apiFetch(`/api/worker-queues${accountQuery(accountId)}`);
   const payload = await readJson(response, "读取 Queues 失败");
 
   return payload.queues;

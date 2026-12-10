@@ -57,7 +57,7 @@ function resourceFromParams(params = {}) {
 }
 
 function compactPath(pathname) {
-  return pathname.replace(/^\/api\//, "");
+  return pathname.replace(/^\/api\//i, "");
 }
 
 function normalizeEntry(entry = {}) {
@@ -90,12 +90,13 @@ export class OperationHistoryService {
   }
 
   shouldRecord(method, pathname) {
+    const normalizedPathname = String(pathname || "").toLowerCase();
     return (
       mutatingMethods.has(String(method || "").toUpperCase()) &&
-      pathname.startsWith("/api/") &&
-      !pathname.startsWith("/api/operation-history") &&
-      !pathname.startsWith("/api/session/") &&
-      !pathname.startsWith("/api/setup/")
+      normalizedPathname.startsWith("/api/") &&
+      !normalizedPathname.startsWith("/api/operation-history") &&
+      !normalizedPathname.startsWith("/api/session/") &&
+      !normalizedPathname.startsWith("/api/setup/")
     );
   }
 
