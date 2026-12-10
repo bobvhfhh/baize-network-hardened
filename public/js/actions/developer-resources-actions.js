@@ -18,7 +18,7 @@ import { loadedPagesBuildConfig, pagesBuildFields } from "../pages-build-config.
 import { parseResourceKey } from "../resource-key.js";
 import { parseResourceValue } from "../resource-value.js";
 import { captureAccountContext, isAccountContextCurrent } from "../request-context.js";
-import { resetDeveloperResourceDetail, state } from "../state.js";
+import { resetDeveloperResourceDetail, resetDeveloperResourceModal as resetResourceModal, state } from "../state.js";
 import { loadedTunnelConfiguration, tunnelConfigurationNotice } from "../tunnel-config.js";
 
 const cloudflareResourceTypes = new Set(["pages", "d1", "r2", "kv", "tunnels"]);
@@ -45,14 +45,6 @@ function applyResourcePayload(payload = {}) {
   state.developerResourceAccounts = payload.accounts || state.developerResourceAccounts;
   state.developerResourceItems = payload.items || [];
   state.developerResourceLoadedType = payload.type || activeType();
-}
-
-function resetResourceModal() {
-  state.developerResourceModal = "";
-  state.developerResourceDeleteId = "";
-  state.developerResourceDeleteName = "";
-  state.developerResourceDeleteConfirm = "";
-  state.developerResourceSaving = false;
 }
 
 function clearResourceDetail() {
@@ -112,6 +104,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
   let detailActionId = 0;
   let pendingDetailRead = null;
   let modalRequestId = 0;
+  let pendingListRefresh = null;
   let templateCreation = null;
   const kvCursorHistory = new WeakMap();
 
@@ -144,12 +137,40 @@ export function createDeveloperResourcesActions({ renderApp }) {
   }
 
   function captureModal() {
-    return { ...captureScope(), requestId: modalRequestId, modal: state.developerResourceModal };
+    return { ...captureScope(), requestId: modalRequestId, modal: state.developerResourceModal,
+      viewGeneration: state.zoneViewGeneration };
   }
 
   function isCurrentModal(context) {
     return context.requestId === modalRequestId && isCurrentScope(context) &&
+      context.viewGeneration === state.zoneViewGeneration &&
       state.developerResourceModal === context.modal;
+  }
+
+  async function refreshInvalidatedResources() {
+    if (pendingListRefresh && isCurrentScope(pendingListRefresh) &&
+        state.view === "domains" && cloudflareResourceTypes.has(activeType()) &&
+        state.developerResourceLoadedType !== activeType() &&
+        !state.developerResourceModal && !state.developerResourceActiveId) {
+      await loadDeveloperResources({ preserveNotice: true });
+    }
+  }
+
+  async function refreshAfterAbandonedMutation(context) {
+    if (context.viewGeneration === state.zoneViewGeneration ||
+        context.accountId !== activeAccountId() ||
+        !isAccountContextCurrent({ csrfToken: context.sessionToken,
+          credentialId: context.panelAccountId, generation: context.generation })) {
+      return;
+    }
+
+    if (state.developerResourceType === context.type) {
+      state.developerResourceLoadedType = "";
+    }
+    pendingListRefresh = context;
+    if (isCurrentScope(context) && state.view === "domains") {
+      await refreshInvalidatedResources();
+    }
   }
 
   function canStartDetailOperation(type, readOnly) {
@@ -223,7 +244,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
     }
   }
 
-  async function loadDeveloperResources({ preserveModal = false } = {}) {
+  async function loadDeveloperResources({ preserveModal = false, preserveNotice = false } = {}) {
     const type = activeType();
 
     if (!cloudflareResourceTypes.has(type)) {
@@ -232,6 +253,9 @@ export function createDeveloperResourcesActions({ renderApp }) {
 
     const requestId = ++listRequestId;
     const scope = captureScope();
+    if (pendingListRefresh && isCurrentScope(pendingListRefresh)) {
+      pendingListRefresh = null;
+    }
     const current = () => requestId === listRequestId && isCurrentScope(scope);
     detailRequestId += 1;
     clearResourceDetail();
@@ -243,7 +267,9 @@ export function createDeveloperResourcesActions({ renderApp }) {
     state.developerResourceItems = [];
     state.developerResourceLoadedType = "";
     state.developerResourceLoading = true;
-    state.developerResourceNotice = "";
+    if (!preserveNotice) {
+      state.developerResourceNotice = "";
+    }
     renderApp();
 
     try {
@@ -284,10 +310,11 @@ export function createDeveloperResourcesActions({ renderApp }) {
     renderApp();
   }
 
-  function closeDeveloperResourceModal() {
+  async function closeDeveloperResourceModal() {
     modalRequestId += 1;
     resetResourceModal();
     renderApp();
+    await refreshInvalidatedResources();
   }
 
   async function openDeveloperResourceDetail(resourceId, { preserveDraft = false, notice = "" } = {}) {
@@ -332,10 +359,11 @@ export function createDeveloperResourcesActions({ renderApp }) {
     }
   }
 
-  function closeDeveloperResourceDetail() {
+  async function closeDeveloperResourceDetail() {
     detailRequestId += 1;
     clearResourceDetail();
     renderApp();
+    await refreshInvalidatedResources();
   }
 
   async function loadMoreKvKeys() {
@@ -602,6 +630,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
     try {
       await createDeveloperResource(type, request);
       if (!isCurrentModal(context)) {
+        await refreshAfterAbandonedMutation(context);
         return;
       }
       resetResourceModal();
@@ -667,6 +696,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
         context.accountId
       );
       if (!isCurrentModal(context)) {
+        await refreshAfterAbandonedMutation(context);
         return;
       }
       resetResourceModal();

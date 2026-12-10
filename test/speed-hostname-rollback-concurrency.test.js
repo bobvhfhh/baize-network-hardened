@@ -84,3 +84,82 @@ test("rollback deletes only the POST response ID after reading and matching its 
     { method: "DELETE", path: `zones/${zoneId}/custom_hostnames/hostname-1` },
   ]);
 });
+
+function rollbackFixture(current, restoredResult = (hostname) => hostname) {
+  let hostname = structuredClone(current);
+  const writes = [];
+  const path = `zones/${zoneId}/custom_hostnames/hostname-1`;
+  const service = new SpeedDeployService({ cloudflareClient: {
+    async get(requestPath) {
+      assert.equal(requestPath, path);
+      return { result: structuredClone(hostname) };
+    },
+    async patch(requestPath, body) {
+      writes.push({ method: "PATCH", path: requestPath, body });
+      hostname = { ...hostname, ...body };
+      return { result: restoredResult(structuredClone(hostname)) };
+    },
+    async deleteAny(requestPath) {
+      writes.push({ method: "DELETE", path: requestPath });
+      hostname = null;
+    },
+  } });
+  return { service, writes, hostname: () => hostname };
+}
+
+const written = { id: "hostname-1", configuration: {
+  custom_origin_server: input.targetDomain,
+  ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
+} };
+
+for (const existing of [false, true]) {
+  test(`rollback ${existing ? "restores" : "deletes"} a hostname when Cloudflare adds SSL defaults`, async () => {
+    const current = { ...deployed, ssl: { ...deployed.ssl,
+      settings: { min_tls_version: "1.2", http2: "on", tls_1_3: "on" } } };
+    const api = rollbackFixture(current);
+    await api.service.restoreCustomHostname({ ...input, zoneId }, existing ? before : null, written);
+    assert.deepEqual(api.hostname(), existing ? before : null);
+    assert.equal(api.writes.length, 1);
+    assert.equal(api.writes[0].method, existing ? "PATCH" : "DELETE");
+  });
+}
+
+for (const defaults of [{ http2: "on", tls_1_3: "on" }, {}]) {
+  test(`rollback confirmation accepts ${Object.keys(defaults).length ? "added" : "omitted"} SSL defaults`, async () => {
+    const snapshot = { ...before, ssl: { ...before.ssl,
+      settings: { min_tls_version: "1.3", http2: "off" } } };
+    const api = rollbackFixture(deployed, (hostname) => ({ ...hostname, ssl: { ...hostname.ssl,
+      settings: { min_tls_version: "1.3", ...defaults } } }));
+    await api.service.restoreCustomHostname({ ...input, zoneId }, snapshot, written);
+    assert.deepEqual(api.hostname(), snapshot);
+    assert.equal(api.writes.length, 1);
+    assert.equal(api.writes[0].method, "PATCH");
+  });
+}
+
+test("rollback recognizes an already restored hostname despite added SSL defaults", async () => {
+  const current = { ...before, ssl: { ...before.ssl,
+    settings: { min_tls_version: "1.3", http2: "on", tls_1_3: "on" } } };
+  const api = rollbackFixture(current);
+  await api.service.restoreCustomHostname({ ...input, zoneId }, before, written);
+  assert.deepEqual(api.hostname(), current);
+  assert.deepEqual(api.writes, []);
+});
+
+for (const [field, change] of [
+  ["origin", { custom_origin_server: "third-party.example.net" }],
+  ["SSL method", { ssl: { ...deployed.ssl, method: "txt" } }],
+  ["SSL type", { ssl: { ...deployed.ssl, type: "other" } }],
+  ["minimum TLS", { ssl: { ...deployed.ssl, settings: { min_tls_version: "1.3" } } }],
+]) {
+  test(`rollback still rejects a concurrent change to ${field} when SSL defaults are present`, async () => {
+    const current = { ...deployed, ...change };
+    current.ssl = { ...current.ssl, settings: { ...current.ssl.settings, http2: "on", tls_1_3: "on" } };
+    for (const snapshot of [null, before]) {
+      const api = rollbackFixture(current);
+      await assert.rejects(api.service.restoreCustomHostname({ ...input, zoneId }, snapshot, written), { statusCode: 409 });
+      assert.deepEqual(api.hostname(), current);
+      assert.deepEqual(api.writes, []);
+    }
+  });
+}

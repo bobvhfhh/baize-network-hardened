@@ -4,6 +4,7 @@ import { routeToZone, updateRoute } from "../router.js";
 import {
   resetAutomationState,
   resetDeveloperResourceDetail,
+  resetDeveloperResourceModal,
   resetOperationHistoryState,
   resetSpeedState,
   resetZoneData,
@@ -123,6 +124,8 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
       resetAutomationState();
       resetOperationHistoryState();
       resetDeveloperResourceDetail();
+      resetDeveloperResourceModal();
+      state.developerResourceLoadedType = "";
       state.developerResourceNotice = "";
       state.workerTemplateNotice = "";
       state.zoneViewIdentity = "";

@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
-
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
 import { speedDeployManagedComment } from "./dns-records-service.js";
@@ -172,6 +170,12 @@ function customHostnameConfiguration(hostname) {
     if (Object.hasOwn(hostname.ssl || {}, key)) ssl[key] = hostname.ssl[key];
   }
   return { custom_origin_server: hostname.custom_origin_server, ssl };
+}
+
+function sameCustomHostnameConfiguration(left, right) {
+  return left.custom_origin_server === right.custom_origin_server &&
+    left.ssl?.method === right.ssl?.method && left.ssl?.type === right.ssl?.type &&
+    left.ssl?.settings?.min_tls_version === right.ssl?.settings?.min_tls_version;
 }
 
 function confirmAccessDnsRecord(record, config, recordId) {
@@ -541,8 +545,8 @@ export class SpeedDeployService {
     }
     const configuration = before ? customHostnameConfiguration(before) : null;
     const currentConfiguration = customHostnameConfiguration(current);
-    if (before && isDeepStrictEqual(currentConfiguration, configuration)) return;
-    if (!isDeepStrictEqual(currentConfiguration, written.configuration)) {
+    if (before && sameCustomHostnameConfiguration(currentConfiguration, configuration)) return;
+    if (!sameCustomHostnameConfiguration(currentConfiguration, written.configuration)) {
       throw new HttpError(409, `${config.accessDomain} 的自定义主机名已发生变化，无法安全回滚，请核对当前配置。`);
     }
     if (!before) {
@@ -554,7 +558,7 @@ export class SpeedDeployService {
     );
     normalizeCustomHostname(payload.result);
     if (payload.result.id !== before.id || payload.result.hostname !== before.hostname ||
-        !isDeepStrictEqual(customHostnameConfiguration(payload.result), configuration)) {
+        !sameCustomHostnameConfiguration(customHostnameConfiguration(payload.result), configuration)) {
       throw new HttpError(502, "Cloudflare 自定义主机名恢复结果与原配置不一致。");
     }
   }

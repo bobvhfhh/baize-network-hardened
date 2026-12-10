@@ -388,6 +388,14 @@ export function resetDeveloperResourceDetail() {
   state.developerResourceTunnelToken = null;
 }
 
+export function resetDeveloperResourceModal() {
+  state.developerResourceModal = "";
+  state.developerResourceDeleteId = "";
+  state.developerResourceDeleteName = "";
+  state.developerResourceDeleteConfirm = "";
+  state.developerResourceSaving = false;
+}
+
 export function resetDeveloperResourcesState() {
   state.developerResourceType = "";
   state.developerResourceAccountId = "";
@@ -400,11 +408,7 @@ export function resetDeveloperResourcesState() {
   state.developerResourceLoading = false;
   state.developerResourceLoadedType = "";
   state.developerResourceNotice = "";
-  state.developerResourceSaving = false;
-  state.developerResourceModal = "";
-  state.developerResourceDeleteId = "";
-  state.developerResourceDeleteName = "";
-  state.developerResourceDeleteConfirm = "";
+  resetDeveloperResourceModal();
   state.workerTemplates = [];
   state.workerTemplateModal = "";
   state.workerTemplateNotice = "";

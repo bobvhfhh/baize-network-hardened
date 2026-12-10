@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createDeveloperResourcesActions } from "../public/js/actions/developer-resources-actions.js";
+import { createDomainActions } from "../public/js/actions/domain-actions.js";
 import { resetCloudflareAccountData, state } from "../public/js/state.js";
 import { renderDeveloperResourcesView } from "../public/js/views/developer-resources-view.js";
 
@@ -25,6 +26,7 @@ function setup(t, fetchImpl, type = "kv") {
     document: { querySelector: (selector) => selector === "#app" ? app : { fields } },
     FormData: class { constructor(form) { this.fields = form.fields; } get(key) { return this.fields.get(key) ?? null; } },
     window: { confirm: () => true },
+    location: { hash: "", pathname: "/" },
   })) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
@@ -40,7 +42,9 @@ function setup(t, fetchImpl, type = "kv") {
     developerResourceModal: "", developerResourceSaving: false, developerResourceNotice: "",
   });
   const actions = createDeveloperResourcesActions({ renderApp: renderDeveloperResourcesView });
-  return { actions, fields, app };
+  return { actions, fields, app, navigation: createDomainActions({
+    renderApp: renderDeveloperResourcesView,
+  }) };
 }
 
 const submitEvent = { preventDefault() {} };
@@ -194,6 +198,250 @@ test("late resource creation cannot close a later create dialog", async (t) => {
   await create;
   assert.equal(state.developerResourceModal, "create");
   assert.equal(state.developerResourceNotice, "");
+});
+
+for (const operation of ["create", "delete"]) {
+  for (const returnBeforeResponse of [false, true]) {
+    test(`${operation} navigation clears the modal and reloads successful writes ${returnBeforeResponse ? "after returning" : "before returning"}`, async (t) => {
+      const pending = deferred();
+      let writes = 0;
+      let completed = false;
+      const changedItems = operation === "create" ? [{ id: "created", name: "created" }] : [];
+      const oldItems = operation === "delete" ? [{ id: "old", name: "old" }] : [];
+      const { actions, navigation, fields, app } = setup(t, async (_url, options = {}) => {
+        if (options.method === "POST" || options.method === "DELETE") {
+          writes += 1;
+          return writes === 1 ? pending.promise : Response.json({ resource: { id: "second" } });
+        }
+        return Response.json({ resources: { type: "kv", accountId: "account-a",
+          items: completed ? changedItems : oldItems } });
+      });
+      state.developerResourceItems = oldItems;
+      const submit = () => operation === "create"
+        ? actions.submitDeveloperResource(submitEvent) : actions.confirmDeleteDeveloperResource();
+      const open = () => {
+        if (operation === "create") {
+          actions.openDeveloperResourceCreateModal();
+          fields.set("name", "created");
+        } else {
+          actions.requestDeleteDeveloperResource("old", "old");
+          actions.updateDeveloperResourceDeleteConfirm({ target: { value: "old" } });
+        }
+      };
+      open();
+      const saving = submit();
+      assert.equal(state.developerResourceSaving, true);
+      navigation.openMainSection("workers");
+      const cleared = { saving: state.developerResourceSaving, modal: state.developerResourceModal,
+        deleteId: state.developerResourceDeleteId, deleteName: state.developerResourceDeleteName,
+        deleteConfirm: state.developerResourceDeleteConfirm };
+      if (returnBeforeResponse) {
+        navigation.openMainSection("kv");
+        await actions.ensureDeveloperResourcesLoaded();
+      }
+      completed = true;
+      pending.resolve(Response.json({ resource: { id: "created" } }));
+      await saving;
+      if (!returnBeforeResponse) {
+        navigation.openMainSection("kv");
+        await actions.ensureDeveloperResourcesLoaded();
+      }
+      assert.deepEqual(cleared, { saving: false, modal: "", deleteId: "", deleteName: "", deleteConfirm: "" });
+      assert.equal(state.developerResourceSaving, false);
+      assert.equal(state.developerResourceModal, "");
+      assert.doesNotMatch(app.innerHTML, /创建中\.\.\.|删除中\.\.\./);
+      assert.deepEqual(state.developerResourceItems, changedItems);
+      open();
+      await submit();
+      assert.equal(writes, 2);
+    });
+  }
+}
+
+for (const operation of ["create", "delete"]) {
+  test(`a ${operation} response from before navigation cannot close or unlock a later modal`, async (t) => {
+    const old = deferred();
+    const latest = deferred();
+    let writes = 0;
+    const { actions, navigation, fields } = setup(t, async (_url, options = {}) => {
+      if (options.method === "POST" || options.method === "DELETE") {
+        writes += 1;
+        return writes === 1 ? old.promise : latest.promise;
+      }
+      return Response.json({ resources: { type: "kv", accountId: "account-a", items: [] } });
+    });
+    const openAndSubmit = () => {
+      if (operation === "create") {
+        actions.openDeveloperResourceCreateModal();
+        fields.set("name", "namespace");
+        return actions.submitDeveloperResource(submitEvent);
+      }
+      actions.requestDeleteDeveloperResource("namespace", "namespace");
+      actions.updateDeveloperResourceDeleteConfirm({ target: { value: "namespace" } });
+      return actions.confirmDeleteDeveloperResource();
+    };
+    const savingOld = openAndSubmit();
+    navigation.openMainSection("workers");
+    navigation.openMainSection("kv");
+    await actions.ensureDeveloperResourcesLoaded();
+    const savingLatest = openAndSubmit();
+    const sentLatest = writes === 2;
+    old.resolve(Response.json({ resource: { id: "old" } }));
+    await savingOld;
+    const preserved = { modal: state.developerResourceModal, saving: state.developerResourceSaving,
+      notice: state.developerResourceNotice };
+    latest.resolve(Response.json({ resource: { id: "latest" } }));
+    await savingLatest;
+    assert.equal(sentLatest, true);
+    assert.deepEqual(preserved, { modal: operation, saving: true, notice: "" });
+    assert.equal(state.developerResourceSaving, false);
+    assert.equal(state.developerResourceModal, "");
+  });
+}
+
+test("a completed abandoned create defers refresh until the newer detail closes", async (t) => {
+  const pending = deferred();
+  let completed = false;
+  const { actions, navigation, fields, app } = setup(t, async (url, options = {}) => {
+    if (options.method === "POST") return pending.promise;
+    if (url.includes("/detail?")) return Response.json(resource("current-namespace"));
+    return Response.json({ resources: { type: "kv", accountId: "account-a",
+      items: completed ? [{ id: "created", name: "created" }] : [] } });
+  });
+  actions.openDeveloperResourceCreateModal();
+  fields.set("name", "created");
+  const creating = actions.submitDeveloperResource(submitEvent);
+  navigation.openMainSection("workers");
+  navigation.openMainSection("kv");
+  await actions.ensureDeveloperResourcesLoaded();
+  await actions.openDeveloperResourceDetail("current-namespace");
+  const detail = state.developerResourceDetail;
+  state.developerResourceNotice = "current notice";
+  state.developerResourceKvKey = "editing key";
+  state.developerResourceKvValue = "editing value";
+  const editingView = app.innerHTML;
+  completed = true;
+  pending.resolve(Response.json({ resource: { id: "created" } }));
+  await creating;
+  assert.equal(app.innerHTML, editingView);
+  assert.equal(state.developerResourceLoadedType, "");
+  assert.equal(state.developerResourceDetail, detail);
+  assert.equal(state.developerResourceActiveId, "current-namespace");
+  assert.equal(state.developerResourceKvKey, "editing key");
+  assert.equal(state.developerResourceKvValue, "editing value");
+  assert.equal(state.developerResourceNotice, "current notice");
+  await actions.closeDeveloperResourceDetail();
+  assert.deepEqual(state.developerResourceItems, [{ id: "created", name: "created" }]);
+  assert.equal(state.developerResourceLoadedType, "kv");
+  assert.equal(state.developerResourceNotice, "current notice");
+});
+
+for (const close of ["detail", "modal"]) {
+  test(`closing a ${close} without an abandoned mutation does not request an unloaded list`, async (t) => {
+    let reads = 0;
+    const { actions } = setup(t, async () => {
+      reads += 1;
+      return Response.json({ resources: { type: "kv", accountId: "account-a", items: [] } });
+    });
+    state.developerResourceLoadedType = "";
+    if (close === "detail") {
+      state.developerResourceActiveId = "namespace";
+      await actions.closeDeveloperResourceDetail();
+    } else {
+      actions.openDeveloperResourceCreateModal();
+      await actions.closeDeveloperResourceModal();
+    }
+    assert.equal(reads, 0);
+    assert.equal(state.developerResourceLoading, false);
+  });
+}
+
+for (const modal of ["create", "delete"]) {
+  test(`an abandoned create does not redraw a newer ${modal} modal and refreshes after it closes`, async (t) => {
+    const pending = deferred();
+    let completed = false;
+    const { actions, navigation, fields, app } = setup(t, async (_url, options = {}) => {
+      if (options.method === "POST") return pending.promise;
+      return Response.json({ resources: { type: "kv", accountId: "account-a",
+        items: completed ? [{ id: "created", name: "created" }] : [] } });
+    });
+    actions.openDeveloperResourceCreateModal();
+    fields.set("name", "old namespace");
+    const creating = actions.submitDeveloperResource(submitEvent);
+    navigation.openMainSection("workers");
+    navigation.openMainSection("kv");
+    await actions.ensureDeveloperResourcesLoaded();
+    if (modal === "create") {
+      actions.openDeveloperResourceCreateModal();
+      fields.set("name", "new draft");
+    } else {
+      actions.requestDeleteDeveloperResource("namespace", "namespace");
+      actions.updateDeveloperResourceDeleteConfirm({ target: { value: "name" } });
+    }
+    const editingView = app.innerHTML;
+    completed = true;
+    pending.resolve(Response.json({ resource: { id: "created" } }));
+    await creating;
+    assert.equal(app.innerHTML, editingView);
+    assert.equal(state.developerResourceModal, modal);
+    assert.equal(state.developerResourceSaving, false);
+    await actions.closeDeveloperResourceModal();
+    assert.deepEqual(state.developerResourceItems, [{ id: "created", name: "created" }]);
+    assert.equal(state.developerResourceLoadedType, "kv");
+  });
+}
+
+for (const operation of ["create", "delete"]) {
+  test(`a failed abandoned ${operation} cannot repopulate the modal or overwrite a new notice`, async (t) => {
+    const pending = deferred();
+    const { actions, navigation, fields } = setup(t, async (_url, options = {}) => {
+      if (options.method === "POST" || options.method === "DELETE") return pending.promise;
+      return Response.json({ resources: { type: "kv", accountId: "account-a", items: [] } });
+    });
+    if (operation === "create") {
+      actions.openDeveloperResourceCreateModal();
+      fields.set("name", "namespace");
+    } else {
+      actions.requestDeleteDeveloperResource("namespace", "namespace");
+      actions.updateDeveloperResourceDeleteConfirm({ target: { value: "namespace" } });
+    }
+    const saving = operation === "create" ? actions.submitDeveloperResource(submitEvent)
+      : actions.confirmDeleteDeveloperResource();
+    navigation.openMainSection("workers");
+    navigation.openMainSection("kv");
+    await actions.ensureDeveloperResourcesLoaded();
+    state.developerResourceNotice = "new notice";
+    pending.resolve(Response.json({ error: "old failure" }, { status: 503 }));
+    await saving;
+    assert.equal(state.developerResourceModal, "");
+    assert.equal(state.developerResourceSaving, false);
+    assert.equal(state.developerResourceNotice, "new notice");
+  });
+}
+
+test("a successful abandoned create cannot reload or invalidate another account's resource list", async (t) => {
+  const pending = deferred();
+  let reads = 0;
+  const { actions, navigation, fields } = setup(t, async (_url, options = {}) => {
+    if (options.method === "POST") return pending.promise;
+    reads += 1;
+    return Response.json({ resources: { type: "kv", accountId: "account-b", items: [{ id: "new-account" }] } });
+  });
+  actions.openDeveloperResourceCreateModal();
+  fields.set("name", "old namespace");
+  const creating = actions.submitDeveloperResource(submitEvent);
+  navigation.openMainSection("workers");
+  state.activeCloudflareAccountId = "panel-b";
+  state.cloudflareDataGeneration += 1;
+  state.developerResourceAccountId = "account-b";
+  navigation.openMainSection("kv");
+  await actions.ensureDeveloperResourcesLoaded();
+  pending.resolve(Response.json({ resource: { id: "old" } }));
+  await creating;
+  assert.equal(reads, 1);
+  assert.equal(state.developerResourceLoadedType, "kv");
+  assert.deepEqual(state.developerResourceItems, [{ id: "new-account" }]);
+  assert.equal(state.developerResourceSaving, false);
 });
 
 test("switching accounts removes old rows and rejects their queued actions until the new list arrives", async (t) => {
