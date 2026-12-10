@@ -435,10 +435,12 @@ export class AutomationService {
     }
 
     const value = input.enabled ? "on" : "off";
-    const payload = await this.cloudflareClient.patch(`zones/${zoneId}/cache/tiered_cache_smart_topology_enable`, { value });
-    assertZoneSettingWrite(payload?.result, "tiered_cache_smart_topology_enable", value);
+    return this.zoneSettingsMutationQueue.run(zoneId, async () => {
+      const payload = await this.cloudflareClient.patch(`zones/${zoneId}/cache/tiered_cache_smart_topology_enable`, { value });
+      assertZoneSettingWrite(payload?.result, "tiered_cache_smart_topology_enable", value);
 
-    return this.getState(zoneId);
+      return this.getState(zoneId);
+    });
   }
 
   async applyPreset(zoneId, input = {}) {

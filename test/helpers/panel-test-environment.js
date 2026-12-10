@@ -370,7 +370,7 @@ export function preparePanelTestEnvironment(env = {}) {
       if (panels.get(panel.port) === panel) {
         panels.delete(panel.port);
       }
-      rmSync(dataDir, { force: true, recursive: true });
+      rmSync(dataDir, { force: true, recursive: true, maxRetries: 10, retryDelay: 50 });
     },
     registerPort(actualPort) {
       const normalizedActualPort = Number(actualPort);

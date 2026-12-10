@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +12,7 @@ import { PersistentSecretService } from "../src/services/persistent-secret-servi
 import { SetupGuardService } from "../src/services/setup-guard-service.js";
 import { SqliteStore } from "../src/services/sqlite-store.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/remove-temp-dir.js";
 
 async function withStore(callback) {
   const dir = await mkdtemp(join(tmpdir(), "cf-panel-auth-"));
@@ -21,7 +22,7 @@ async function withStore(callback) {
     return await callback(store);
   } finally {
     store.close();
-    await rm(dir, { force: true, recursive: true });
+    await removeTempDir(dir);
   }
 }
 
@@ -131,7 +132,7 @@ test("PersistentSecretService can read encryption material outside DATA_DIR", as
     assert.equal(service.readOrCreate(), externalSecret);
     await assert.rejects(readFile(fallbackSecretPath, "utf8"), /ENOENT/);
   } finally {
-    await rm(dir, { force: true, recursive: true });
+    await removeTempDir(dir);
   }
 });
 
@@ -149,7 +150,7 @@ test("SetupGuardService persists generated setup token and removes it after setu
     assert.equal(service.cleanupInitialSetupToken(), true);
     await assert.rejects(readFile(tokenPath, "utf8"), /ENOENT/);
   } finally {
-    await rm(dir, { force: true, recursive: true });
+    await removeTempDir(dir);
   }
 });
 
@@ -175,7 +176,7 @@ test("SetupGuardService restricts existing token files before replacing their co
     assert.equal(configured.persistForInitialSetup(), false);
     assert.equal((await readFile(tokenPath, "utf8")).trim(), service.token);
   } finally {
-    await rm(dir, { force: true, recursive: true });
+    await removeTempDir(dir);
   }
 });
 
@@ -300,7 +301,7 @@ test("SQLite adds a nullable TOTP replay counter when opening an existing admini
     );
   } finally {
     store?.close();
-    await rm(dir, { force: true, recursive: true });
+    await removeTempDir(dir);
   }
 });
 

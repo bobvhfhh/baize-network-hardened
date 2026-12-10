@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +8,7 @@ import { createConfig } from "../src/config/env.js";
 import { expectedRequestOrigin, sameOriginRequest } from "../src/lib/request-origin.js";
 import { startServer } from "../src/server.js";
 import { startFetchSafeServer } from "./helpers/fetch-safe-server.js";
+import { removeTempDir } from "./helpers/remove-temp-dir.js";
 
 test("same origin checks do not trust forwarded proto unless explicitly enabled", () => {
   const request = {
@@ -164,7 +165,7 @@ test("ephemeral loopback ports update the derived public origin after binding", 
     assert.equal(Object.hasOwn(await reboundResponse.json(), "secret"), false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
-    await rm(dataDir, { recursive: true, force: true });
+    await removeTempDir(dataDir);
   }
 });
 

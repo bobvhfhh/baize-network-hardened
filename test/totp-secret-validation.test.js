@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { scryptSync } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import test from "node:test";
 import { PanelAuthService, generateTotpSecret } from "../src/services/panel-auth-service.js";
 import { SqliteStore } from "../src/services/sqlite-store.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/remove-temp-dir.js";
 
 const password = "synthetic-valid-password";
 const sixteenByteSecret = "GEZDGNBVGY3TQOJQGEZDGNBVGY";
@@ -23,7 +24,7 @@ async function fixture(t) {
 
   t.after(async () => {
     store.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   return { store, service: new PanelAuthService({ store }) };

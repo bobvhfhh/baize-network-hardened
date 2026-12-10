@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,10 +9,11 @@ import test from "node:test";
 
 import { createConfig } from "../src/config/env.js";
 import { startServer } from "../src/server.js";
+import { removeTempDir } from "./helpers/remove-temp-dir.js";
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), "panel-server-lifecycle-"));
-  t.after(() => rm(directory, { force: true, recursive: true }));
+  t.after(() => removeTempDir(directory));
   return createConfig({ DATA_DIR: directory, PORT: "0", SETUP_TOKEN: "lifecycle-test-token" });
 }
 

@@ -2,7 +2,7 @@ import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { createConfig } from "../src/config/env.js";
 import { startServer } from "../src/server.js";
 import { generateTotpSecret } from "../src/services/panel-auth-service.js";
+import { removeTempDir } from "./helpers/remove-temp-dir.js";
 import {
   allocatePanelPort,
   preparePanelTestEnvironment,
@@ -330,7 +331,7 @@ test("generated first-run setup token is stored in a local file and not printed 
     assert.match(output, new RegExp(`${token.slice(0, 4)}\\.\\.\\.${token.slice(-4)}`));
   } finally {
     await new Promise((resolve) => server.close(resolve));
-    await rm(dir, { force: true, recursive: true });
+    await removeTempDir(dir);
   }
 });
 

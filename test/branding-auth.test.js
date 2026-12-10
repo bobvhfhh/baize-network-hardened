@@ -1,6 +1,6 @@
 import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import {
   verifyTotp,
 } from "../src/services/panel-auth-service.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/remove-temp-dir.js";
 
 const setupToken = "synthetic-branding-setup-token";
 
@@ -91,7 +92,7 @@ test("setup-secret HTTP responses provision Liangyi only after the setup token i
   t.after(async () => {
     if (panel) await panel.close();
     if (container) container.sqliteStore.close();
-    await rm(dataDir, { recursive: true, force: true });
+    await removeTempDir(dataDir);
   });
   const config = createConfig({ DATA_DIR: dataDir, SETUP_TOKEN: setupToken });
   container = createContainer(config);
@@ -118,7 +119,7 @@ test("a stored spider-issuer binding and encrypted Cloudflare token survive reop
   t.after(async () => {
     if (panel) await panel.close();
     if (container) container.sqliteStore.close();
-    await rm(dataDir, { recursive: true, force: true });
+    await removeTempDir(dataDir);
   });
   const config = createConfig({ DATA_DIR: dataDir, SETUP_TOKEN: setupToken });
   const password = "synthetic-branding-admin-password";

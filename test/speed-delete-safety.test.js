@@ -23,6 +23,7 @@ function fixture({
   hostnameReadError,
   dnsReadError,
   hostnameDeleteError,
+  hostnameDeletePayload,
 } = {}) {
   const reads = [];
   const destructive = [];
@@ -45,6 +46,8 @@ function fixture({
         if (hostnameDeleteError) {
           throw hostnameDeleteError;
         }
+
+        return hostnameDeletePayload;
       },
     },
     dnsRecordsService: {
@@ -113,6 +116,67 @@ test("a failed custom hostname deletion leaves DNS intact and preserves the orig
     await t.test(error.message, async () => {
       const { service, destructive } = fixture({ hostnameDeleteError: error });
       await assert.rejects(service.deleteManagedDomain(zoneId, accessDomain), (received) => received === error);
+      assert.deepEqual(destructive, [{ type: "custom_hostname", path: customHostnamePath }]);
+    });
+  }
+});
+
+test("speed deletion rejects confirmation for another custom hostname and leaves DNS intact", async () => {
+  const { service, destructive } = fixture({
+    hostnameDeletePayload: { success: true, result: { id: "other-hostname" } },
+  });
+  await assert.rejects(service.deleteManagedDomain(zoneId, accessDomain), {
+    name: "HttpError",
+    statusCode: 502,
+    message: "Cloudflare 自定义主机名删除结果未确认。",
+  });
+  assert.deepEqual(destructive, [{ type: "custom_hostname", path: customHostnamePath }]);
+});
+
+test("speed deletion accepts matching or omitted custom hostname deletion IDs", async (t) => {
+  for (const [label, hostnameDeletePayload] of [
+    ["matching ID", { success: true, result: { id: customHostname.id } }],
+    ["no result", { success: true }],
+    ["no ID", { success: true, result: {} }],
+    ["empty response", undefined],
+  ]) {
+    await t.test(label, async () => {
+      const { service, destructive } = fixture({ hostnameDeletePayload });
+      const result = await service.deleteManagedDomain(zoneId, accessDomain);
+      assert.deepEqual(destructive, [
+        { type: "custom_hostname", path: customHostnamePath },
+        { type: "dns", path: dnsRecordPath },
+      ]);
+      assert.deepEqual(result.deleted, [
+        { type: "custom_hostname", id: customHostname.id, name: accessDomain },
+        { type: "dns", id: managedRecord.id, name: accessDomain },
+      ]);
+    });
+  }
+});
+
+test("custom hostname rollback rejects deletion confirmation for another hostname", async () => {
+  const { service, destructive } = fixture({
+    hostnameDeletePayload: { success: true, result: { id: "other-hostname" } },
+  });
+  await assert.rejects(service.restoreCustomHostname({ zoneId, accessDomain }, null), {
+    name: "HttpError",
+    statusCode: 502,
+    message: "Cloudflare 自定义主机名删除结果未确认。",
+  });
+  assert.deepEqual(destructive, [{ type: "custom_hostname", path: customHostnamePath }]);
+});
+
+test("custom hostname rollback accepts matching or omitted deletion IDs", async (t) => {
+  for (const [label, hostnameDeletePayload] of [
+    ["matching ID", { success: true, result: { id: customHostname.id } }],
+    ["no result", { success: true }],
+    ["no ID", { success: true, result: {} }],
+    ["empty response", undefined],
+  ]) {
+    await t.test(label, async () => {
+      const { service, destructive } = fixture({ hostnameDeletePayload });
+      await service.restoreCustomHostname({ zoneId, accessDomain }, null);
       assert.deepEqual(destructive, [{ type: "custom_hostname", path: customHostnamePath }]);
     });
   }

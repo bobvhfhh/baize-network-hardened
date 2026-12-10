@@ -292,7 +292,12 @@ export class CertificatesService {
     assertCloudflareResourceId(certificateId, "Origin CA 证书 ID");
     const payload = await this.cloudflareClient.delete(`certificates/${certificateId}`);
 
-    return { id: payload.result?.id || certificateId };
+    if (payload?.result && typeof payload.result === "object" && Object.hasOwn(payload.result, "id") &&
+        payload.result.id !== certificateId) {
+      throw new HttpError(502, "Cloudflare Origin CA 证书删除结果未确认。");
+    }
+
+    return { id: certificateId };
   }
 
   async deleteCustomCertificate(zoneId, certificateId) {
@@ -302,6 +307,11 @@ export class CertificatesService {
       `zones/${zoneId}/custom_certificates/${certificateId}`
     );
 
-    return { id: payload.result?.id || certificateId };
+    if (payload?.result && typeof payload.result === "object" && Object.hasOwn(payload.result, "id") &&
+        payload.result.id !== certificateId) {
+      throw new HttpError(502, "Cloudflare 自定义证书删除结果未确认。");
+    }
+
+    return { id: certificateId };
   }
 }

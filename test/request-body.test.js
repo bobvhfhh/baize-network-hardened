@@ -1,6 +1,6 @@
 import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { createConfig } from "../src/config/env.js";
 import { readJsonBody } from "../src/lib/request-body.js";
 import { generateTotpSecret } from "../src/services/panel-auth-service.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/remove-temp-dir.js";
 
 const zoneId = "a".repeat(32);
 const recordId = "b".repeat(32);
@@ -27,7 +28,7 @@ async function startPanel(t, { configured = false } = {}) {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
     container.sqliteStore.close();
-    await rm(dataDir, { force: true, recursive: true });
+    await removeTempDir(dataDir);
   });
 
   if (configured) {

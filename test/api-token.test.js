@@ -1,6 +1,6 @@
 import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { PanelAuthService, generateTotpSecret } from "../src/services/panel-auth
 import { SecretBox } from "../src/services/secret-box.js";
 import { SqliteStore } from "../src/services/sqlite-store.js";
 import { makeTotp } from "./helpers/panel-test-environment.js";
+import { removeTempDir } from "./helpers/remove-temp-dir.js";
 import { createSessionActions } from "../public/js/actions/session-actions.js";
 import { createCloudflareAccountDraft, state } from "../public/js/state.js";
 import { renderCloudflareCredentialFields } from "../public/js/views/cloudflare-credential-fields.js";
@@ -31,7 +32,7 @@ async function withStore(callback) {
     await callback(store);
   } finally {
     store.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   }
 }
 
@@ -101,7 +102,7 @@ test("SQLite migrates legacy encrypted accounts without changing their ciphertex
     assert.equal(accounts.getCredentials(tokenAccount.id).apiToken, firstToken);
   } finally {
     store?.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   }
 });
 
@@ -368,7 +369,7 @@ test("setup, account selection and Cloudflare routes keep Token secrets server-s
   } finally {
     await closeServer(server);
     container.sqliteStore.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   }
 });
 
@@ -418,7 +419,7 @@ test("missing selected Token accounts never fall back to a default Global API Ke
   } finally {
     await closeServer(server);
     container.sqliteStore.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   }
 });
 
