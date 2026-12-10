@@ -7,23 +7,23 @@
 | 编号 | 范围 | 关键入口 | 已覆盖轮次 |
 | --- | --- | --- | --- |
 | C1 | 启动、配置与依赖组装 | `src/server.js`、`src/app.js`、`src/bootstrap.js`、`src/config/*` | 第 1 轮；第 13 轮复核（规则队列组装）；第 14 轮复核（启动关闭与 SQLite 生命周期） |
-| C2 | HTTP 路由、请求体、来源、CSRF、静态文件与错误响应 | `src/routes/api-routes.js`、`src/lib/*`、`src/middleware/static-files.js` | 第 1 轮初查；第 2 轮复核 |
+| C2 | HTTP 路由、请求体、来源、CSRF、静态文件与错误响应 | `src/routes/api-routes.js`、`src/lib/*`、`src/middleware/static-files.js` | 第 1 轮初查；第 2 轮复核；第 18 轮复核（API 前缀大小写、路由派发） |
 | C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核 |
-| C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核；第 14 轮复核（SQLite 连接释放） |
+| C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核；第 14 轮复核（SQLite 连接释放）；第 18 轮复核（大写路径操作历史） |
 | C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核 |
-| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认） |
+| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认）；第 18 轮复核（批量请求体上限、CNAME 写确认与补偿） |
 | C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复） |
 | C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列）；第 13 轮复核（防火墙/页面规则跨服务队列） |
 | C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验）；第 10 轮复核（写入结果确认）；第 14 轮复核（共享设置队列覆盖加速部署） |
 | C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认）；第 13 轮复核（跨服务队列与 Ruleset 入口创建） |
 | C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列）；第 13 轮复核（跨服务队列） |
 | C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认）；第 13 轮复核（确认与补偿链路；并发线索留第 14 轮）；第 14 轮复核（设置队列与补偿）；第 15 轮复核（补偿恢复与正向更新的锁内快照校验，R15-01） |
-| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘）；第 15 轮复核（Worker 优选拒绝接管一键加速管理的同名 CNAME，R15-02） |
+| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘）；第 15 轮复核（Worker 优选拒绝接管一键加速管理的同名 CNAME，R15-02）；第 18 轮复核（queues 名称、Tail 结果、优选 DNS 补偿与路由锁） |
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
-| C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核 |
-| C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复）；第 8 轮复核（Worker 草稿异步重绘） |
+| C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核；第 16 轮复核（SSL 事件绑定）；第 18 轮复核（队列端点） |
+| C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复）；第 8 轮复核（Worker 草稿异步重绘）；第 16 轮复核（SSL 模式卡片交互） |
 | C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核（含修复） |
-| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复）；第 14 轮复核（Windows 平台断言与 Fetch 安全端口夹具） |
+| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复）；第 14 轮复核（Windows 平台断言与 Fetch 安全端口夹具）；第 17 轮复核（临时目录清理重试，R17-01）；第 18 轮复核（新增回归测试） |
 
 ## 第 1 轮记录
 
@@ -443,6 +443,94 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 
 第 15 轮结论：发现 2 项新的可验证问题（R15-01、R15-02），连续无新问题计数停止。修复后相关专项 169/169、全量 1415/1415、`npm run check`、`git diff --check` 全部通过；Claude 独立复跑专项 20/20、相关 59/59 与全量 1415/1415。代码提交 `51d9907` 已推送 `origin/main`，远端 SHA 直接核实一致。修复并全绿后从第 16 轮重新计数：第 16 轮为整体复查第 1 轮，第 17 轮为第 2 轮（最终复查）。
 
+## 第 16 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。从前端事件绑定与视图标记的一致性（C15/C16）并结合覆盖率低点复核寻找新的可验证问题。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R16-01 SSL/TLS 加密模式卡片点击无响应 | `public/js/views/zone/ssl-view.js:48-57` 把四张加密模式卡片渲染为 `<button type="button" data-ssl-setting="ssl" value="...">`，而 `public/js/events.js:371-376` 对 `[data-ssl-setting]` 只绑定 `change`。`change` 不在 `<button>` 点击时触发，全仓库无其他 `click` 绑定、内联 `onclick` 或事件委托。真实模块 + 假 DOM 运行时复现仅注册 `["change"]`。`test/zone-setting-editability.test.js` 只直接调用 `actions.updateSslSetting`，未覆盖 `bindEvents`。 | `events.js` 按元素类型绑定：`tagName === "BUTTON"` 用 `click`，复选框/`select` 保留 `change`；点击读取 `control.value` 调用 `updateSslSetting("ssl", value)`。新增 `test/ssl-setting-events.test.js` 2 项 bindEvents 级回归（模式卡点击、TLS 下拉与复选框 `change`）；修复前 1/2 失败，修复后 2/2 通过。 |
+
+审查结论：实际 diff 仅 `events.js` 与新增测试；按钮 `click`/其余 `change` 与真实 DOM 大写 `tagName` 一致；`public/js/main.js:29` 每次 `renderApp` 后调用 `bindEvents`，动态重绘可重新绑定。交叉核对未发现第二处同类错配；`events.js:324` 的 `#focus-firewall-form` 无对应元素属既有死绑定（optional chaining 保护、无功能影响），列为可清理项，不计缺陷。
+
+第 16 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0。 |
+| 定向测试 | `ssl-setting-events` + `zone-setting-editability` 12/12 通过。 |
+| `npm test`（Windows） | 串行 1417/1417 通过；默认并发受临时目录 `ENOTEMPTY` 清理抖动影响（见 R17-01）。 |
+| `git diff --check` | 通过。 |
+
+本轮发现 1 个新的可验证问题，连续无新问题计数归零：第 17 轮为整体复查第 1 轮（重新计数），第 18 轮为第 2 轮（最终复查）。
+
+## 第 17 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。覆盖近期未复查的后端模块 C5/C7/C10/C12/C14，并复核 R16-01 无回归。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R17-01 Windows 并发全量测试的临时目录清理偶发 ENOTEMPTY | Windows 默认并发 `npm test` 时，`t.after` 的 `rm(..., { recursive: true, force: true })` 偶发 `ENOTEMPTY`。修复前默认并发连续 6 次失败（1–5 项），失败文件在 `account-request-context`、`api-token`、`auth-rate-limit`、`credential-destinations`、`session-recovery`、`speed-deploy-settings-concurrency`、`totp-secret-validation` 之间变化；失败全部来自收尾 `rm`，不是断言失败，失败后目录已为空。串行全量 1417/1417 通过。全仓库清理调用均未配置重试。 | 新增 `test/helpers/temp-dir.js`：`removeTempDir`/`removeTempDirSync` 统一使用 `{ force: true, recursive: true, maxRetries: 10, retryDelay: 100 }`；替换 16 个测试文件共 28 处及 `panel-test-environment.js` 的清理调用；新增 `test/temp-dir.test.js` 验证嵌套目录删除。测试语义不变。 |
+
+审查结论：实际 diff 仅为清理调用替换、import 调整、新增清理 helper 与测试，断言与业务逻辑未变；全仓库仅剩 `encryption-key-recovery.test.js` 对单个密钥文件的 `rm(secretPath)`，不属于临时目录清理；`fs.rm`/`rmSync` 在 `recursive: true` 且配置重试时才会对 ENOTEMPTY、EBUSY、EPERM 等 Windows 瞬时错误退避重试。C5/C7/C10/C12/C14 未发现新的产品缺陷，R16-01 无回归。
+
+第 17 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0。 |
+| `npm test`（默认并发，修复前） | 连续 6 次失败，1–5 项临时目录 `ENOTEMPTY`。 |
+| `npm test`（默认并发，修复后） | 连续 3 次 1418/1418 通过，0 失败。 |
+| 串行全量 | 1418/1418 通过，0 跳过。 |
+| `git diff --check` | 通过。 |
+
+本轮发现 1 项新的可验证问题，连续无新问题计数归零：第 18 轮为整体复查第 1 轮（重新计数），第 19 轮为第 2 轮（最终复查）。
+
+## 第 18 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。抽查第 17 轮未重查的 C1–C4、C6、C8、C9、C11、C13、C15–C18，并复核 R16-01、R17-01 无回归。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R18-01 API 前缀大小写不一致 | 路由匹配使用 `/i`，但 `shouldRecord`、`isApiPath`、`isSessionRoute`、`isSetupRoute` 使用区分大小写的 `startsWith("/api/")`。大写 `POST /API/zones/:id/purge-cache` 会执行变更却不入操作历史；未知大写 API 路径落到静态文件并回退 `index.html` 200。 | 上述前缀判断统一转小写后比较，`compactPath` 使用 `/^\/api\//i`；路径参数本身不小写化。新增 `test/api-route-dispatch.test.js` 与 `test/operation-history.test.js` 覆盖大写变更入历史、未知大写 API 返回 JSON 404、小写行为不变。 |
+| R18-02 Worker 名称 `queues` 被队列列表路由遮蔽 | `/api/workers/queues` 被精确特判为队列列表，`queues` 是合法 Worker 名称，创建后无法查看、更新、删除；`GET` 还会把队列列表当作 Worker 详情。 | 队列集合端点迁到 `/api/worker-queues`，移除精确特判，`public/js/api.js` 同步；新增测试覆盖 `queues` 的 GET/PUT/DELETE 命中单 Worker 路由与新端点返回队列。 |
+| R18-03 DNS 批量添加请求体上限与业务上限不一致 | 控制器 `createBulk` 使用默认 64 KiB，而服务层允许 100 条 × 4096 字符；20 条 4096 字符 TXT 的 JSON 实测约 83 KB，被 413 拒绝。 | `createBulk` 传入有界的 `maxBytes: 4 MiB`，覆盖 100 条长文本及 JSON 转义开销；单条创建端点保留 64 KiB。新增请求体测试覆盖合法批量与超限 413。 |
+| R18-04 Worker 优选的 DNS 写入缺少写确认与补偿 | DNS 写入成功但响应缺字段时 `normalizeDnsRecord` 抛 502，而写入可能已生效；`createPreferredRoute` 的 catch 只删除新建路由，不核对也不恢复 DNS，可能留下“DNS 指向优选、无路由”的半完成状态。 | `DnsRecordsService` 对 CNAME 写入响应不可核对时按名称回读：确认目标值返回真实记录，仍为原值重抛原错误，否则 502 提示“可能已写入”；`WorkersService` 在优选失败时按快照恢复或删除 DNS 并汇总清理错误。新增 `dns-record-write-confirmation`、`worker-preferred-route-consistency` 等回归。 |
+| R18-05 Worker Tail 缺少上游结果时伪造成功 | `tail: payload.result || {}` 未校验，上游 `{ success: true }` 时服务返回空 `tail`，控制器 201，前端提示“会话已创建”。 | Tail 必须为对象且至少包含非空字符串 `id` 或 `url`，否则 502；前端仅在拿到会话信息时提示成功。新增 `worker-resource-response-contract` 用例。 |
+| R18-06 优选路由创建与路由删除缺少串行化 | `deleteRoute` 不参与优选路由的串行锁；DNS 写入期间删除同一路由，优选创建仍返回 201 与已删除路由，最终留下无路由的优选 DNS。 | 普通路由创建、优选创建与删除共用按 Zone 的 `routeMutationLocks`；组合操作使用 `createRouteWithoutLock`/`deleteRouteWithoutLock` 避免自锁。新增并发回归。 |
+
+恢复说明：软件更新后工作区回到 `2c00c07`，原第 16–18 轮提交不在本地 Git 对象中。按旧会话补丁恢复 R16-01、R17-01、R18-01 至 R18-06 的代码与测试，可核对的 28 个历史文件哈希全部一致，5 个新增文件按原始补丁重建，合并为提交 `78865d2`（fix: recover review fixes from rounds 16 through 18）。恢复依据与逐文件清单见 `docs/RECOVERY-2026-12-10.md`。
+
+审查结论：Claude 亲自查看 `78865d2` 的实际 diff（生产代码仅 `api-routes.js`、`operation-history-service.js`、`dns-records-controller.js`、`dns-records-service.js`、`workers-service.js`、`public/js/events.js`、`public/js/api.js` 及对应测试）：大写前缀判断不影响路径参数；队列端点迁移后前端同步；批量体上限有界且单条端点不变；CNAME 回读确认在未变、已变、不可确认三种情况下行为明确；优选失败会补偿 DNS 并汇总清理错误；Tail 空结果拒绝；路由锁覆盖创建、优选与删除且组合操作不自锁。恢复记录中的浏览器验证覆盖 SSL 卡片点击、TLS 下拉、HTTPS 开关与 `/api/worker-queues`。未发现需要退回的问题。
+
+第 18 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复跑）。 |
+| 定向测试 | 恢复记录 11 文件 170/170 通过。 |
+| `npm test`（Windows 默认并发） | 1429/1429 通过，0 失败、0 跳过（Claude 复跑）。 |
+| 串行全量 | 1429/1429 通过，0 失败、0 跳过（Claude 复跑）。 |
+| `git diff --check` | 通过。 |
+| 提交 | 恢复提交 `78865d2`（分支 `kettu/review-fix-verify-liangyi`），尚未推送。 |
+
+本轮发现 6 项新的可验证问题，连续无新问题计数归零：第 19 轮为整体复查第 1 轮（重新计数），第 20 轮为第 2 轮（最终复查）。
+
+### 结束条件判定（第 18 轮后）
+
+| 条件 | 状态 |
+| --- | --- |
+| 清单范围全部覆盖 | 是：C1–C18 均有轮次记录；第 16–18 轮增补 C2、C4、C6、C13、C15、C16、C18。 |
+| 已发现明确问题都已修复并验证 | 是：R16-01、R17-01、R18-01 至 R18-06 均已修复并验证。 |
+| 连续两轮整体复查无新问题 | 否：第 18 轮发现 6 项新问题，计数归零，需第 19、20 轮均无新问题。 |
+| `npm run check`、`npm test` 通过 | 是：`npm run check` 退出码 0；默认并发与串行全量均 1429/1429。 |
+
+### 分支与主线状态
+
+- 本分支 `kettu/review-fix-verify-liangyi` 基于 `2c00c07`，恢复提交 `78865d2` 已包含第 16–18 轮全部代码与测试修复；本步骤随后提交审计记录。
+- `origin/main` 已独立前进到 `4bd81ac`（`032f364` 删除确认与分层缓存串行、`4bd81ac` 并行线的第 16 轮记录），该线使用 `test/helpers/remove-temp-dir.js` 且测试总数为另一组数量。
+- 最终收口推送前必须先把 `origin/main` 合入本分支并解决冲突：主要是 16 个以上测试文件的临时目录清理 helper（`test/helpers/temp-dir.js` 与 `test/helpers/remove-temp-dir.js` 二选一）以及两份「第 16 轮」审计记录。该合并未在本步骤执行，留给「全量验证并推送」步骤；合并后需重跑 `npm run check` 与全量 `npm test`。
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
@@ -472,8 +560,11 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 - 第 14 轮专项回归：`server-lifecycle` 3/3、`speed-deploy-settings-concurrency` 13/14（R15-01 失败）、`pages-build-write-confirmation` 15/15、`fetch-safe-port` 10/10；相关 208 项 207 通过（Claude 复跑）。
 - 第 14 轮 Windows 全量：1409 项，1408 通过、1 失败（R15-01），0 跳过；`npm run check` 与 `git diff --check` 通过。
 - 第 14/15 轮最终（R15-01/R15-02 修复后）：相关专项 169/169；`speed-deploy-settings-concurrency` 20/20、相关 6 文件 59/59（Claude 复跑）；Windows 全量 1415 项，1415 通过、0 失败、0 跳过（Claude 复跑）；`npm run check` 与 `git diff --check` 通过。
+- 第 16 轮专项回归：`ssl-setting-events` + `zone-setting-editability` 12/12（Claude 复核）；修复前 `ssl-setting-events` 1/2 失败，修复后 2/2 通过；串行全量 1417/1417。
+- 第 17 轮：修复前默认并发 `npm test` 连续 6 次失败（1–5 项 ENOTEMPTY），修复后默认并发连续 3 次 1418/1418（Claude 复核），串行全量 1418/1418。
+- 第 18 轮：恢复记录 11 文件 170/170；Claude 复跑默认并发 `npm test` 1429/1429、串行全量 1429/1429，均 0 失败、0 跳过；`npm run check` 与 `git diff --check` 通过。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最新提交与推送：第 14/15 轮代码提交 `51d9907` 已推送 `origin/main`，远端 SHA 直接核实与本地一致（`51d9907583b32cc87b7b7e1ca79925baf36bbedd`）；审计记录随后单独提交。
+- 最新提交与推送：第 14/15 轮代码提交 `51d9907` 已推送 `origin/main`；第 16–18 轮修复合并为恢复提交 `78865d2`，位于分支 `kettu/review-fix-verify-liangyi`，尚未推送。`origin/main` 已独立前进到 `4bd81ac`，最终收口需先合并并解决临时目录 helper 与「第 16 轮」文档冲突。
 
 ## 环境限制
 
