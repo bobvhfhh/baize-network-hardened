@@ -10,18 +10,18 @@
 | C2 | HTTP 路由、请求体、来源、CSRF、静态文件与错误响应 | `src/routes/api-routes.js`、`src/lib/*`、`src/middleware/static-files.js` | 第 1 轮初查；第 2 轮复核；第 18 轮复核（API 前缀大小写、路由派发） |
 | C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核 |
 | C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核；第 14 轮复核（SQLite 连接释放）；第 18 轮复核（大写路径操作历史） |
-| C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核 |
-| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认）；第 18 轮复核（批量请求体上限、CNAME 写确认与补偿） |
-| C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复） |
-| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列）；第 13 轮复核（防火墙/页面规则跨服务队列） |
+| C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核；第 17 轮复核（凭据归一化、脱敏、请求级上下文）；第 19 轮复核（账号分页上限） |
+| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认）；第 18 轮复核（批量请求体上限、CNAME 写确认与补偿）；第 19 轮复核（分页上限） |
+| C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复）；第 17 轮复核（日期范围、GraphQL 契约、聚合与降级） |
+| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列）；第 13 轮复核（防火墙/页面规则跨服务队列）；第 19 轮复核（分页上限） |
 | C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验）；第 10 轮复核（写入结果确认）；第 14 轮复核（共享设置队列覆盖加速部署） |
-| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认）；第 13 轮复核（跨服务队列与 Ruleset 入口创建） |
-| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列）；第 13 轮复核（跨服务队列） |
-| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认）；第 13 轮复核（确认与补偿链路；并发线索留第 14 轮）；第 14 轮复核（设置队列与补偿）；第 15 轮复核（补偿恢复与正向更新的锁内快照校验，R15-01） |
-| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘）；第 15 轮复核（Worker 优选拒绝接管一键加速管理的同名 CNAME，R15-02）；第 18 轮复核（queues 名称、Tail 结果、优选 DNS 补偿与路由锁） |
-| C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复） |
-| C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核；第 16 轮复核（SSL 事件绑定）；第 18 轮复核（队列端点） |
-| C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复）；第 8 轮复核（Worker 草稿异步重绘）；第 16 轮复核（SSL 模式卡片交互） |
+| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认）；第 13 轮复核（跨服务队列与 Ruleset 入口创建）；第 17 轮复核（PEM/主机名校验、Ruleset 写入确认与队列）；第 19 轮复核（分页上限） |
+| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列）；第 13 轮复核（跨服务队列）；第 19 轮复核（分页上限） |
+| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认）；第 13 轮复核（确认与补偿链路；并发线索留第 14 轮）；第 14 轮复核（设置队列与补偿）；第 15 轮复核（补偿恢复与正向更新的锁内快照校验，R15-01）；第 17 轮复核（补偿恢复、管理域名删除、写入确认）；第 19 轮复核（分页上限、自定义主机名回滚） |
+| C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘）；第 15 轮复核（Worker 优选拒绝接管一键加速管理的同名 CNAME，R15-02）；第 18 轮复核（queues 名称、Tail 结果、优选 DNS 补偿与路由锁）；第 19 轮复核（分页上限） |
+| C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 17 轮复核（分页/cursor、Key 编码、D1 SQL 限制、Tunnel 配置）；第 19 轮复核（分页上限、Tunnel/Pages 响应契约） |
+| C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核；第 16 轮复核（SSL 事件绑定）；第 18 轮复核（队列端点）；第 19 轮复核（详情加载锁与提示归属） |
+| C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复）；第 8 轮复核（Worker 草稿异步重绘）；第 16 轮复核（SSL 模式卡片交互）；第 19 轮复核（进度条 CSP、提示归属） |
 | C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核（含修复） |
 | C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复）；第 14 轮复核（Windows 平台断言与 Fetch 安全端口夹具）；第 17 轮复核（临时目录清理重试，R17-01）；第 18 轮复核（新增回归测试） |
 
@@ -531,6 +531,46 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 - `origin/main` 已独立前进到 `4bd81ac`（`032f364` 删除确认与分层缓存串行、`4bd81ac` 并行线的第 16 轮记录），该线使用 `test/helpers/remove-temp-dir.js` 且测试总数为另一组数量。
 - 最终收口推送前必须先把 `origin/main` 合入本分支并解决冲突：主要是 16 个以上测试文件的临时目录清理 helper（`test/helpers/temp-dir.js` 与 `test/helpers/remove-temp-dir.js` 二选一）以及两份「第 16 轮」审计记录。该合并未在本步骤执行，留给「全量验证并推送」步骤；合并后需重跑 `npm run check` 与全量 `npm test`。
 
+## 第 19 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。新角度包括浏览器强制执行的安全策略（CSP 运行时效果）、导航状态生命周期（跨主分区的请求身份、加载锁与提示归属）、后端畸形数据与异常分页；同时复核 R16-01、R17-01、R18-01 至 R18-06 无回归。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R19-01 CSP 拦截内联宽度，部署进度条始终满格 | CSP 为 `style-src 'self'`，`speed-view.js:135-136` 用内联 `style="width: N%"` 渲染进度条；浏览器实测内联宽度被拦截，填充条始终 100%。 | 改用原生 `<progress value max>` 并补充 `speed.css` 的进度样式；移除内联 `style`。`test/round19-frontend.test.js` 覆盖 0/50/100 且断言无 `style=`。 |
+| R19-02 离开开发者资源分区后详情加载锁与写操作被永久阻塞 | 详情请求以 `state.mainSection` 判定归属；分区切换不清理详情状态。探针：详情 GET 挂起 → 切换主分区 → 响应返回后 `detailLoading` 仍为 true，切回后写操作 PUT 次数为 0。 | `openMainSection` 切换时调用 `resetDeveloperResourceDetail()` 并清除两类提示；详情上下文增加 `viewGeneration` 判定。回归覆盖详情/读取/写入挂起后切走再切回，断言锁清除、旧响应不覆盖、写操作恢复。 |
+| R19-03 开发者资源提示跨分区串用并互相遮蔽 | 资源视图与模板视图共用 `renderNotice()` 并读取 `developerResourceNotice \|\| workerTemplateNotice`；KV 页会显示模板提示，模板成功提示可被旧资源错误遮蔽。 | `renderNotice(notice)` 接收明确消息，资源视图只传 `developerResourceNotice`、模板视图只传 `workerTemplateNotice`；切换主分区时清除两类提示。视图测试覆盖两类消息并存。 |
+| R19-04 异常 `total_pages` 触发无界分页循环 | 12 处分页循环按上游 `total_pages` 持续请求，无内部上限；探针让 `total_pages = 当前页 + 1` 时服务持续发起请求。 | 新增 `src/services/cloudflare/pagination.js` 的 `assertListPageLimit`（上限 1000，与既有资源列表一致），接入 zones、账号、DNS、加速主机名、Workers、证书、页面规则、防火墙与自动优化共 12 处循环；超限抛 502。`test/cloudflare-pagination-bounds.test.js` 覆盖 12 处“1000 次后停止”与三页正常遍历。 |
+| R19-05 自定义主机名回滚覆盖并发第三方修改或删除非本次创建的主机名 | `restoreCustomHostname` 只比较当前 id，随后直接 PATCH 回快照；`before == null` 时按名称删除任意同名主机名。探针：第三方把同 id 主机名改为 origin B 后，回滚覆盖为 origin A；同名但非本次创建的主机名也会被删除。 | 回滚记录本次写入的 `written.id` 与配置：按 id 重新读取，当前配置等于本次写入值才恢复/删除，已等于快照则跳过，第三方已改则 409 并保留现值；POST 结果未确认 id 时不删除同名主机名。`test/speed-hostname-rollback-concurrency.test.js` 覆盖并发修改保留、模糊 POST 不删除、仅删除 POST 返回 id 三种场景。 |
+| R19-06 Tunnel 连接数组含 `null` 时抛 TypeError 并返回 500 | `normalizeTunnel` 直接 `connections.filter((connection) => !connection.is_pending_reconnect)`；`connections: [null]` 触发 TypeError，经错误映射返回 500 并外泄内部文本。 | 校验 `connections` 为数组且每项为非数组对象，否则抛 502 业务错误；`undefined` 仍按 0 连接。`test/developer-resources.test.js` 等覆盖。 |
+| R19-07 Pages 部署/域名响应未校验 | `result: null` 静默变为空列表，`[null]` 触发 TypeError，`[{}]` 生成空白行。 | 列表端点要求 `result` 为数组，否则 502；条目 normalizer 要求至少 `id`（域名允许 `name`）。`test/developer-resource-boundaries.test.js` 覆盖 null、`[null]`、`[{}]`。 |
+
+审查结论：Claude 亲自查看 `a520814` 的实际 diff：进度条改为原生 `<progress>` 且无内联样式；详情锁在分区切换时同步清理，并以 `viewGeneration` 阻止旧响应回写；两类提示按视图分离并在切换时清除；分页上限统一为 1000 且有界；主机名回滚只操作本次写入 id 并在第三方修改时 409；Tunnel/Pages 异常响应转为 502。定向测试 6 文件 145/145，默认并发与串行全量均 1466/1466，`npm run check` 与 `git diff --check` 通过。未发现需要退回的问题。
+
+**待第 20 轮核实的线索（未计入已确认问题）**：`restoreCustomHostname` 以 `customHostnameConfiguration(current)` 与本次写入的完整 `ssl.settings` 做深度比较。若 Cloudflare 在读取结果中补齐默认 SSL 设置（如 `http2`、`tls_1_3` 等），回读配置会与请求体不完全相等，回滚可能返回 409 而不是恢复/删除本次资源。用假客户端返回额外 `ssl.settings` 字段即可确定性复现。该行为取决于上游响应形状，未在本轮计为确认缺陷；第 20 轮应补一个带额外默认设置的夹具，确认是否需要改为只比较受控字段（origin、ssl method/type/min_tls_version）。
+
+第 19 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复跑）。 |
+| 定向测试 | 6 文件 145/145 通过（Claude 复跑）。 |
+| `npm test`（Windows 默认并发） | 1466/1466 通过，0 失败、0 跳过（Claude 复跑）。 |
+| 串行全量 | 1466/1466 通过，0 失败、0 跳过（Claude 复跑）。 |
+| `git diff --check` | 通过；工作区干净。 |
+| 提交 | 修复提交 `a520814`（分支 `kettu/review-fix-verify-liangyi`），尚未推送。 |
+
+本轮发现 7 项新的可验证问题（R19-01 至 R19-07），连续无新问题计数归零：第 20 轮为整体复查第 1 轮（重新计数），第 21 轮为整体复查第 2 轮（最终复查）。
+
+### 结束条件判定（第 19 轮后）
+
+| 条件 | 状态 |
+| --- | --- |
+| 清单范围全部覆盖 | 是：C1–C18 均有轮次记录；第 19 轮增补 C5、C6、C8、C10、C11、C12、C13、C14、C15、C16。 |
+| 已发现明确问题都已修复并验证 | 是：R16-01、R17-01、R18-01 至 R18-06、R19-01 至 R19-07 均已修复并验证。 |
+| 连续两轮整体复查无新问题 | 否：第 19 轮发现 7 项新问题，计数归零，需第 20、21 轮均无新问题。 |
+| `npm run check`、`npm test` 通过 | 是：`npm run check` 退出码 0；默认并发与串行全量均 1466/1466。 |
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
@@ -563,8 +603,9 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 - 第 16 轮专项回归：`ssl-setting-events` + `zone-setting-editability` 12/12（Claude 复核）；修复前 `ssl-setting-events` 1/2 失败，修复后 2/2 通过；串行全量 1417/1417。
 - 第 17 轮：修复前默认并发 `npm test` 连续 6 次失败（1–5 项 ENOTEMPTY），修复后默认并发连续 3 次 1418/1418（Claude 复核），串行全量 1418/1418。
 - 第 18 轮：恢复记录 11 文件 170/170；Claude 复跑默认并发 `npm test` 1429/1429、串行全量 1429/1429，均 0 失败、0 跳过；`npm run check` 与 `git diff --check` 通过。
+- 第 19 轮：定向 6 文件 145/145；Claude 复跑默认并发 `npm test` 1466/1466、串行全量 1466/1466，均 0 失败、0 跳过；`npm run check` 与 `git diff --check` 通过。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最新提交与推送：第 14/15 轮代码提交 `51d9907` 已推送 `origin/main`；第 16–18 轮修复合并为恢复提交 `78865d2`，位于分支 `kettu/review-fix-verify-liangyi`，尚未推送。`origin/main` 已独立前进到 `4bd81ac`，最终收口需先合并并解决临时目录 helper 与「第 16 轮」文档冲突。
+- 最新提交与推送：第 14/15 轮代码提交 `51d9907` 已推送 `origin/main`；第 16–18 轮修复合并为恢复提交 `78865d2`，第 19 轮修复提交 `a520814`，均位于分支 `kettu/review-fix-verify-liangyi`，尚未推送。`origin/main` 已独立前进到 `4bd81ac`，最终收口需先合并并解决临时目录 helper 与「第 16 轮」文档冲突。
 
 ## 环境限制
 
