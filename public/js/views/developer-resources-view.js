@@ -133,14 +133,14 @@ function formatDate(value) {
   return value ? new Date(value).toLocaleString("zh-CN") : "未知";
 }
 
-function renderNotice() {
-  if (!state.developerResourceNotice && !state.workerTemplateNotice) {
+function renderNotice(notice) {
+  if (!notice) {
     return "";
   }
 
   return `
     <div class="devres-notice">
-      ${escapeHtml(state.developerResourceNotice || state.workerTemplateNotice)}
+      ${escapeHtml(notice)}
     </div>
   `;
 }
@@ -603,7 +603,7 @@ function renderCloudflareResourceView(type, meta) {
   return `
     <section class="content devres-content">
       <div class="devres-scroll-shell">
-        ${renderNotice()}
+        ${renderNotice(state.developerResourceNotice)}
         ${renderResourceToolbar(type, meta)}
         ${renderSummary(type)}
         <section class="devres-card devres-list-card">
@@ -632,7 +632,7 @@ function renderTemplatesView(meta) {
   return `
     <section class="content devres-content">
       <div class="devres-scroll-shell">
-        ${renderNotice()}
+        ${renderNotice(state.workerTemplateNotice)}
         <section class="devres-toolbar devres-card">
           <div>
             <h2>${escapeHtml(meta.label)}</h2>

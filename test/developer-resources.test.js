@@ -418,6 +418,12 @@ test("renders developer resource pages and Worker template library", async () =>
   assert.match(app.innerHTML, /assets-bucket/);
   assert.match(app.innerHTML, /查看和管理当前 Cloudflare 账号中的资源/);
 
+  state.developerResourceNotice = "资源列表失败";
+  state.workerTemplateNotice = "模板已保存";
+  renderDeveloperResourcesView();
+  assert.match(app.innerHTML, /资源列表失败/);
+  assert.doesNotMatch(app.innerHTML, /模板已保存/);
+
   state.mainSection = "templates";
   state.workerTemplates = [
     {
@@ -436,6 +442,8 @@ test("renders developer resource pages and Worker template library", async () =>
   assert.match(app.innerHTML, /Hello World/);
   assert.match(app.innerHTML, /自定义模板/);
   assert.match(app.innerHTML, /使用模板/);
+  assert.match(app.innerHTML, /模板已保存/);
+  assert.doesNotMatch(app.innerHTML, /资源列表失败/);
 });
 
 test("D1 SQL console defaults to read-only statements when enabled", async () => {

@@ -1,5 +1,6 @@
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
+import { assertListPageLimit } from "./pagination.js";
 
 const certificatePemPattern = /-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/;
 const privateKeyPemPattern =
@@ -185,6 +186,7 @@ export class CertificatesService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get(`zones/${zoneId}/custom_certificates`, {
         page,
         per_page: this.perPage,
@@ -252,6 +254,7 @@ export class CertificatesService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get("certificates", {
         zone_id: zoneId,
         page,

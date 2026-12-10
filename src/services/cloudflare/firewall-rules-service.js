@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
 import { ZoneRuleMutationQueue } from "./zone-rule-mutation-queue.js";
+import { assertListPageLimit } from "./pagination.js";
 
 const firewallActions = new Set([
   "block",
@@ -289,6 +290,7 @@ export class FirewallRulesService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get(`zones/${zoneId}/firewall/rules`, {
         page,
         per_page: this.perPage,

@@ -4,6 +4,7 @@ import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
 import { speedDeployManagedComment } from "./dns-records-service.js";
 import { ZoneSettingsMutationQueue } from "./zone-settings-mutation-queue.js";
+import { assertListPageLimit } from "./pagination.js";
 
 const accessDomainComment = speedDeployManagedComment;
 const defaultTlsVersion = "1.2";
@@ -305,8 +306,9 @@ export class SpeedDeployService {
         }]);
       }
       fallbackOrigin = await this.setFallbackOrigin(config);
-      rollback.push(["SaaS 自定义主机名", () => this.restoreCustomHostname(config, existingHostname)]);
-      customHostname = await this.ensureCustomHostname(config, existingHostname);
+      const hostnameWrite = { id: existingHostname?.id || "", configuration: customHostnameUpdateBody(config) };
+      rollback.push(["SaaS 自定义主机名", () => this.restoreCustomHostname(config, existingHostname, hostnameWrite)]);
+      customHostname = await this.ensureCustomHostname(config, existingHostname, hostnameWrite);
     } catch (error) {
       const failures = [];
       for (const [label, restore] of rollback.reverse()) {
@@ -521,21 +523,34 @@ export class SpeedDeployService {
     }
   }
 
-  async restoreCustomHostname(config, before) {
-    const current = await this.findCustomHostname(config.zoneId, config.accessDomain);
-    if (!before) {
-      if (current) {
-        await this.cloudflareClient.deleteAny(`zones/${config.zoneId}/custom_hostnames/${current.id}`);
+  async restoreCustomHostname(config, before, written) {
+    if (!written?.id) {
+      if (await this.findCustomHostname(config.zoneId, config.accessDomain)) {
+        throw new HttpError(409, `${config.accessDomain} 的创建结果未确认，无法确认本次创建的主机名 ID，请核对残留配置。`);
       }
       return;
     }
-    if (current?.id !== before.id) {
+    const path = `zones/${config.zoneId}/custom_hostnames/${written.id}`;
+    const current = await this.cloudflareClient.get(path).then((payload) => payload.result).catch((error) => {
+      if (error.statusCode === 404) return null;
+      throw error;
+    });
+    if (!current && !before) return;
+    if (!current || current.id !== written.id || current.hostname !== config.accessDomain) {
       throw new HttpError(409, `${config.accessDomain} 的自定义主机名已发生变化，无法恢复原配置`);
     }
-    const configuration = customHostnameConfiguration(before);
-    if (isDeepStrictEqual(customHostnameConfiguration(current), configuration)) return;
+    const configuration = before ? customHostnameConfiguration(before) : null;
+    const currentConfiguration = customHostnameConfiguration(current);
+    if (before && isDeepStrictEqual(currentConfiguration, configuration)) return;
+    if (!isDeepStrictEqual(currentConfiguration, written.configuration)) {
+      throw new HttpError(409, `${config.accessDomain} 的自定义主机名已发生变化，无法安全回滚，请核对当前配置。`);
+    }
+    if (!before) {
+      await this.cloudflareClient.deleteAny(path);
+      return;
+    }
     const payload = await this.cloudflareClient.patch(
-      `zones/${config.zoneId}/custom_hostnames/${before.id}`, configuration
+      path, configuration
     );
     normalizeCustomHostname(payload.result);
     if (payload.result.id !== before.id || payload.result.hostname !== before.hostname ||
@@ -613,7 +628,7 @@ export class SpeedDeployService {
     };
   }
 
-  async ensureCustomHostname(config, existingHostname) {
+  async ensureCustomHostname(config, existingHostname, written = {}) {
     const body = customHostnameBody(config);
     const confirm = async (result, hostnameId) => {
       const hostname = normalizeCustomHostname(result);
@@ -640,6 +655,11 @@ export class SpeedDeployService {
       `zones/${config.zoneId}/custom_hostnames`,
       body
     );
+
+    if (typeof payload.result?.id === "string" && /^[a-z\d_-]{1,128}$/i.test(payload.result.id) &&
+        payload.result.hostname === config.accessDomain) {
+      written.id = payload.result.id;
+    }
 
     return confirm(payload.result);
   }
@@ -669,6 +689,7 @@ export class SpeedDeployService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get(`zones/${zoneId}/custom_hostnames`, {
         page,
         per_page: 50,

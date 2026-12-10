@@ -3,6 +3,7 @@ import { captureAccountContext, isAccountContextCurrent } from "../request-conte
 import { routeToZone, updateRoute } from "../router.js";
 import {
   resetAutomationState,
+  resetDeveloperResourceDetail,
   resetOperationHistoryState,
   resetSpeedState,
   resetZoneData,
@@ -121,6 +122,9 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
       resetSpeedState();
       resetAutomationState();
       resetOperationHistoryState();
+      resetDeveloperResourceDetail();
+      state.developerResourceNotice = "";
+      state.workerTemplateNotice = "";
       state.zoneViewIdentity = "";
     }
 

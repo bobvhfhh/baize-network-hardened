@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { HttpError } from "../../lib/http-error.js";
 import { normalizeDnsRecord } from "./dns-record-normalizer.js";
+import { assertListPageLimit } from "./pagination.js";
 
 const supportedRecordTypes = new Set(["A", "AAAA", "CNAME", "TXT", "MX", "NS"]);
 const proxiableRecordTypes = new Set(["A", "AAAA", "CNAME"]);
@@ -195,6 +196,7 @@ export class DnsRecordsService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get(`zones/${zoneId}/dns_records`, {
         page,
         per_page: this.perPage,

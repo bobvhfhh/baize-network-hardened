@@ -2,11 +2,11 @@ import { randomBytes } from "node:crypto";
 import { HttpError } from "../../lib/http-error.js";
 import { assertD1SqlAllowed } from "../../lib/sql-safety.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
+import { assertListPageLimit } from "./pagination.js";
 
 const resourceTypes = new Set(["pages", "d1", "r2", "kv", "tunnels"]);
 const resourceNamePattern = /^[a-z0-9][a-z0-9._-]{0,62}$/i;
 const r2BucketNamePattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
-const maxResourceListPages = 1000;
 
 function assertResourceType(type) {
   const normalizedType = String(type || "").trim().toLowerCase();
@@ -136,6 +136,7 @@ async function readResourceWriteResponse(response, label) {
 }
 
 function normalizePagesDeployment(deployment = {}) {
+  assertResourceItem(deployment, deployment?.id);
   return {
     id: deployment.id || "",
     projectName: deployment.project_name || "",
@@ -149,6 +150,7 @@ function normalizePagesDeployment(deployment = {}) {
 }
 
 function normalizePagesDomain(domain = {}) {
+  assertResourceItem(domain, domain?.id || domain?.name);
   return {
     id: domain.id || domain.name || "",
     name: domain.name || domain.hostname || "",
@@ -339,9 +341,12 @@ function normalizeKvNamespace(namespace = {}) {
 
 function normalizeTunnel(tunnel = {}) {
   assertResourceItem(tunnel, tunnel?.id);
-  const activeConnections = Array.isArray(tunnel.connections)
-    ? tunnel.connections.filter((connection) => !connection.is_pending_reconnect).length
-    : 0;
+  const connections = tunnel.connections === undefined ? [] : tunnel.connections;
+  if (!Array.isArray(connections) || connections.some((connection) =>
+    !connection || typeof connection !== "object" || Array.isArray(connection))) {
+    throw new HttpError(502, "Cloudflare Tunnel 连接列表返回格式异常，请刷新后重试。");
+  }
+  const activeConnections = connections.filter((connection) => !connection.is_pending_reconnect).length;
 
   return {
     id: tunnel.id || "",
@@ -480,6 +485,7 @@ export class DeveloperResourcesService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get("accounts", {
         page,
         per_page: this.perPage,
@@ -547,9 +553,7 @@ export class DeveloperResourcesService {
     const seenCursors = new Set();
 
     do {
-      if (page > maxResourceListPages) {
-        throw new HttpError(502, `Cloudflare 资源列表超过 ${maxResourceListPages} 页，已停止加载。`);
-      }
+      assertListPageLimit(page);
 
       const payload = await this.cloudflareClient.get(definition.listPath(accountId), {
         page,
@@ -717,7 +721,10 @@ export class DeveloperResourcesService {
       `accounts/${accountId}/pages/projects/${encodeURIComponent(projectName)}/deployments`,
       { page: 1, per_page: 10 }
     );
-    const deployments = listFromPayload(payload, ["deployments"]) || [];
+    const deployments = listFromPayload(payload, ["deployments"]);
+    if (!deployments) {
+      throw new HttpError(502, "Cloudflare Pages 部署列表返回格式异常，请刷新后重试。");
+    }
 
     return deployments.map(normalizePagesDeployment);
   }
@@ -726,7 +733,10 @@ export class DeveloperResourcesService {
     const payload = await this.cloudflareClient.get(
       `accounts/${accountId}/pages/projects/${encodeURIComponent(projectName)}/domains`
     );
-    const domains = listFromPayload(payload, ["domains"]) || [];
+    const domains = listFromPayload(payload, ["domains"]);
+    if (!domains) {
+      throw new HttpError(502, "Cloudflare Pages 域名列表返回格式异常，请刷新后重试。");
+    }
 
     return domains.map(normalizePagesDomain);
   }

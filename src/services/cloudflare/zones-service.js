@@ -1,6 +1,7 @@
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareResourceId } from "./cloudflare-id.js";
 import { normalizeCloudflareZone } from "./zone-normalizer.js";
+import { assertListPageLimit } from "./pagination.js";
 
 const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
@@ -52,6 +53,7 @@ export class ZonesService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get("zones", {
         page,
         per_page: this.perPage,

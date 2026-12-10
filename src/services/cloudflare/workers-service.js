@@ -3,6 +3,7 @@ import { Script } from "node:vm";
 
 import { HttpError } from "../../lib/http-error.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
+import { assertListPageLimit } from "./pagination.js";
 
 const workerNamePattern = /^[a-z0-9-]+$/;
 const bindingNamePattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -698,6 +699,7 @@ export class WorkersService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get("accounts", {
         page,
         per_page: this.perPage,

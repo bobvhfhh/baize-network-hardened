@@ -80,3 +80,42 @@ test("R2 lists reject malformed object entries and preserve whitespace keys", as
   const api = new DeveloperResourcesService({ cloudflareClient: client({ objects: [{ key: "  " }] }) });
   assert.equal((await api.listR2Objects(accountId, "demo-bucket"))[0].key, "  ");
 });
+
+test("Tunnel connections reject null entries as a business error", async () => {
+  const api = new DeveloperResourcesService({
+    cloudflareClient: client({ id: "tunnel-1", connections: [null] }),
+  });
+
+  await assert.rejects(api.getTunnel(accountId, "tunnel-1"), (error) => {
+    assert.equal(error.statusCode, 502);
+    assert.doesNotMatch(error.message, /Cannot read properties/);
+    return true;
+  });
+});
+
+test("Pages deployment and domain lists reject malformed result arrays", async () => {
+  for (const result of [null, [null], [{}]]) {
+    const api = new DeveloperResourcesService({
+      cloudflareClient: { async get() { return { result }; } },
+    });
+
+    await assert.rejects(api.listPagesDeployments(accountId, "demo-pages"), { statusCode: 502 });
+    await assert.rejects(api.listPagesDomains(accountId, "demo-pages"), { statusCode: 502 });
+  }
+});
+
+test("Developer account pagination stops at the bounded page limit", async () => {
+  let requests = 0;
+  const api = new DeveloperResourcesService({
+    cloudflareClient: {
+      async get() {
+        requests += 1;
+        assert.ok(requests <= 1000, "pagination must stop before page 1001");
+        return { result: [], result_info: { total_pages: requests + 1 } };
+      },
+    },
+  });
+
+  await assert.rejects(api.listAccounts(), { statusCode: 502 });
+  assert.equal(requests, 1000);
+});

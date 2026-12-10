@@ -18,7 +18,7 @@ import { loadedPagesBuildConfig, pagesBuildFields } from "../pages-build-config.
 import { parseResourceKey } from "../resource-key.js";
 import { parseResourceValue } from "../resource-value.js";
 import { captureAccountContext, isAccountContextCurrent } from "../request-context.js";
-import { state } from "../state.js";
+import { resetDeveloperResourceDetail, state } from "../state.js";
 import { loadedTunnelConfiguration, tunnelConfigurationNotice } from "../tunnel-config.js";
 
 const cloudflareResourceTypes = new Set(["pages", "d1", "r2", "kv", "tunnels"]);
@@ -56,13 +56,7 @@ function resetResourceModal() {
 }
 
 function clearResourceDetail() {
-  state.developerResourceActiveId = "";
-  state.developerResourceDetail = null;
-  state.developerResourceDetailLoading = false;
-  state.developerResourceDetailNotice = "";
-  state.developerResourceTunnelToken = null;
-  state.developerResourceKvKey = "";
-  state.developerResourceKvValue = "";
+  resetDeveloperResourceDetail();
 }
 
 function loadTemplatesFromStorage() {
@@ -138,11 +132,13 @@ export function createDeveloperResourcesActions({ renderApp }) {
   }
 
   function captureDetail() {
-    return { ...captureScope(), requestId: detailRequestId, resourceId: state.developerResourceActiveId };
+    return { ...captureScope(), requestId: detailRequestId, resourceId: state.developerResourceActiveId,
+      viewGeneration: state.zoneViewGeneration };
   }
 
   function isCurrentDetail(context) {
     return context.requestId === detailRequestId && isCurrentScope(context) &&
+      context.viewGeneration === state.zoneViewGeneration &&
       state.developerResourceActiveId === context.resourceId &&
       (context.actionId === undefined || context.actionId === detailActionId);
   }

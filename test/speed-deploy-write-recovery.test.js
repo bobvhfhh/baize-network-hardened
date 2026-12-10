@@ -139,6 +139,10 @@ function fixture({ existingHostname = false, existingAccess = false, malformedAt
       }
       if (endpoint.startsWith("/custom_hostnames/")) {
         const id = endpoint.split("/").at(-1);
+        if (method === "GET") {
+          if (confirmationLost && cleanupFailure === "hostname-read") return fail("hostname recovery read denied");
+          return stored.hostnames.has(id) ? ok(stored.hostnames.get(id)) : fail("hostname not found", 404);
+        }
         if (method === "DELETE") {
           if (cleanupFailure === "hostname-delete") return fail("hostname cleanup denied");
           stored.hostnames.delete(id);
@@ -221,7 +225,15 @@ for (const existingHostname of [false, true]) {
           custom_origin_server: input.targetDomain, status: "pending",
           ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } }, ...change } });
       await assert.rejects(api.service.deploy(zoneId, input), (error) => error.statusCode === 502);
-      assert.deepEqual(api.stored, api.before);
+      if (!existingHostname && label === "wrong hostname") {
+        assert.equal(api.stored.hostnames.size, 1);
+        assert.equal(api.writes().some(({ method, path }) => method === "DELETE" && path.includes("/custom_hostnames/")), false);
+        assert.deepEqual(api.stored.records, api.before.records);
+        assert.equal(api.stored.ssl, api.before.ssl);
+        assert.equal(api.stored.fallback, api.before.fallback);
+      } else {
+        assert.deepEqual(api.stored, api.before);
+      }
     });
   }
 }
@@ -302,7 +314,9 @@ for (const dnsRecoveryResponse of ["", "case-only"]) {
 
 for (const malformedAt of ["hostname", "dns"]) {
   test(`new DNS deletion rejects an unrelated confirmed ID after ${malformedAt} failure`, async () => {
-    const api = fixture({ malformedAt, cleanupFailure: "dns-delete-confirmation" });
+    const api = fixture({ malformedAt, cleanupFailure: "dns-delete-confirmation",
+      ...(malformedAt === "hostname" ? { malformedResult: { id: originalHostname.id,
+        hostname: input.accessDomain, custom_origin_server: "unexpected.example.net", ssl: originalHostname.ssl } } : {}) });
     await assert.rejects(api.service.deploy(zoneId, input), (error) => {
       assert.equal(error.statusCode, 502);
       assert.match(error.message, /恢复失败/);
@@ -434,15 +448,25 @@ test("multiple access DNS records fail preflight without compensation writes", a
 
 for (const existingHostname of [false, true]) {
   for (const [label, malformedResult] of [["empty object", {}], ["missing result", "missing"], ["null result", null]]) {
-    test(`unconfirmed hostname ${existingHostname ? "PATCH restores" : "POST removes"} its resource: ${label}`, async () => {
+    test(`unconfirmed hostname ${existingHostname ? "PATCH restores" : "POST retains an unidentified"} resource: ${label}`, async () => {
       const api = fixture({ existingHostname, malformedAt: "hostname", malformedResult });
-      await assert.rejects(api.service.deploy(zoneId, input), { statusCode: 502 });
-      assert.deepEqual(api.stored, api.before);
-      assert.equal(api.requests.filter(({ method, path }) => method === "GET" && path.endsWith("/custom_hostnames")).length, 2);
+      await assert.rejects(api.service.deploy(zoneId, input), (error) => {
+        assert.equal(error.statusCode, 502);
+        if (!existingHostname) assert.match(error.message, /创建结果未确认.*无法确认/);
+        return true;
+      });
+      assert.deepEqual(api.stored.records, api.before.records);
+      assert.equal(api.stored.ssl, api.before.ssl);
+      assert.equal(api.stored.fallback, api.before.fallback);
       if (existingHostname) {
+        assert.deepEqual(api.stored.hostnames, api.before.hostnames);
+        assert.ok(api.requests.some(({ method, path }) => method === "GET" && path.endsWith("/custom_hostnames/hostname-1")));
         const restoration = api.writes().filter(({ method, path }) => method === "PATCH" && path.endsWith("/hostname-1")).at(-1);
         assert.deepEqual(restoration.body, { custom_origin_server: originalHostname.custom_origin_server,
           ssl: { method: "txt", type: "dv", settings: { min_tls_version: "1.3", http2: "on" } } });
+      } else {
+        assert.equal(api.stored.hostnames.size, 1);
+        assert.equal(api.writes().some(({ method, path }) => method === "DELETE" && path.includes("/custom_hostnames/")), false);
       }
     });
   }
@@ -456,7 +480,9 @@ test("unconfirmed DNS creation is rediscovered by name and removed", async () =>
 });
 
 test("confirmed new DNS IDs remain cleanable when the response omits optional comments", async () => {
-  const api = fixture({ malformedAt: "hostname", omitDnsComment: true });
+  const api = fixture({ malformedAt: "hostname", omitDnsComment: true, malformedResult: {
+    id: originalHostname.id, hostname: input.accessDomain, custom_origin_server: "unexpected.example.net", ssl: originalHostname.ssl,
+  } });
   await assert.rejects(api.service.deploy(zoneId, input), (error) => {
     assert.equal(error.statusCode, 502);
     assert.doesNotMatch(error.message, /恢复失败/);
@@ -514,7 +540,9 @@ for (const cleanupFailure of ["hostname-read", "hostname-delete", "hostname-rest
   test(`unconfirmed write recovery reports ${cleanupFailure} failures and continues other compensation`, async () => {
     const dnsFailure = cleanupFailure.startsWith("dns-");
     const api = fixture({ existingHostname: cleanupFailure.startsWith("hostname-restore"),
-      malformedAt: dnsFailure ? "dns" : "hostname", cleanupFailure });
+      malformedAt: dnsFailure ? "dns" : "hostname", cleanupFailure,
+      ...(cleanupFailure === "hostname-delete" ? { malformedResult: { id: originalHostname.id,
+        hostname: input.accessDomain, custom_origin_server: "unexpected.example.net", ssl: originalHostname.ssl } } : {}) });
     await assert.rejects(api.service.deploy(zoneId, input), (error) => {
       assert.equal(error.statusCode, 502);
       assert.match(error.message, /恢复失败/);

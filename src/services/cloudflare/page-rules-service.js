@@ -1,4 +1,5 @@
 import { HttpError } from "../../lib/http-error.js";
+import { assertListPageLimit } from "./pagination.js";
 import { assertCloudflareId } from "./cloudflare-id.js";
 import { ZoneRuleMutationQueue } from "./zone-rule-mutation-queue.js";
 
@@ -354,6 +355,7 @@ export class PageRulesService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get(`zones/${zoneId}/pagerules`, {
         page,
         per_page: this.perPage,

@@ -273,18 +273,29 @@
 }
 
 .speed-progress-track {
+  display: block;
+  width: 100%;
   height: 8px;
   overflow: hidden;
+  appearance: none;
+  border: 0;
   border-radius: 999px;
   background: #e5e7eb;
 }
 
-.speed-progress-track span {
-  display: block;
-  height: 100%;
+.speed-progress-track::-webkit-progress-bar {
+  border-radius: inherit;
+  background: #e5e7eb;
+}
+
+.speed-progress-track::-webkit-progress-value {
   border-radius: inherit;
   background: var(--blue);
-  transition: width 220ms ease;
+}
+
+.speed-progress-track::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--blue);
 }
 
 .speed-action-grid {

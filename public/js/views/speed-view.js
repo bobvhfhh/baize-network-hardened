@@ -132,9 +132,7 @@ function renderSpeedDeployStep() {
             <h4>部署进度</h4>
             <span>${progress}%</span>
           </div>
-          <div class="speed-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
-            <span style="width: ${progress}%"></span>
-          </div>
+          <progress class="speed-progress-track" value="${progress}" max="100" aria-label="部署进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">${progress}%</progress>
         </div>
 
         <div class="speed-action-grid">

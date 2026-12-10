@@ -378,21 +378,25 @@ export function resetWorkersState() {
   state.workersDeleteConfirm = "";
 }
 
+export function resetDeveloperResourceDetail() {
+  state.developerResourceActiveId = "";
+  state.developerResourceDetail = null;
+  state.developerResourceDetailLoading = false;
+  state.developerResourceDetailNotice = "";
+  state.developerResourceKvKey = "";
+  state.developerResourceKvValue = "";
+  state.developerResourceTunnelToken = null;
+}
+
 export function resetDeveloperResourcesState() {
   state.developerResourceType = "";
   state.developerResourceAccountId = "";
   state.developerResourceAccounts = [];
   state.developerResourceItems = [];
-  state.developerResourceActiveId = "";
-  state.developerResourceDetail = null;
-  state.developerResourceDetailLoading = false;
-  state.developerResourceDetailNotice = "";
+  resetDeveloperResourceDetail();
   state.developerResourceSqlDraft = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;";
-  state.developerResourceKvKey = "";
-  state.developerResourceKvValue = "";
   state.developerResourceR2Key = "";
   state.developerResourceR2Content = "";
-  state.developerResourceTunnelToken = null;
   state.developerResourceLoading = false;
   state.developerResourceLoadedType = "";
   state.developerResourceNotice = "";

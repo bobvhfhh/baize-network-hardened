@@ -6,6 +6,7 @@ import { normalizePageRule } from "./page-rules-service.js";
 import { assertZoneSettingWrite } from "./zone-setting-write-confirmation.js";
 import { ZoneRuleMutationQueue } from "./zone-rule-mutation-queue.js";
 import { ZoneSettingsMutationQueue } from "./zone-settings-mutation-queue.js";
+import { assertListPageLimit } from "./pagination.js";
 import {
   automationFirewallDefinitionsByKey,
   automationPageRuleDefinitionsByKey,
@@ -683,6 +684,7 @@ export class AutomationService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get(`zones/${zoneId}/dns_records`, {
         page,
         per_page: this.perPage,
@@ -714,6 +716,7 @@ export class AutomationService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get(`zones/${zoneId}/firewall/rules`, {
         page,
         per_page: 50,
@@ -751,6 +754,7 @@ export class AutomationService {
     let totalPages = 1;
 
     do {
+      assertListPageLimit(page);
       const payload = await this.cloudflareClient.get(`zones/${zoneId}/pagerules`, {
         page,
         per_page: 50,
