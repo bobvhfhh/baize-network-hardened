@@ -416,7 +416,12 @@ export class PageRulesService {
     assertCloudflareId(ruleId, "页面规则 ID");
     return this.withZoneRuleMutation(zoneId, () => this.withRuleMutation(zoneId, ruleId, async () => {
       const payload = await this.cloudflareClient.delete(`zones/${zoneId}/pagerules/${ruleId}`);
-      return { id: payload.result?.id || ruleId };
+      if (payload?.result && typeof payload.result === "object" && Object.hasOwn(payload.result, "id") &&
+          payload.result.id !== ruleId) {
+        throw new HttpError(502, "Cloudflare 页面规则删除结果未确认。");
+      }
+
+      return { id: ruleId };
     }));
   }
 }

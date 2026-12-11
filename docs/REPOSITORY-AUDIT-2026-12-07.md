@@ -11,19 +11,19 @@
 | C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核；第 22 轮复核（会话、TOTP 与限流） |
 | C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核；第 14 轮复核（SQLite 连接释放）；第 18 轮复核（大写路径操作历史） |
 | C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核；第 17 轮复核（凭据归一化、脱敏、请求级上下文）；第 19 轮复核（账号分页上限）；第 23 轮复核（Cloudflare 客户端边界） |
-| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认）；第 18 轮复核（批量请求体上限、CNAME 写确认与补偿）；第 19 轮复核（分页上限） |
+| C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认）；第 18 轮复核（批量请求体上限、CNAME 写确认与补偿）；第 19 轮复核（分页上限）；主线并行第 16 轮复核（删除结果 ID 确认） |
 | C7 | 统计与日期范围 | `analytics-controller`、`analytics-service` | 第 1 轮（含日期修复）；第 2 轮（前端表单）；第 3 轮复核（含数据契约与范围键修复）；第 17 轮复核（日期范围、GraphQL 契约、聚合与降级）；第 23 轮复核（统计日期范围） |
-| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列）；第 13 轮复核（防火墙/页面规则跨服务队列）；第 19 轮复核（分页上限） |
+| C8 | 自动优化、预设、安全级别与规则 | `automation-controller/service`、`automation-actions` | 第 1 轮（含预设与安全级别修复）；第 3 轮复核（含布尔校验与只读修复）；第 8 轮复核（设置值类型/结构校验）；第 9 轮复核（跨页资源校验）；第 10 轮复核（设置与资源写入确认）；第 11 轮复核（同规则并发队列）；第 13 轮复核（防火墙/页面规则跨服务队列）；第 19 轮复核（分页上限）；主线并行第 16 轮复核（tiered 缓存共享设置队列） |
 | C9 | 缓存与 SSL 设置 | `cache-settings-*`、`ssl-settings-*` | 第 1 轮初查；第 3 轮复核（含只读、写入收敛与 TTL 修复）；第 8 轮复核（设置值类型/结构校验）；第 10 轮复核（写入结果确认）；第 14 轮复核（共享设置队列覆盖加速部署） |
-| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认）；第 13 轮复核（跨服务队列与 Ruleset 入口创建）；第 17 轮复核（PEM/主机名校验、Ruleset 写入确认与队列）；第 19 轮复核（分页上限） |
-| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列）；第 13 轮复核（跨服务队列）；第 19 轮复核（分页上限） |
-| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认）；第 13 轮复核（确认与补偿链路；并发线索留第 14 轮）；第 14 轮复核（设置队列与补偿）；第 15 轮复核（补偿恢复与正向更新的锁内快照校验，R15-01）；第 17 轮复核（补偿恢复、管理域名删除、写入确认）；第 19 轮复核（分页上限、自定义主机名回滚）；第 20 轮复核（回滚比较受控字段）；第 21 轮复核（回滚保留非受控 SSL 设置） |
+| C10 | 证书、防火墙与 WAF | `certificates-controller`、`firewall-rules-controller` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用防火墙规则校验）；第 10 轮复核（防火墙写入确认）；第 13 轮复核（跨服务队列与 Ruleset 入口创建）；第 17 轮复核（PEM/主机名校验、Ruleset 写入确认与队列）；第 19 轮复核（分页上限）；主线并行第 16 轮复核（证书/防火墙删除 ID 确认） |
+| C11 | 页面规则 | `page-rules-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 9 轮复核（自动优化复用页面规则校验）；第 10 轮复核（页面规则写入确认）；第 11 轮复核（页面规则并发队列）；第 13 轮复核（跨服务队列）；第 19 轮复核（分页上限）；主线并行第 16 轮复核（删除 ID 确认） |
+| C12 | 加速部署 | `speed-deploy-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 8 轮复核（DNS 补偿确认）；第 9 轮复核（TTL/备注恢复确认）；第 10 轮复核（正向写入确认）；第 11 轮复核（SSL 设置 ID 确认）；第 13 轮复核（确认与补偿链路；并发线索留第 14 轮）；第 14 轮复核（设置队列与补偿）；第 15 轮复核（补偿恢复与正向更新的锁内快照校验，R15-01）；第 17 轮复核（补偿恢复、管理域名删除、写入确认）；第 19 轮复核（分页上限、自定义主机名回滚）；第 20 轮复核（回滚比较受控字段）；第 21 轮复核（回滚保留非受控 SSL 设置）；主线并行第 16 轮复核（DNS 删除快照与自定义主机名删除 ID 确认） |
 | C13 | Workers | `workers-controller/service`、脚本/设置/Secret/路由/定时 | 第 1 轮（含正文上限修复）；第 4 轮复核（含修复）；第 8 轮复核（编辑器草稿异步重绘）；第 15 轮复核（Worker 优选拒绝接管一键加速管理的同名 CNAME，R15-02）；第 18 轮复核（queues 名称、Tail 结果、优选 DNS 补偿与路由锁）；第 19 轮复核（分页上限） |
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 17 轮复核（分页/cursor、Key 编码、D1 SQL 限制、Tunnel 配置）；第 19 轮复核（分页上限、Tunnel/Pages 响应契约） |
 | C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核；第 16 轮复核（SSL 事件绑定）；第 18 轮复核（队列端点）；第 19 轮复核（详情加载锁与提示归属）；第 20 轮复核（弹窗 saving 锁与列表刷新）；第 23 轮复核（API 客户端路径编码） |
 | C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复）；第 8 轮复核（Worker 草稿异步重绘）；第 16 轮复核（SSL 模式卡片交互）；第 19 轮复核（进度条 CSP、提示归属）；第 20 轮复核（弹窗状态与视图）；第 23 轮复核（前端输出转义） |
 | C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核（含修复）；第 22 轮复核（Dockerfile/CI） |
-| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复）；第 14 轮复核（Windows 平台断言与 Fetch 安全端口夹具）；第 17 轮复核（临时目录清理重试，R17-01）；第 18 轮复核（新增回归测试） |
+| C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复）；第 14 轮复核（Windows 平台断言与 Fetch 安全端口夹具）；第 17 轮复核（临时目录清理重试，R17-01）；第 18 轮复核（新增回归测试）；主线并行第 16 轮复核（Windows 临时目录清理重试） |
 
 ## 第 1 轮记录
 
@@ -443,7 +443,7 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 
 第 15 轮结论：发现 2 项新的可验证问题（R15-01、R15-02），连续无新问题计数停止。修复后相关专项 169/169、全量 1415/1415、`npm run check`、`git diff --check` 全部通过；Claude 独立复跑专项 20/20、相关 59/59 与全量 1415/1415。代码提交 `51d9907` 已推送 `origin/main`，远端 SHA 直接核实一致。修复并全绿后从第 16 轮重新计数：第 16 轮为整体复查第 1 轮，第 17 轮为第 2 轮（最终复查）。
 
-## 第 16 轮记录
+## 审查分支第 16 轮记录（R16-01 SSL 事件）
 
 检查角度：整体复查第 1 轮（重新计数）。从前端事件绑定与视图标记的一致性（C15/C16）并结合覆盖率低点复核寻找新的可验证问题。
 
@@ -463,6 +463,34 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 | `git diff --check` | 通过。 |
 
 本轮发现 1 个新的可验证问题，连续无新问题计数归零：第 17 轮为整体复查第 1 轮（重新计数），第 18 轮为第 2 轮（最终复查）。
+
+## 主线并行第 16 轮记录（032f364 / 4bd81ac）
+
+检查角度：整体复查第 1 轮（重新计数）。在审查工作区既有未提交改动的同时，检查写入确认、共享队列、删除结果一致性与 Windows 全量测试稳定性。本轮发现并修复 4 类可验证问题（R16-01～R16-04）。
+
+| 已确认问题 | 证据与原行为 | 修复与回归测试 |
+| --- | --- | --- |
+| R16-01 tiered 缓存写入未进入共享设置队列 | `AutomationService.updateTieredCaching` 只使用私有 `withRuleMutation`，与缓存、SSL、自动优化、加速部署共享的 `ZoneSettingsMutationQueue` 不互斥；后发 tiered 操作可在其它设置写入挂起时通过 `getState` 读到旧或混合状态。 | 改用 `zoneSettingsMutationQueue.run(zoneId, ...)`，覆盖 PATCH、写入确认与最终状态读取；`automation-tiered-concurrency.test.js` 扩至 12 项，覆盖缓存/SSL 等待、已确认值读取、失败释放与跨 Zone 并行。 |
+| R16-02 加速部署删除自定义主机名忽略返回 ID | `deleteDomainResources` 与补偿 `restoreCustomHostname` 直接忽略 `deleteAny` 返回值；上游返回其它资源 ID 时仍继续删除 DNS 并报成功。 | 两处均核对 `payload.result.id` 与待删 ID；不一致抛 502，正常删除路径不再继续删 DNS；`speed-delete-safety.test.js` 新增错误 ID、匹配、无 result/id、空响应与补偿用例。 |
+| R16-03 证书、防火墙规则、页面规则删除直接采用上游 ID | `payload.result?.id || requestedId` 会把上游返回的其它资源 ID 当作成功结果返回前端；Ruleset 规则删除完全忽略响应。 | 四处改为“响应对象自身带 id 时必须等于请求 ID”，不一致抛 502，否则返回请求 ID；`resource-delete-confirmation.test.js` 新增 100 项，覆盖错误 ID、大小写、空值、非对象与 204；Ruleset 删除同时核对 ruleset ID。 |
+| R16-04 Windows 并行全量测试临时目录 ENOTEMPTY | 多次全量运行偶发 `ENOTEMPTY: directory not empty`，发生在 SQLite 关闭后立即 `rm` 临时目录；不同测试轮流失败。 | 新增 `test/helpers/remove-temp-dir.js`，异步清理使用 `maxRetries: 10`、`retryDelay: 50`；16 个测试文件 27 处清理统一替换，`panel-test-environment.js` 同步清理加相同参数。 |
+
+### 第 16 轮审查结论
+
+Claude 亲自复核了实际 diff、删除确认调用链、共享队列与清理 helper；新增测试由 Codex 编写后 Claude 独立复跑。第 16 轮修复后连续两轮整体复查（第 17、18 轮）未发现新的可验证问题，连续无新问题计数满足收口条件。
+
+第 16 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复核运行确认）。 |
+| tiered 并发专项 | `automation-tiered-concurrency.test.js` 12/12 通过（Claude 独立复跑）。 |
+| 删除确认专项 | `resource-delete-confirmation.test.js` 100/100；`speed-delete-safety`、`speed-delete-dns-consistency`、`dns-delete-confirmation` 合计 39/39 通过（Claude 独立复跑）。 |
+| 相关专项 | Codex 运行 10 个测试文件 205/205 通过。 |
+| Windows 全量 | 连续两次 `npm test` 均为 1547/1547 通过，0 失败、0 跳过（Claude 复跑）；此前偶发 `ENOTEMPTY` 未再出现。 |
+| `git diff --check` | 通过，退出码 0。 |
+| 提交与推送 | 代码与测试提交 `032f364`；审计记录随后提交并推送 `origin/main`。 |
+
 
 ## 第 17 轮记录
 
@@ -755,3 +783,7 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 ## 环境限制
 
 本机没有已安装的 WSL 发行版和可用 Docker。Windows 原生回归的路径/权限断言与 startServer SQLite 释放问题已修复；Fetch 禁止端口造成的 `bad port` 抖动已由测试夹具迁移规避；R15-01/R15-02 修复后 Windows 全量 1415/1415 通过、0 跳过，当前无环境相关失败。README 要求完整回归在 Linux Node.js 24 环境运行；最终以 Linux CI 结果为准。本机检查日志与复核产物保存在工作区的 `artifacts/audit/`（由 `.gitignore` 排除）。
+
+## 2026-12-11 最终验证状态
+
+本地已合并主线 `4bd81ac`，两份第 16 轮记录按来源保留；helper 统一为 `temp-dir.js`。合并后 `npm run check` 通过，默认并发与串行全量均 1633/1633，合并专项 265/265。构建输入测试因 Windows 符号链接权限受阻，安装器测试因 Python 缺少 POSIX `termios` 中止；本次没有推送。具体命令、日志和 Linux 接续要求见 `docs/FINAL-VALIDATION-2026-12-11.md`。

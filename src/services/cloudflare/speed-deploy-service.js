@@ -421,9 +421,13 @@ export class SpeedDeployService {
     const deleted = [];
 
     if (customHostname?.id) {
-      await this.cloudflareClient.deleteAny(
+      const payload = await this.cloudflareClient.deleteAny(
         `zones/${zoneId}/custom_hostnames/${customHostname.id}`
       );
+      const result = payload?.result;
+      if (result && typeof result === "object" && Object.hasOwn(result, "id") && result.id !== customHostname.id) {
+        throw new HttpError(502, "Cloudflare 自定义主机名删除结果未确认。");
+      }
       deleted.push({ type: "custom_hostname", id: customHostname.id, name: hostname });
     }
 
@@ -432,7 +436,11 @@ export class SpeedDeployService {
         continue;
       }
 
-      await this.dnsRecordsService.deleteRecord(zoneId, record.id);
+      await this.dnsRecordsService.deleteRecord(zoneId, record.id, { expectedRecord: {
+        type: record.type, name: record.name, content: record.content,
+        ttl: record.ttl, priority: record.priority, proxied: record.proxied,
+        comment: record.comment, tags: record.tags,
+      } });
       deleted.push({ type: "dns", id: record.id, name: record.name });
     }
 
@@ -551,7 +559,11 @@ export class SpeedDeployService {
       throw new HttpError(409, `${config.accessDomain} 的自定义主机名已发生变化，无法安全回滚，请核对当前配置。`);
     }
     if (!before) {
-      await this.cloudflareClient.deleteAny(path);
+      const payload = await this.cloudflareClient.deleteAny(path);
+      const result = payload?.result;
+      if (result && typeof result === "object" && Object.hasOwn(result, "id") && result.id !== written.id) {
+        throw new HttpError(502, "Cloudflare 自定义主机名删除结果未确认。");
+      }
       return;
     }
     // Cloudflare 替换整个 settings，恢复 TLS 时保留当前其它设置。

@@ -369,7 +369,10 @@ export class DnsRecordsService {
         `zones/${zoneId}/dns_records/${recordId}`
       );
 
-      return { id: payload.result?.id || recordId };
+      if (payload.result && Object.hasOwn(payload.result, "id") && payload.result.id !== recordId) {
+        throw new HttpError(502, "Cloudflare DNS 记录删除结果未确认。");
+      }
+      return { id: recordId };
     });
   }
 

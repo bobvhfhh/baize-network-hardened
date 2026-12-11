@@ -349,7 +349,12 @@ export class FirewallRulesService {
         `zones/${zoneId}/firewall/rules/${ruleId}`
       );
 
-      return { id: payload.result?.id || ruleId };
+      if (payload?.result && typeof payload.result === "object" && Object.hasOwn(payload.result, "id") &&
+          payload.result.id !== ruleId) {
+        throw new HttpError(502, "Cloudflare 防火墙规则删除结果未确认。");
+      }
+
+      return { id: ruleId };
     });
   }
 
@@ -445,9 +450,14 @@ export class FirewallRulesService {
     assertCloudflareResourceId(ruleId, "Ruleset 规则 ID");
 
     return this.zoneRuleMutationQueue.run(`ruleset:${zoneId}`, async () => {
-      await this.cloudflareClient.delete(
+      const payload = await this.cloudflareClient.delete(
         `zones/${zoneId}/rulesets/${rulesetId}/rules/${ruleId}`
       );
+
+      if (payload?.result && typeof payload.result === "object" && Object.hasOwn(payload.result, "id") &&
+          payload.result.id !== rulesetId) {
+        throw new HttpError(502, "Cloudflare Ruleset 规则删除结果未确认。");
+      }
 
       return { id: ruleId, rulesetId };
     });
