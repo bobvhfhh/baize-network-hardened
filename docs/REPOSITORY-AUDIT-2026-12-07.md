@@ -7,8 +7,8 @@
 | 编号 | 范围 | 关键入口 | 已覆盖轮次 |
 | --- | --- | --- | --- |
 | C1 | 启动、配置与依赖组装 | `src/server.js`、`src/app.js`、`src/bootstrap.js`、`src/config/*` | 第 1 轮；第 13 轮复核（规则队列组装）；第 14 轮复核（启动关闭与 SQLite 生命周期） |
-| C2 | HTTP 路由、请求体、来源、CSRF、静态文件与错误响应 | `src/routes/api-routes.js`、`src/lib/*`、`src/middleware/static-files.js` | 第 1 轮初查；第 2 轮复核；第 18 轮复核（API 前缀大小写、路由派发） |
-| C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核 |
+| C2 | HTTP 路由、请求体、来源、CSRF、静态文件与错误响应 | `src/routes/api-routes.js`、`src/lib/*`、`src/middleware/static-files.js` | 第 1 轮初查；第 2 轮复核；第 18 轮复核（API 前缀大小写、路由派发）；第 22 轮复核（登录门禁、同源与 CSRF） |
+| C3 | 管理员认证、会话、初始化、限流与密钥 | `panel-auth-service`、`credential-session-service`、`setup-guard-service`、`rate-limiter-service`、`persistent-secret-service`、`credentials-controller` | 第 1 轮初查；第 2 轮复核；第 22 轮复核（会话、TOTP 与限流） |
 | C4 | SQLite、SQL 安全与操作历史 | `sqlite-store.js`、`sql-safety.js`、`operation-history-service/controller` | 第 1 轮初查；第 2 轮复核；第 14 轮复核（SQLite 连接释放）；第 18 轮复核（大写路径操作历史） |
 | C5 | Cloudflare 客户端、凭据与账号 | `cloudflare-credentials.js`、`cloudflare-client.js`、`cloudflare-account-service.js` | 第 1 轮初查；第 3 轮复核；第 17 轮复核（凭据归一化、脱敏、请求级上下文）；第 19 轮复核（账号分页上限） |
 | C6 | 域名与 DNS | `zones-controller`、`dns-records-controller`、DNS 服务与校验 | 第 1 轮初查；第 3 轮复核（含类型保留与数据契约修复）；第 9 轮复核（自动优化复用 DNS 资源校验）；第 10 轮复核（DNS 代理写入确认）；第 18 轮复核（批量请求体上限、CNAME 写确认与补偿）；第 19 轮复核（分页上限） |
@@ -22,7 +22,7 @@
 | C14 | Pages/D1/R2/KV/Tunnels | `developer-resources-controller/service` | 第 1 轮初查；第 4 轮复核（含修复）；第 17 轮复核（分页/cursor、Key 编码、D1 SQL 限制、Tunnel 配置）；第 19 轮复核（分页上限、Tunnel/Pages 响应契约） |
 | C15 | 前端核心状态、请求上下文、路由与事件 | `state.js`、`api.js`、`request-context.js`、`router.js`、`events.js` | 第 1 轮初查；第 2 轮复核；第 16 轮复核（SSL 事件绑定）；第 18 轮复核（队列端点）；第 19 轮复核（详情加载锁与提示归属）；第 20 轮复核（弹窗 saving 锁与列表刷新） |
 | C16 | 前端各功能动作与视图 | `public/js/actions/*`、`public/js/views/*`、`public/js/forms/*` | 第 1 轮初查；第 2 轮（统计表单）；第 3 轮（C5-C9 对应交互）；第 4 轮复核其余（含修复）；第 8 轮复核（Worker 草稿异步重绘）；第 16 轮复核（SSL 模式卡片交互）；第 19 轮复核（进度条 CSP、提示归属）；第 20 轮复核（弹窗状态与视图） |
-| C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核（含修复） |
+| C17 | 部署、运维与 CI | `Dockerfile`、`compose*.yaml`、`deploy/*`、`scripts/*`、`.github/workflows/*` | 第 1 轮初查；第 5 轮复核（含修复）；第 22 轮复核（Dockerfile/CI） |
 | C18 | 文档、测试体系与平台假设 | `README.md`、`DEPLOYMENT.md`、`docs/*`、`test/*`、测试 helpers | 第 1 轮初查；第 5 轮复核（含修复）；第 14 轮复核（Windows 平台断言与 Fetch 安全端口夹具）；第 17 轮复核（临时目录清理重试，R17-01）；第 18 轮复核（新增回归测试） |
 
 ## 第 1 轮记录
@@ -638,6 +638,42 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 | 连续两轮整体复查无新问题 | 否：第 21 轮发现 1 项新问题，计数归零，需第 22、23 轮均无新问题。 |
 | `npm run check`、`npm test` 通过 | 是：`npm run check` 退出码 0；默认并发与串行全量均 1501/1501。 |
 
+## 第 22 轮记录
+
+检查角度：整体复查第 1 轮（重新计数）。复核第 21 轮修复的实际行为，并从认证/会话/CSRF 与路由派发（C2/C3）、静态文件与来源校验、部署与 CI（C17）、前端 CSP 残留等新角度排查。
+
+| 项目 | 结果 |
+| --- | --- |
+| 第 21 轮修复复核 | `customHostnameUpdateBody` 合并现有设置并只覆盖 `min_tls_version`；回滚以回读当前设置为底；受控字段并发修改仍 409。探针确认 `third-party http2 preserved: true`，未引入新缺陷。 |
+| 历轮修复回归 | R16-01、R17-01、R18-01～06、R19-01～07、R20-01～02、R21-01 定向回归 280/280 通过，0 失败、0 跳过。 |
+| C2/C3 | 登录门禁、同源校验与 CSRF 覆盖逐条核对；`csrfExemptRoutes` 仅含登录/初始化端点且受同源、口令与限流保护；会话 Cookie `HttpOnly`、`SameSite=Lax`，TOTP 计数条件更新防重放。未发现绕过或状态泄漏。 |
+| 静态文件与来源 | 路径解码、NUL、`..`/反斜杠穿越与根目录前缀判断均有防护；未知 API 路径返回 JSON 404；缺 Origin/Referer 放行符合浏览器同源语义，变更请求另有 CSRF。 |
+| C17 | Dockerfile 固定 Node 24、非 root、只读源码与健康检查；CI 固定 action SHA、先测后构建。未发现版本或权限回归。 |
+| CSP 残留 | 全量检索 `public/`，无内联 `style=`、内联事件处理器、`setAttribute("style")` 或 `cssText`；第 19 轮进度条修复未回退。 |
+| 加速部署窄窗口 | 正常更新使用预检快照合并设置，预检与 PATCH 之间第三方修改非受控设置存在窄窗口；属既有设计限制且不涉及受控字段，未计为新的可验证缺陷。 |
+
+本轮**未发现新的可验证问题**。连续无新问题计数为 1；第 23 轮为整体复查第 2 轮（最终复查），须同样无新问题才满足收口条件。
+
+第 22 轮检查结果：
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `npm run check` | 通过，退出码 0（Claude 复跑）。 |
+| `npm test`（Windows 默认并发） | 1501/1501 通过，0 失败、0 跳过（Claude 复跑）。 |
+| 串行全量 | 1501/1501 通过，0 失败、0 跳过（Claude 复跑）。 |
+| 定向回归 | 19 个文件 280/280 通过；R20/R21 专项 52/52 通过。 |
+| `git diff --check` | 通过；工作区干净。 |
+| 提交 | 本轮只读检查，无代码或文档提交；HEAD 为 `0788487`。 |
+
+### 结束条件判定（第 22 轮后）
+
+| 条件 | 状态 |
+| --- | --- |
+| 清单范围全部覆盖 | 是：C1–C18 均有轮次记录；第 22 轮增补 C2、C3、C17。 |
+| 已发现明确问题都已修复并验证 | 是：截至 R21-01 的全部问题均已修复并验证。 |
+| 连续两轮整体复查无新问题 | **未满足**：第 22 轮无新问题（计数 1），仍需第 23 轮同样无新问题。 |
+| `npm run check`、`npm test` 通过 | 是：`npm run check` 退出码 0；默认并发与串行全量均 1501/1501。 |
+
 ## 验证汇总
 
 - 第 1 轮专项回归：174/174 通过。
@@ -673,8 +709,9 @@ Claude 复核了实际 diff（6 个文件，+665/−59）：共享队列按小�
 - 第 19 轮：定向 6 文件 145/145；Claude 复跑默认并发 `npm test` 1466/1466、串行全量 1466/1466，均 0 失败、0 跳过；`npm run check` 与 `git diff --check` 通过。
 - 第 20 轮：定向 3 文件 51/51；Claude 复跑默认并发 `npm test` 1493/1493、串行全量 1493/1493，均 0 失败、0 跳过；`npm run check` 与 `git diff --check` 通过。
 - 第 21 轮：定向 2 文件 113/113；Claude 复跑默认并发 `npm test` 1501/1501、串行全量 1501/1501，均 0 失败、0 跳过；`npm run check` 与 `git diff --check` 通过。
+- 第 22 轮：定向回归 19 文件 280/280、R20/R21 专项 52/52；Claude 复跑默认并发 `npm test` 1501/1501、串行全量 1501/1501，均 0 失败、0 跳过；本轮未发现新问题，连续无新问题计数 1。
 - Linux 全量、安装器与构建检查：待最终轮在 CI 或 Linux 环境复核。
-- 最新提交与推送：第 14/15 轮代码提交 `51d9907` 已推送 `origin/main`；第 16–18 轮修复合并为恢复提交 `78865d2`，第 19 轮修复提交 `a520814`，第 20 轮修复提交 `1f211d7` 与审查补充 `13b7aa2`，第 21 轮修复提交 `65097af`，均位于分支 `kettu/review-fix-verify-liangyi`，尚未推送。`origin/main` 已独立前进到 `4bd81ac`，最终收口需先合并并解决临时目录 helper 与「第 16 轮」文档冲突。
+- 最新提交与推送：第 14/15 轮代码提交 `51d9907` 已推送 `origin/main`；第 16–18 轮修复合并为恢复提交 `78865d2`，第 19 轮修复提交 `a520814`，第 20 轮修复提交 `1f211d7` 与审查补充 `13b7aa2`，第 21 轮修复提交 `65097af`，均位于分支 `kettu/review-fix-verify-liangyi`，尚未推送；第 22 轮为只读检查，无新提交。`origin/main` 已独立前进到 `4bd81ac`，最终收口需先合并并解决临时目录 helper 与「第 16 轮」文档冲突。
 
 ## 环境限制
 
