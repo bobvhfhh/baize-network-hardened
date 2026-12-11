@@ -336,6 +336,88 @@ test("a completed abandoned create defers refresh until the newer detail closes"
   assert.equal(state.developerResourceNotice, "current notice");
 });
 
+for (const operation of ["create", "delete"]) {
+  test(`closing a pending ${operation} modal reloads after its successful response`, async (t) => {
+    const pending = deferred();
+    let completed = false;
+    let reads = 0;
+    const initialItems = operation === "delete" ? [{ id: "gone", name: "gone" }] : [];
+    const updatedItems = operation === "create" ? [{ id: "created", name: "created" }] : [];
+    const { actions, fields } = setup(t, async (_url, options = {}) => {
+      if (options.method === "POST" || options.method === "DELETE") return pending.promise;
+      reads += 1;
+      return Response.json({ resources: { type: "kv", accountId: "account-a",
+        items: completed ? updatedItems : initialItems } });
+    });
+    state.developerResourceItems = initialItems;
+    if (operation === "create") {
+      actions.openDeveloperResourceCreateModal();
+      fields.set("name", "created");
+    } else {
+      actions.requestDeleteDeveloperResource("gone", "gone");
+      actions.updateDeveloperResourceDeleteConfirm({ target: { value: "gone" } });
+    }
+
+    const saving = operation === "create"
+      ? actions.submitDeveloperResource(submitEvent) : actions.confirmDeleteDeveloperResource();
+    await actions.closeDeveloperResourceModal();
+    assert.equal(reads, 0);
+    completed = true;
+    pending.resolve(Response.json(operation === "create" ? { resource: { id: "created" } } : { result: {} }));
+    await saving;
+
+    assert.equal(reads, 1);
+    assert.deepEqual(state.developerResourceItems, updatedItems);
+    assert.equal(state.developerResourceLoadedType, "kv");
+  });
+
+  test(`a successful cancelled ${operation} preserves a reopened modal and refreshes when it closes`, async (t) => {
+    const pending = deferred();
+    let completed = false;
+    let reads = 0;
+    const initialItems = operation === "delete" ? [{ id: "gone", name: "gone" }] : [];
+    const updatedItems = operation === "create" ? [{ id: "created", name: "created" }] : [];
+    const { actions, fields, app } = setup(t, async (_url, options = {}) => {
+      if (options.method === "POST" || options.method === "DELETE") return pending.promise;
+      reads += 1;
+      return Response.json({ resources: { type: "kv", accountId: "account-a",
+        items: completed ? updatedItems : initialItems } });
+    });
+    state.developerResourceItems = initialItems;
+    const submitOldMutation = () => {
+      if (operation === "create") {
+        actions.openDeveloperResourceCreateModal();
+        fields.set("name", "created");
+        return actions.submitDeveloperResource(submitEvent);
+      }
+      actions.requestDeleteDeveloperResource("gone", "gone");
+      actions.updateDeveloperResourceDeleteConfirm({ target: { value: "gone" } });
+      return actions.confirmDeleteDeveloperResource();
+    };
+    const saving = submitOldMutation();
+    await actions.closeDeveloperResourceModal();
+    if (operation === "create") {
+      actions.openDeveloperResourceCreateModal();
+      fields.set("name", "new draft");
+    } else {
+      actions.requestDeleteDeveloperResource("gone", "gone");
+      actions.updateDeveloperResourceDeleteConfirm({ target: { value: "new confirmation" } });
+    }
+    const reopenedView = app.innerHTML;
+    completed = true;
+    pending.resolve(Response.json(operation === "create" ? { resource: { id: "created" } } : { result: {} }));
+    await saving;
+
+    assert.equal(reads, 0);
+    assert.equal(state.developerResourceModal, operation);
+    assert.equal(state.developerResourceSaving, false);
+    assert.equal(app.innerHTML, reopenedView);
+    await actions.closeDeveloperResourceModal();
+    assert.equal(reads, 1);
+    assert.deepEqual(state.developerResourceItems, updatedItems);
+  });
+}
+
 for (const close of ["detail", "modal"]) {
   test(`closing a ${close} without an abandoned mutation does not request an unloaded list`, async (t) => {
     let reads = 0;

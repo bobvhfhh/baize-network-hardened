@@ -157,8 +157,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
   }
 
   async function refreshAfterAbandonedMutation(context) {
-    if (context.viewGeneration === state.zoneViewGeneration ||
-        context.accountId !== activeAccountId() ||
+    if (context.accountId !== activeAccountId() ||
         !isAccountContextCurrent({ csrfToken: context.sessionToken,
           credentialId: context.panelAccountId, generation: context.generation })) {
       return;
