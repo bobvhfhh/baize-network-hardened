@@ -10,9 +10,9 @@ export const firewallExpressionExamples = [
         action: "block",
       },
       {
-        title: "拦截非浏览器 UA（防脚本扫描）",
-        expression: 'not http.user_agent lowercase matches "*mozilla*"',
-        description: "拦截未带浏览器 UA 的攻击流量",
+        title: "挑战不含 Mozilla 的 User-Agent",
+        expression: 'not (lower(http.user_agent) contains "mozilla")',
+        description: "挑战 User-Agent 中不含 mozilla 的请求",
         action: "js_challenge",
         note: "动作：JS Challenge",
       },
@@ -117,8 +117,9 @@ export const firewallExpressionExamples = [
     items: [
       {
         title: "防止盗链",
-        expression: '(http.referer contains "example.com") or (http.referer eq "")',
-        description: "防止盗链",
+        expression: '(coalesce(http.referer, "") ne "") and not ((http.referer eq "https://example.com") or starts_with(http.referer, "https://example.com/") or starts_with(http.referer, "https://example.com?") or (http.referer eq "http://example.com") or starts_with(http.referer, "http://example.com/") or starts_with(http.referer, "http://example.com?") or (http.referer eq "https://www.example.com") or starts_with(http.referer, "https://www.example.com/") or starts_with(http.referer, "https://www.example.com?") or (http.referer eq "http://www.example.com") or starts_with(http.referer, "http://www.example.com/") or starts_with(http.referer, "http://www.example.com?"))',
+        description: "仅允许 example.com 与 www.example.com 的 HTTP/HTTPS Referer",
+        note: "请替换为自有站点域名；空 Referer 不会被此规则拦截",
         action: "block",
       },
     ],

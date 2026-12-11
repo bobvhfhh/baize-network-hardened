@@ -521,6 +521,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
       return;
     }
 
+    state.developerResourceKvDraft = null;
     state.developerResourceKvKey = key;
     state.developerResourceKvValue = "";
     await runDetailOperation("kv", ({ resourceId, accountId }) =>
@@ -534,7 +535,16 @@ export function createDeveloperResourcesActions({ renderApp }) {
 
   async function submitKvValue(event) {
     event.preventDefault();
+    if (!canStartDetailOperation("kv", false)) {
+      return;
+    }
+
     const formData = readForm("#kv-value-form");
+    const rawKey = String(formData.get("key") ?? "");
+    const rawValue = String(formData.get("value") ?? "");
+    const keyEncoding = String(formData.get("keyEncoding") ?? "");
+    const valueEncoding = String(formData.get("valueEncoding") ?? "");
+    state.developerResourceKvDraft = { keyText: rawKey, keyEncoding, valueText: rawValue, valueEncoding };
 
     let key;
     let value;
@@ -550,6 +560,7 @@ export function createDeveloperResourcesActions({ renderApp }) {
       apply() {
         state.developerResourceKvKey = key;
         state.developerResourceKvValue = value;
+        state.developerResourceKvDraft = null;
       },
     });
   }
@@ -563,6 +574,18 @@ export function createDeveloperResourcesActions({ renderApp }) {
       removeKvValue(resourceId, key, accountId), {
       notice: "KV Key 已删除", refresh: true,
       apply() {
+        const draft = state.developerResourceKvDraft;
+
+        if (draft) {
+          try {
+            if (parseResourceKey(draft.keyText, draft.keyEncoding) === key) {
+              state.developerResourceKvDraft = null;
+            }
+          } catch {
+            // Keep an invalid draft unless its intended key can be confirmed.
+          }
+        }
+
         if (state.developerResourceKvKey === key) {
           state.developerResourceKvKey = "";
           state.developerResourceKvValue = "";

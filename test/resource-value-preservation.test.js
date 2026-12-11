@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { Readable } from "node:stream";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 
 import { createDeveloperResourcesActions } from "../public/js/actions/developer-resources-actions.js";
 import { state } from "../public/js/state.js";
+import { DeveloperResourcesController } from "../src/controllers/developer-resources-controller.js";
 import { renderDeveloperResourcesView } from "../public/js/views/developer-resources-view.js";
 import { DeveloperResourcesService } from "../src/services/cloudflare/developer-resources-service.js";
+import { listenOnFetchSafePort } from "./helpers/fetch-safe-port.js";
 
 const accountId = "1".repeat(32);
 const namespaceId = "2".repeat(32);
@@ -46,6 +51,7 @@ function setup(t, type = "pages", config = buildConfig) {
   const overrides = new Map();
   const requests = [];
   let readResponse = null;
+  let writeResponse = null;
   const detail = () => ({ type, id: type === "pages" ? "sample-pages" : namespaceId,
     item: { badge: "release", productionBranch: "release", buildConfig: config }, extras: { keys: [] } });
   replaceGlobal(t, "document", { querySelector(selector) {
@@ -59,6 +65,7 @@ function setup(t, type = "pages", config = buildConfig) {
   replaceGlobal(t, "fetch", async (url, options = {}) => {
     requests.push({ url, method: options.method || "GET", body: options.body ? JSON.parse(options.body) : null });
     if (readResponse && String(url).includes("/values?") && !options.method) return readResponse();
+    if (writeResponse && options.method === "PUT") return writeResponse();
     return Response.json(String(url).includes("/detail") ? { resource: detail() } : { result: {} });
   });
   Object.assign(state, {
@@ -67,10 +74,12 @@ function setup(t, type = "pages", config = buildConfig) {
     developerResourceAccounts: [{ id: accountId }], developerResourceActiveId: detail().id,
     developerResourceDetail: detail(), developerResourceDetailLoading: false, developerResourceLoading: false,
     developerResourceDetailNotice: "", developerResourceKvKey: "payload", developerResourceKvValue: "",
+    developerResourceKvDraft: null,
   });
   const actions = createDeveloperResourcesActions({ renderApp: renderDeveloperResourcesView });
   renderDeveloperResourcesView();
-  return { actions, app, overrides, requests, setReadResponse(value) { readResponse = value; } };
+  return { actions, app, overrides, requests, setReadResponse(value) { readResponse = value; },
+    setWriteResponse(value) { writeResponse = value; } };
 }
 
 function pagesService(project) {
@@ -229,6 +238,84 @@ test("KV JSON edits can produce an ordinary value and switch back to text editin
   assert.equal(formFields(app.innerHTML, "kv-value-form").has("valueEncoding"), false);
 });
 
+for (const [status, value] of [[413, "\nlarge\0draft"], [503, "unsaved <text> & retry"]]) {
+  test(`KV save ${status} preserves the rendered key and value for retry`, async (t) => {
+    const { actions, app, overrides, requests, setWriteResponse } = setup(t, "kv");
+    state.developerResourceKvValue = status === 413 ? "\nloaded value" : "loaded value";
+    renderDeveloperResourcesView();
+    overrides.set("key", "edited-key");
+    overrides.set("value", status === 413 ? JSON.stringify(value) : value);
+    setWriteResponse(() => Response.json({ error: "save rejected" }, { status }));
+    await actions.submitKvValue(submitEvent);
+    overrides.clear();
+
+    const fields = formFields(app.innerHTML, "kv-value-form");
+    assert.equal(fields.get("key"), "edited-key");
+    assert.equal(fields.get("valueEncoding") === "json" ? JSON.parse(fields.get("value")) : fields.get("value"), value);
+    assert.equal(state.developerResourceDetailNotice, "save rejected");
+    setWriteResponse(() => Response.json({ result: {} }));
+    await actions.submitKvValue(submitEvent);
+    assert.equal(requests.filter(({ method }) => method === "PUT").at(-1).body.value, value);
+    assert.equal(state.developerResourceKvValue, value);
+  });
+}
+
+test("KV invalid JSON drafts survive validation and clear when another key is read", async (t) => {
+  const { actions, app, overrides, requests, setReadResponse } = setup(t, "kv");
+  state.developerResourceKvValue = "zero\0byte";
+  renderDeveloperResourcesView();
+  overrides.set("value", '"unfinished');
+  await actions.submitKvValue(submitEvent);
+  overrides.clear();
+  assert.equal(formFields(app.innerHTML, "kv-value-form").get("value"), '"unfinished');
+  assert.match(state.developerResourceDetailNotice, /JSON/);
+  assert.equal(requests.length, 0);
+  setReadResponse(() => Response.json({ value: { value: "another value" } }));
+  await actions.readKvValue("another-key");
+  assert.equal(formFields(app.innerHTML, "kv-value-form").get("value"), "another value");
+  assert.equal(state.developerResourceKvDraft, null);
+});
+
+test("deleting a key clears its failed-save draft and prevents the next save from recreating it", async (t) => {
+  const { actions, app, overrides, requests, setWriteResponse } = setup(t, "kv");
+  replaceGlobal(t, "window", { confirm: () => true });
+  state.developerResourceKvValue = "loaded value";
+  renderDeveloperResourcesView();
+  overrides.set("value", "unsaved retry");
+  setWriteResponse(() => Response.json({ error: "save rejected" }, { status: 503 }));
+  await actions.submitKvValue(submitEvent);
+  overrides.clear();
+  assert.equal(state.developerResourceKvDraft?.keyText, "payload");
+
+  const deleting = actions.deleteKvValue("payload");
+  await deleting;
+  assert.equal(requests.filter(({ method }) => method === "DELETE").length, 1);
+  assert.equal(state.developerResourceKvDraft, null);
+  assert.equal(state.developerResourceKvKey, "");
+  assert.deepEqual(Object.fromEntries(formFields(app.innerHTML, "kv-value-form")), { key: "", value: "" });
+
+  await actions.submitKvValue(submitEvent);
+  assert.equal(requests.filter(({ method }) => method === "PUT").length, 1);
+});
+
+test("deleting the loaded key preserves a failed-save draft aimed at a different key", async (t) => {
+  const { actions, app, overrides, setWriteResponse } = setup(t, "kv");
+  replaceGlobal(t, "window", { confirm: () => true });
+  state.developerResourceKvValue = "loaded value";
+  renderDeveloperResourcesView();
+  overrides.set("key", '"new-key"');
+  overrides.set("keyEncoding", "json");
+  overrides.set("value", "new value");
+  setWriteResponse(() => Response.json({ error: "save rejected" }, { status: 503 }));
+  await actions.submitKvValue(submitEvent);
+  overrides.clear();
+
+  await actions.deleteKvValue("payload");
+  assert.equal(state.developerResourceKvKey, "");
+  assert.equal(state.developerResourceKvDraft?.keyText, '"new-key"');
+  assert.equal(formFields(app.innerHTML, "kv-value-form").get("key"), '"new-key"');
+});
+
 test("KV failed binary or network reads clear the target and prevent an unchanged empty overwrite", async (t) => {
   const { actions, requests, setReadResponse } = setup(t, "kv");
   for (const read of [
@@ -290,6 +377,90 @@ test("KV strict UTF-8 reads retain BOM and reject bytes that would decode with r
   }
 });
 
+test("KV reads reject values larger than the text editor limit", async () => {
+  let canceled = false;
+  const service = new DeveloperResourcesService({ cloudflareClient: {
+    async get() { return { result: [{ id: accountId }] }; },
+    async getRaw() {
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array([0x61]));
+          controller.close();
+        },
+        cancel() { canceled = true; },
+      }), { headers: { "Content-Length": String(5 * 1024 * 1024 + 1) } });
+    },
+  } });
+
+  await assert.rejects(service.getKvValue(accountId, namespaceId, "large"), {
+    statusCode: 413,
+  });
+  assert.equal(canceled, true);
+});
+
+test("KV streams without a declared length stop as soon as they exceed the text editor limit", async () => {
+  const chunk = new Uint8Array(1024 * 1024);
+  let chunksRead = 0;
+  let canceled = false;
+  const service = new DeveloperResourcesService({ cloudflareClient: {
+    async get() { return { result: [{ id: accountId }] }; },
+    async getRaw() {
+      return new Response(new ReadableStream({
+        pull(controller) {
+          chunksRead += 1;
+
+          if (chunksRead > 6) {
+            controller.close();
+            return;
+          }
+
+          controller.enqueue(chunk);
+        },
+        cancel() { canceled = true; },
+      }, { highWaterMark: 0 }));
+    },
+  } });
+
+  await assert.rejects(service.getKvValue(accountId, namespaceId, "unbounded"), {
+    statusCode: 413,
+  });
+  assert.equal(chunksRead, 6);
+  assert.equal(canceled, true);
+});
+
+test("KV reads accept values exactly at the text editor limit", async () => {
+  const bytes = new Uint8Array(5 * 1024 * 1024).fill(0x61);
+  const service = new DeveloperResourcesService({ cloudflareClient: {
+    async get() { return { result: [{ id: accountId }] }; },
+    async getRaw() { return new Response(bytes); },
+  } });
+
+  const result = await service.getKvValue(accountId, namespaceId, "at-limit");
+
+  assert.equal(Buffer.byteLength(result.value, "utf8"), 5 * 1024 * 1024);
+  assert.equal(result.value[0], "a");
+  assert.equal(result.value.at(-1), "a");
+});
+
+test("KV limits decompressed response bytes instead of compressed Content-Length", async (t) => {
+  const limit = 5 * 1024 * 1024;
+  const server = createServer((request, response) => {
+    const bytes = Buffer.alloc(request.url === "/over" ? limit + 1 : limit, 0x61);
+    const compressed = gzipSync(bytes, { level: 0 });
+    assert.ok(compressed.byteLength > limit);
+    response.writeHead(200, { "Content-Encoding": "gzip", "Content-Length": compressed.byteLength });
+    response.end(compressed);
+  });
+  await listenOnFetchSafePort(server);
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const service = new DeveloperResourcesService({ cloudflareClient: {
+    async get() { return { result: [{ id: accountId }] }; },
+    async getRaw(path) { return fetch(`http://127.0.0.1:${server.address().port}/${path.endsWith("/over") ? "over" : "at"}`); },
+  } });
+  assert.equal(Buffer.byteLength((await service.getKvValue(accountId, namespaceId, "at")).value), limit);
+  await assert.rejects(service.getKvValue(accountId, namespaceId, "over"), { statusCode: 413 });
+});
+
 test("KV rejects lone-surrogate values before any upstream request", async () => {
   let calls = 0;
   const service = new DeveloperResourcesService({ cloudflareClient: {
@@ -299,4 +470,53 @@ test("KV rejects lone-surrogate values before any upstream request", async () =>
   await assert.rejects(service.putKvValue(accountId, namespaceId, { key: "payload", value: "bad\ud800" }),
     error => error.statusCode === 400);
   assert.equal(calls, 0);
+});
+
+test("KV accepts a value whose JSON-escaped body exceeds 256 KiB", async () => {
+  const value = "\0".repeat(50 * 1024);
+  const writes = [];
+  const service = new DeveloperResourcesService({ cloudflareClient: {
+    async get() { return { result: [{ id: accountId }] }; },
+    async putRaw(path, body) {
+      writes.push({ path, body });
+      return Response.json({ success: true });
+    },
+  } });
+  const controller = new DeveloperResourcesController({ developerResourcesService: service });
+  const request = Readable.from([Buffer.from(JSON.stringify({ accountId, key: "payload", value }))]);
+
+  const result = await controller.putKvValue({
+    params: { resourceId: namespaceId },
+    request,
+    url: new URL("http://localhost/api/developer-resources/kv"),
+  });
+
+  assert.equal(result.statusCode, 200);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body, value);
+});
+
+test("KV write accepts exactly the text editor limit and rejects one additional UTF-8 byte", async () => {
+  let writes = 0;
+  let accountLookups = 0;
+  const service = new DeveloperResourcesService({ cloudflareClient: {
+    async get() {
+      accountLookups += 1;
+      return { result: [{ id: accountId }] };
+    },
+    async putRaw() {
+      writes += 1;
+      return Response.json({ success: true });
+    },
+  } });
+  const atLimit = "a".repeat(5 * 1024 * 1024);
+  const overLimit = `${atLimit}a`;
+
+  await service.putKvValue(accountId, namespaceId, { key: "payload", value: atLimit });
+  await assert.rejects(service.putKvValue(accountId, namespaceId, { key: "payload", value: overLimit }), {
+    statusCode: 413,
+    message: "该 KV Value 超过文本编辑器支持的 5 MiB 上限。",
+  });
+  assert.equal(writes, 1);
+  assert.equal(accountLookups, 1);
 });

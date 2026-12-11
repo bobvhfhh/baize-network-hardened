@@ -37,7 +37,12 @@ function hasValidPublicOrigin(value) {
   }
 }
 
-export function startServer({ config = createConfig(), logger = console } = {}) {
+export function startServer({
+  config = createConfig(),
+  containerFactory = createContainer,
+  logger = console,
+  setExitCode = (code) => { process.exitCode = code; },
+} = {}) {
   if (
     !isLoopbackHost(config.server.host) &&
     (!hasHttpsPublicOrigin(config.server.publicOrigin) || config.server.secureCookies !== true)
@@ -51,7 +56,7 @@ export function startServer({ config = createConfig(), logger = console } = {}) 
     throw new Error("PUBLIC_ORIGIN must be a valid HTTP or HTTPS origin.");
   }
 
-  const { app, panelAuthService, setupGuardService, sqliteStore } = createContainer(config);
+  const { app, panelAuthService, setupGuardService, sqliteStore } = containerFactory(config, { logger });
   const server = createServer(app);
   let databaseClosed = false;
   const closeDatabase = () => {
@@ -83,13 +88,20 @@ export function startServer({ config = createConfig(), logger = console } = {}) 
 
       logger.log(`Cloudflare preferred panel listening on http://${displayHost}:${port}`);
       if (panelAuthService.getSetupState().setupRequired) {
-        const wroteTokenFile = setupGuardService.persistForInitialSetup();
-        const tokenSource = wroteTokenFile
-          ? `read it inside the container from ${setupGuardService.tokenPath}`
-          : "use the SETUP_TOKEN value configured for this container";
+        try {
+          const wroteTokenFile = setupGuardService.persistForInitialSetup();
+          const tokenSource = wroteTokenFile
+            ? `read it inside the container from ${setupGuardService.tokenPath}`
+            : "use the SETUP_TOKEN value configured for this container";
 
-        logger.log(`Initial setup token is required before first setup: ${setupGuardService.mask()}`);
-        logger.log(`Initial setup token is not printed in full; ${tokenSource}.`);
+          logger.log(`Initial setup token is required before first setup: ${setupGuardService.mask()}`);
+          logger.log(`Initial setup token is not printed in full; ${tokenSource}.`);
+        } catch (error) {
+          logger.error?.("Initial setup token persistence failed; stopping the panel.", error);
+          closeDatabase();
+          server.close();
+          setExitCode(1);
+        }
       }
     });
   } catch (error) {

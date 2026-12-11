@@ -21,6 +21,7 @@ export function createApp({
   panelAuthService,
   publicOrigin = "",
   getPublicOrigin,
+  logger = console,
   speedDeployController,
   sslSettingsController,
   trustProxyHeaders = false,
@@ -71,6 +72,9 @@ export function createApp({
       await serveStaticFile(url, response);
     } catch (error) {
       const httpError = toHttpError(error);
+      if (httpError.statusCode >= 500) {
+        logger.error?.("Unhandled panel request error", error);
+      }
       sendJson(response, httpError.statusCode, {
         error: httpError.message || "服务暂时不可用",
       });

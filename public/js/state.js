@@ -173,6 +173,7 @@ export const state = {
   developerResourceSqlDraft: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;",
   developerResourceKvKey: "",
   developerResourceKvValue: "",
+  developerResourceKvDraft: null,
   developerResourceR2Key: "",
   developerResourceR2Content: "",
   developerResourceTunnelToken: null,
@@ -385,6 +386,7 @@ export function resetDeveloperResourceDetail() {
   state.developerResourceDetailNotice = "";
   state.developerResourceKvKey = "";
   state.developerResourceKvValue = "";
+  state.developerResourceKvDraft = null;
   state.developerResourceTunnelToken = null;
 }
 

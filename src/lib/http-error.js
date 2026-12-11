@@ -11,5 +11,5 @@ export function toHttpError(error) {
     return error;
   }
 
-  return new HttpError(500, error?.message || "服务暂时不可用");
+  return new HttpError(500, "服务暂时不可用");
 }

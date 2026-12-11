@@ -395,21 +395,25 @@ function renderR2Detail(detail) {
 
 function renderKvDetail(detail) {
   const keys = detail.extras?.keys || [];
-  const jsonKey = usesJsonKeyEncoding(state.developerResourceKvKey);
-  const jsonValue = usesJsonValueEncoding(state.developerResourceKvValue);
+  const draft = state.developerResourceKvDraft;
+  const keyText = draft?.keyText ?? formatResourceKey(state.developerResourceKvKey);
+  const valueText = draft?.valueText ?? formatResourceValue(state.developerResourceKvValue);
+  const jsonKey = draft ? draft.keyEncoding === "json" : usesJsonKeyEncoding(state.developerResourceKvKey);
+  const jsonValue = draft ? draft.valueEncoding === "json" : usesJsonValueEncoding(state.developerResourceKvValue);
 
   return `
     <form class="devres-detail-form" id="kv-value-form">
       <label class="devres-field">
         <span>${jsonKey ? "Key（JSON 字符串）" : "Key"}</span>
-        <input name="key" value="${escapeHtml(formatResourceKey(state.developerResourceKvKey))}" placeholder="config:main" required />
+        <input name="key" value="${escapeHtml(keyText)}" placeholder="config:main" required />
       </label>
       ${jsonKey ? '<input type="hidden" name="keyEncoding" value="json" />' : ""}
       <label class="devres-field">
         <span>${jsonValue ? "Value（JSON 字符串）" : "Value"}</span>
-        <textarea name="value">${escapeHtml(formatResourceValue(state.developerResourceKvValue))}</textarea>
+        <textarea name="value">${escapeHtml(valueText)}</textarea>
       </label>
       ${jsonValue ? '<input type="hidden" name="valueEncoding" value="json" />' : ""}
+      <p class="devres-muted">KV Value 上限为 5 MiB，按 UTF-8 字节数计算。</p>
       <button class="devres-primary-button" type="submit" ${state.developerResourceDetailLoading ? "disabled" : ""}>保存 Value</button>
     </form>
     <section>
