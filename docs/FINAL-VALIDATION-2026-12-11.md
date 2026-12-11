@@ -35,7 +35,7 @@ Windows 与美东 Linux 全量验证均已通过，Claude 完成合并 diff 复�
 | 美东 Linux `node --test --test-concurrency=1 test/*.test.js` | 退出 0，1633/1633，0 失败/取消/跳过 | `artifacts/final/linux/serial-test.log` |
 | 美东 Linux 合并专项 8 文件 | 退出 0，265/265，0 失败/取消/跳过 | `artifacts/final/linux/targeted.log` |
 | 美东 Linux `sh test/build-context.sh` | 退出 0，PASS | `artifacts/final/linux/build-context.log` |
-| 美东 Linux `bash test/installer.sh` | 退出 0，109 项通过 | `artifacts/final/linux/installer.log` |
+| 美东 Linux `bash test/installer.sh` | 退出 0，185 项通过 | `artifacts/final/linux/installer.log` |
 | 美东 Linux `git show --check HEAD` | 退出 0；验证目录工作区干净 | `artifacts/final/linux/git-check.log`、`summary.log` |
 
 美东主机为 Debian Linux x86_64，验证使用 Node.js `v24.24.0`、npm `11.21.3`，提交哈希为 `d8999a731628179dcd1822b3f7253784b0548831`。
