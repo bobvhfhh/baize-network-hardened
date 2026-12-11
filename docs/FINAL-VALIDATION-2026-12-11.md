@@ -4,7 +4,7 @@
 
 ## 结果
 
-JavaScript 语法检查、默认并发全量、串行全量与合并专项全部通过。构建输入检查和安装器检查因本机 Windows 环境受阻，未达到全部验证通过的推送条件。本次只保存本地合并提交，没有推送 main。
+Windows 与美东 Linux 全量验证均已通过，Claude 完成合并 diff 复核。当前提交已推送到 `origin/main`。
 
 ## 合并处理
 
@@ -30,13 +30,22 @@ JavaScript 语法检查、默认并发全量、串行全量与合并专项全部
 | 设置进程环境 `MSYS=winsymlinks:nativestrict` 后，Git Bash：`sh test/build-context.sh` | 退出 1，`ln: failed to create symbolic link ... Operation not permitted` | `artifacts/final/build-context-native-symlinks.log` |
 | Git Bash：`bash test/installer.sh` | 退出 1，Python 导入 `pty` 时缺少 `termios` | `artifacts/final/installer.log` |
 | `git diff --check` | 退出 0 | Git 输出 |
-| `wsl --list --quiet` | 未列出已安装发行版 | 环境检查输出 |
-| Kettu `list_targets` | 只有当前 Windows 主机，没有配对 Linux 主机 | 工具结果 |
+| 美东 Linux `npm run check` | 退出 0 | `artifacts/final/linux/check.log` |
+| 美东 Linux `npm test` | 退出 0，1633/1633，0 失败/取消/跳过 | `artifacts/final/linux/npm-test.log` |
+| 美东 Linux `node --test --test-concurrency=1 test/*.test.js` | 退出 0，1633/1633，0 失败/取消/跳过 | `artifacts/final/linux/serial-test.log` |
+| 美东 Linux 合并专项 8 文件 | 退出 0，265/265，0 失败/取消/跳过 | `artifacts/final/linux/targeted.log` |
+| 美东 Linux `sh test/build-context.sh` | 退出 0，PASS | `artifacts/final/linux/build-context.log` |
+| 美东 Linux `bash test/installer.sh` | 退出 0，109 项通过 | `artifacts/final/linux/installer.log` |
+| 美东 Linux `git show --check HEAD` | 退出 0；验证目录工作区干净 | `artifacts/final/linux/git-check.log`、`summary.log` |
 
-## 环境阻塞与接续要求
+美东主机为 Debian Linux x86_64，验证使用 Node.js `v24.24.0`、npm `11.21.3`，提交哈希为 `d8999a731628179dcd1822b3f7253784b0548831`。
 
-Git Bash 默认 `ln -s` 使用复制行为，构建输入测试因而不能创建需要 Git 识别的符号链接；切换原生符号链接后，本机权限明确拒绝创建。安装器测试依赖 POSIX PTY，Windows Python 没有 `termios`。本机没有可用 WSL 发行版或 Docker，也没有配对 Linux 主机，无法完成这两项及 Linux Node.js 24 全量验证。
+Claude 只读复核结论：合并提交为 `4bd81ac` 的合法后代；回滚按 `written.id` 归属并确认 DELETE 响应 ID，DNS 删除保留快照校验，临时目录 helper 统一且无旧引用，分层缓存更新继续使用共享 Zone 队列；未发现新的可验证问题。
 
-在可用 Linux Node.js 24 环境对本地合并提交运行 `npm run check`、`npm test`、串行全量、上述专项、`sh test/build-context.sh` 和 `bash test/installer.sh`。全部通过并复核合并 diff 后，再次 fetch；若 main 前进则合并并重跑验证，最后正常推送 `HEAD:main`。本次未发起 GitHub CI 或镜像发布。
+## 推送记录
+
+推送前已再次 `git fetch origin`，确认 `origin/main` 仍为 `4bd81ac681c4ceceedeb65e53c73fb0b0e922211`；未提交 `.env`、密钥或本地配置。随后执行 `git push origin HEAD:refs/heads/main`，远端从 `4bd81ac` 快进到 `d8999a7`。推送后 `git ls-remote origin refs/heads/main` 返回 `d8999a731628179dcd1822b3f7253784b0548831`。
+
+本次不部署、不构建发布镜像；GitHub Actions 是否随后运行由仓库现有 workflow 处理。
 
 提交内容限定为历轮审查修改、主线冲突整合、相关测试与文档。日志保存在忽略目录 `artifacts/final/`；密钥、`.env` 和本地配置不进入本次提交。

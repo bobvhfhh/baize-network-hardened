@@ -2,7 +2,7 @@
 
 ## 2026-12-11 最终验证状态
 
-已合并 `origin/main` 的 `4bd81ac`，整合删除确认、回滚归属校验、分层缓存共享队列和临时目录 helper。合并后语法检查通过；默认并发与串行全量均 1633/1633，合并专项 265/265。构建输入测试受 Windows 原生符号链接权限阻塞，安装器测试受 Windows Python 缺少 `termios` 阻塞；没有可用 Linux 主机。本次保存本地合并提交，未推送 main。命令、日志与接续要求见 `docs/FINAL-VALIDATION-2026-12-11.md`。
+已合并 `origin/main` 的 `4bd81ac`，整合删除确认、回滚归属校验、分层缓存共享队列和临时目录 helper。Windows 与美东 Debian Linux 验证均通过：默认并发与串行全量均 1633/1633，合并专项 265/265，构建输入与安装器检查均通过。Claude 复核合并 diff 未发现新的可验证问题。提交 `d8999a731628179dcd1822b3f7253784b0548831` 已快进推送到 GitHub `main`；详情与日志见 `docs/FINAL-VALIDATION-2026-12-11.md`。
 
 ## 当前状态
 
