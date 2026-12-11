@@ -12,8 +12,8 @@ const before = { id: "hostname-1", hostname: input.accessDomain, custom_origin_s
 const deployed = { ...before, custom_origin_server: input.targetDomain,
   ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } } };
 
-function fixture({ existing = true, current = deployed, writeResult = {}, writeError = false } = {}) {
-  let hostname = existing ? structuredClone(before) : null;
+function fixture({ existing = true, snapshot = before, current = deployed, writeResult = {}, writeError = false } = {}) {
+  let hostname = existing ? structuredClone(snapshot) : null;
   const writes = [];
   let attempted = false;
   const service = new SpeedDeployService({ cloudflareClient: {
@@ -96,7 +96,7 @@ function rollbackFixture(current, restoredResult = (hostname) => hostname) {
     },
     async patch(requestPath, body) {
       writes.push({ method: "PATCH", path: requestPath, body });
-      hostname = { ...hostname, ...body };
+      hostname = { ...hostname, ...body, ssl: { ...hostname.ssl, ...body.ssl } };
       return { result: restoredResult(structuredClone(hostname)) };
     },
     async deleteAny(requestPath) {
@@ -112,13 +112,86 @@ const written = { id: "hostname-1", configuration: {
   ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
 } };
 
+test("updating an existing hostname preserves SSL settings outside deployment fields", async () => {
+  const snapshot = { ...before, ssl: { ...before.ssl,
+    settings: { min_tls_version: "1.3", http2: "off", tls_1_3: "on",
+      ciphers: ["ECDHE-RSA-AES128-GCM-SHA256"], early_hints: "on" } } };
+  const api = rollbackFixture(snapshot);
+  await api.service.ensureCustomHostname({ ...input, zoneId }, snapshot);
+  assert.deepEqual(api.writes, [{ method: "PATCH", path: `zones/${zoneId}/custom_hostnames/hostname-1`,
+    body: { custom_origin_server: input.targetDomain, ssl: { method: "http", type: "dv",
+      settings: { min_tls_version: "1.2", http2: "off", tls_1_3: "on",
+        ciphers: ["ECDHE-RSA-AES128-GCM-SHA256"], early_hints: "on" } } } }]);
+  assert.deepEqual(api.hostname().ssl.settings, { min_tls_version: "1.2", http2: "off", tls_1_3: "on",
+    ciphers: ["ECDHE-RSA-AES128-GCM-SHA256"], early_hints: "on" });
+  assert.equal(snapshot.ssl.settings.min_tls_version, "1.3");
+});
+
+for (const [field, previous, currentValue] of [
+  ["http2", "off", "on"],
+  ["tls_1_3", "off", "on"],
+  ["ciphers", ["AES128-SHA"], ["ECDHE-RSA-AES128-GCM-SHA256"]],
+  ["early_hints", "off", "on"],
+]) {
+  test(`hostname rollback preserves a concurrent change to ${field}`, async () => {
+    const snapshot = { ...before, ssl: { ...before.ssl,
+      settings: { min_tls_version: "1.3", [field]: previous } } };
+    const current = { ...deployed, ssl: { ...deployed.ssl,
+      settings: { min_tls_version: "1.2", [field]: currentValue } } };
+    const api = rollbackFixture(current);
+    await api.service.restoreCustomHostname({ ...input, zoneId }, snapshot, written);
+
+    const restored = { custom_origin_server: "previous.example.net", ssl: { method: "txt", type: "dv",
+      settings: { min_tls_version: "1.3", [field]: currentValue } } };
+    assert.deepEqual(api.writes, [{ method: "PATCH",
+      path: `zones/${zoneId}/custom_hostnames/hostname-1`, body: restored }]);
+    assert.deepEqual(api.hostname(), { id: "hostname-1", hostname: input.accessDomain, ...restored });
+    assert.equal(snapshot.ssl.settings.min_tls_version, "1.3");
+    assert.deepEqual(snapshot.ssl.settings[field], previous);
+    assert.equal(current.ssl.settings.min_tls_version, "1.2");
+  });
+}
+
+test("hostname rollback preserves an SSL setting added after the snapshot", async () => {
+  const current = { ...deployed, ssl: { ...deployed.ssl,
+    settings: { min_tls_version: "1.2", http2: "on" } } };
+  const api = rollbackFixture(current);
+  await api.service.restoreCustomHostname({ ...input, zoneId }, before, written);
+  assert.deepEqual(api.hostname(), { ...before, ssl: { ...before.ssl,
+    settings: { min_tls_version: "1.3", http2: "on" } } });
+  assert.deepEqual(api.writes[0].body.ssl.settings, { min_tls_version: "1.3", http2: "on" });
+});
+
+test("hostname rollback does not restore an SSL setting removed after the snapshot", async () => {
+  const snapshot = { ...before, ssl: { ...before.ssl,
+    settings: { min_tls_version: "1.3", http2: "off" } } };
+  const api = rollbackFixture(deployed);
+  await api.service.restoreCustomHostname({ ...input, zoneId }, snapshot, written);
+  assert.deepEqual(api.hostname(), before);
+  assert.deepEqual(api.writes[0].body.ssl.settings, { min_tls_version: "1.3" });
+});
+
+test("failed deployment rollback retains current non-controlled SSL settings", async () => {
+  const snapshot = { ...before, ssl: { ...before.ssl,
+    settings: { min_tls_version: "1.3", http2: "off" } } };
+  const current = { ...deployed, ssl: { ...deployed.ssl,
+    settings: { min_tls_version: "1.2", http2: "on" } } };
+  const api = fixture({ snapshot, current });
+  await assert.rejects(api.service.deploy(zoneId, input), { statusCode: 502 });
+  assert.deepEqual(api.hostname(), { ...before, ssl: { ...before.ssl,
+    settings: { min_tls_version: "1.3", http2: "on" } } });
+  assert.equal(api.writes.length, 2);
+  assert.deepEqual(api.writes[1].body.ssl.settings, { min_tls_version: "1.3", http2: "on" });
+});
+
 for (const existing of [false, true]) {
   test(`rollback ${existing ? "restores" : "deletes"} a hostname when Cloudflare adds SSL defaults`, async () => {
     const current = { ...deployed, ssl: { ...deployed.ssl,
       settings: { min_tls_version: "1.2", http2: "on", tls_1_3: "on" } } };
     const api = rollbackFixture(current);
     await api.service.restoreCustomHostname({ ...input, zoneId }, existing ? before : null, written);
-    assert.deepEqual(api.hostname(), existing ? before : null);
+    assert.deepEqual(api.hostname(), existing ? { ...before, ssl: { ...before.ssl,
+      settings: { min_tls_version: "1.3", http2: "on", tls_1_3: "on" } } } : null);
     assert.equal(api.writes.length, 1);
     assert.equal(api.writes[0].method, existing ? "PATCH" : "DELETE");
   });
@@ -131,7 +204,7 @@ for (const defaults of [{ http2: "on", tls_1_3: "on" }, {}]) {
     const api = rollbackFixture(deployed, (hostname) => ({ ...hostname, ssl: { ...hostname.ssl,
       settings: { min_tls_version: "1.3", ...defaults } } }));
     await api.service.restoreCustomHostname({ ...input, zoneId }, snapshot, written);
-    assert.deepEqual(api.hostname(), snapshot);
+    assert.deepEqual(api.hostname(), before);
     assert.equal(api.writes.length, 1);
     assert.equal(api.writes[0].method, "PATCH");
   });

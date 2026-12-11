@@ -146,9 +146,10 @@ function customHostnameBody(config) {
   };
 }
 
-function customHostnameUpdateBody(config) {
+function customHostnameUpdateBody(config, hostname) {
   const body = customHostnameBody(config);
   delete body.hostname;
+  body.ssl.settings = { ...hostname?.ssl?.settings, ...body.ssl.settings };
   return body;
 }
 
@@ -310,7 +311,7 @@ export class SpeedDeployService {
         }]);
       }
       fallbackOrigin = await this.setFallbackOrigin(config);
-      const hostnameWrite = { id: existingHostname?.id || "", configuration: customHostnameUpdateBody(config) };
+      const hostnameWrite = { id: existingHostname?.id || "", configuration: customHostnameUpdateBody(config, existingHostname) };
       rollback.push(["SaaS 自定义主机名", () => this.restoreCustomHostname(config, existingHostname, hostnameWrite)]);
       customHostname = await this.ensureCustomHostname(config, existingHostname, hostnameWrite);
     } catch (error) {
@@ -553,6 +554,9 @@ export class SpeedDeployService {
       await this.cloudflareClient.deleteAny(path);
       return;
     }
+    // Cloudflare 替换整个 settings，恢复 TLS 时保留当前其它设置。
+    configuration.ssl.settings = { ...current.ssl?.settings,
+      min_tls_version: configuration.ssl.settings.min_tls_version };
     const payload = await this.cloudflareClient.patch(
       path, configuration
     );
@@ -649,7 +653,7 @@ export class SpeedDeployService {
     if (existingHostname?.id) {
       const payload = await this.cloudflareClient.patch(
         `zones/${config.zoneId}/custom_hostnames/${existingHostname.id}`,
-        customHostnameUpdateBody(config)
+        customHostnameUpdateBody(config, existingHostname)
       );
 
       return confirm(payload.result, existingHostname.id);
