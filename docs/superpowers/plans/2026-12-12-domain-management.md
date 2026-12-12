@@ -54,6 +54,8 @@
 - [x] 补充 README 和现有 Docker 安装更新步骤。
 - [x] npm run check、全量测试、git diff --check。
 - [x] 冻结代码并请求 Claude 实际读取全量变更；核实意见、修复、复查。
-- [ ] 提交全部运行时新模块，干净检出验证，推送功能分支并触发 Linux/Docker CI。
+- [x] 提交全部运行时新模块，干净检出验证，推送功能分支并触发 Linux/Docker CI。
 
 Windows Node 24.21 验证：定向 53/53、全量 1698/1698；语法与 diff 检查通过。Playwright 覆盖 1440×1100 与 390×844，包括名称服务器焦点恢复、Gname A→MX 后 TTL 5 提交及失败保存草稿；pageerror 与 warning 均为空。Claude Code 会话实际模型 `claude-opus-5-5` 已只读复查通过，B1、N1、N1-UI、N5 关闭。
+
+提交 `c495951fd1d7f4d25d7e8d4c7ebaa698d8ad3397` 已包含 6 个运行时/测试新文件并推送到 `codex/saas-free-domains-2026-12-12`。GitHub Actions [48946922604](https://github.com/bobvhfhh/liangyi-network/actions/runs/48946922604) 在 Linux Node 24.23 上通过语法、1698 项测试、release build context、installer 与 Docker Buildx 多架构构建；该功能分支按工作流策略不发布 Docker Hub。
