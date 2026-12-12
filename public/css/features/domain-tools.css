@@ -1,0 +1,44 @@
+.domain-tools-content { max-width: 1180px; display: grid; gap: 20px; }
+.tool-intro, .tool-panel { padding: 24px 28px; min-width: 0; }
+.tool-intro h2 { margin-top: 12px; }
+.tool-intro p, .tool-panel p { color: var(--muted); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.tool-panel h3 { margin: 0 0 12px; font-size: 16px; }
+.tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.tool-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.tool-toolbar h3 { margin: 0; }
+.tool-toolbar p { margin: 6px 0; }
+.tool-toolbar > div { min-width: 0; }
+.tool-toolbar .tool-field { min-width: 220px; }
+.tool-form, .tool-field { display: grid; gap: 8px; }
+.tool-form { gap: 16px; }
+.tool-field { font-size: 13px; color: var(--muted); min-width: 0; }
+.tool-field input, .tool-field select, .tool-field textarea { width: 100%; min-width: 0; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 7px; padding: 10px 12px; color: var(--text); font: inherit; }
+.tool-field textarea { resize: vertical; font-family: Consolas, monospace; }
+.tool-field input:focus, .tool-field select:focus, .tool-field textarea:focus { outline: 2px solid var(--blue-weak); border-color: var(--blue); }
+.tool-field input:disabled, .tool-field select:disabled, .tool-field textarea:disabled { background: var(--soft); }
+.tool-inline-form { display: grid; align-items: end; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr) auto; gap: 16px; }
+.tool-record-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 18px 0; }
+.tool-wide { grid-column: 1 / -1; }
+.tool-resource { border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-top: 16px; overflow-wrap: anywhere; }
+.tool-resource.tool-selected { border-color: var(--blue); }
+.tool-resource > .tool-buttons { margin-top: 12px; }
+.tool-buttons, .tool-copy-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tool-copy-row { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 16px; }
+.tool-panel code, .tool-record-value { user-select: text; overflow-wrap: anywhere; }
+.tool-record-value { display: block; max-width: 100%; white-space: pre-wrap; }
+.tool-status { display: inline-block; border-radius: 4px; background: var(--soft); padding: 2px 7px; font-size: 12px; }
+.tool-verification { margin-top: 14px; font-size: 13px; }
+.tool-verification pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--soft); border-radius: 6px; padding: 12px; }
+.tool-confirm { border: 1px solid var(--danger-soft); background: var(--danger-weak); border-radius: 8px; padding: 16px; margin: 16px 0; }
+.tool-loading { padding: 16px 0; }
+.tool-panel .tool-small { font-size: 12px; }
+@media (max-width: 900px) {
+  .tool-grid, .tool-inline-form { grid-template-columns: 1fr; }
+  .tool-intro, .tool-panel { padding: 20px 18px; }
+  .tool-toolbar > .tool-field { width: 100%; min-width: 0; }
+}
+@media (max-width: 520px) {
+  .tool-record-form { grid-template-columns: 1fr; }
+  .tool-buttons { width: 100%; }
+  .tool-buttons button { flex: 1 1 auto; }
+}

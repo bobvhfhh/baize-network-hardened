@@ -3,6 +3,8 @@ import { captureAccountContext, isAccountContextCurrent } from "../request-conte
 import { routeToZone, updateRoute } from "../router.js";
 import {
   resetAutomationState,
+  invalidateDomainToolsView,
+  resetNameservers,
   resetDeveloperResourceDetail,
   resetDeveloperResourceModal,
   resetOperationHistoryState,
@@ -11,7 +13,7 @@ import {
   state,
 } from "../state.js";
 
-export function createDomainActions({ loadZoneSectionData, renderApp, showNotice }) {
+export function createDomainActions({ loadZoneSectionData, renderApp, showNotice, onZoneCreated = () => {} }) {
   let listSequence = 0;
   let pendingAdd = null;
 
@@ -101,6 +103,7 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
 
       state.domainDraft = "";
       state.notice = `${zone.name || domain} 已提交到 Cloudflare`;
+      onZoneCreated(zone);
       await loadZones({ throwOnError: false });
     } catch (error) {
       if (ownsAdd()) {
@@ -119,6 +122,8 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
     const nextSection = section || "domain";
 
     if (state.mainSection !== nextSection || state.view !== "domains") {
+      invalidateDomainToolsView();
+      resetNameservers();
       resetZoneData();
       resetSpeedState();
       resetAutomationState();
