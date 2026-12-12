@@ -77,3 +77,41 @@ test("empty nameservers can reload and old closed or old account responses are i
   await old;
   assert.equal(state.nameserverZone, null);
 });
+
+test("failed nameserver refresh keeps the created zone and exposes retry feedback", async (t) => {
+  const { ns, requests } = setup(t);
+  ns.openNameservers(zone);
+  const pending = ns.refreshNameservers();
+  requests[0].reply({ error: "temporary failure" }, 503);
+  await pending;
+  assert.equal(state.nameserverLoading, false);
+  assert.deepEqual(state.nameserverZone.nameServers, zone.nameServers);
+  assert.match(renderNameserverDialog(), /temporary failure/);
+  assert.equal(state.nameserverZone.status, "pending");
+});
+
+test("closing nameservers restores the matching opener after the page recreates both entry types", async (t) => {
+  const { requests } = setup(t);
+  state.zones = [zone];
+  for (const source of ["zoneNameservers", "providerNameservers"]) {
+    const focused = [];
+    const opener = { dataset: { [source]: zone.id } };
+    let rendered = [];
+    document.querySelectorAll = (selector) => rendered.filter((item) =>
+      (selector.includes("[data-zone-nameservers]") && item.dataset.zoneNameservers) ||
+      (selector.includes("[data-provider-nameservers]") && item.dataset.providerNameservers));
+    const ns = createNameserverActions({ renderApp() {
+      rendered = ["zoneNameservers", "providerNameservers"].map((key) => ({
+        dataset: { [key]: zone.id }, focus() { focused.push(key); },
+      }));
+    } });
+    ns.openNameservers(zone.id, opener);
+    const pending = ns.refreshNameservers();
+    ns.closeNameservers();
+    assert.deepEqual(focused, [source]);
+    assert.equal(state.nameserverZone, null);
+    requests.at(-1).reply({ zone });
+    await pending;
+    assert.equal(state.nameserverZone, null);
+  }
+});

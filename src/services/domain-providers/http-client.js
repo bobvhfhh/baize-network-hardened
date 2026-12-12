@@ -10,19 +10,29 @@ export async function requestJson(fetchImpl, url, options, requestTimeoutMs) {
   const operation = async () => {
     const response = await fetchImpl(url, { ...options, signal: controller.signal, redirect: "error" });
     const max = 2 * 1024 * 1024;
-    if (Number(response.headers?.get("content-length")) > max) throw new HttpError(502, "服务商响应过大");
+    if (Number(response.headers?.get("content-length")) > max) {
+      void response.body?.cancel().catch(() => {});
+      throw new HttpError(502, "服务商响应过大");
+    }
     if (!response.body?.getReader) throw invalidResponse();
     const reader = response.body.getReader();
+    const cancel = () => { void reader.cancel().catch(() => {}); };
+    controller.signal.addEventListener("abort", cancel, { once: true });
+    let complete = false;
     const chunks = []; let bytes = 0;
     try {
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) { complete = true; break; }
         bytes += value.byteLength;
         if (bytes > max) throw new HttpError(502, "服务商响应过大");
         chunks.push(value);
       }
-    } finally { reader.releaseLock(); }
+    } finally {
+      controller.signal.removeEventListener("abort", cancel);
+      if (!complete) cancel();
+      reader.releaseLock();
+    }
     if (!response.ok) throw new HttpError(502, `服务商请求失败（HTTP ${response.status}）`);
     let data;
     try { data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))); } catch { throw invalidResponse(); }

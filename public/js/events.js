@@ -39,6 +39,35 @@ export function bindEvents(actions) {
     .forEach((button) => button.addEventListener("click", actions.closeCloudflareAccountDialog));
   document.querySelector("#logout-session")?.addEventListener("click", actions.logoutSession);
   document.querySelector("#add-domain-form")?.addEventListener("submit", actions.addDomain);
+  document.querySelector("#saas-zone")?.addEventListener("change", actions.changeSaasZone);
+  document.querySelector("#saas-refresh")?.addEventListener("click", actions.loadSaas);
+  document.querySelector("#saas-fallback-form")?.addEventListener("submit", actions.submitSaasFallback);
+  document.querySelector("#saas-target-form")?.addEventListener("submit", actions.submitSaasTarget);
+  document.querySelector("#saas-hostname-form")?.addEventListener("submit", actions.submitSaasHostname);
+  document.querySelectorAll("#saas-fallback-form input, #saas-target-form input, #saas-hostname-form input, #saas-hostname-form select").forEach((control) => {
+    control.addEventListener("input", actions.draftSaasForm);
+  });
+  document.querySelectorAll("[data-saas-delete]").forEach((button) => button.addEventListener("click", () => actions.requestDeleteSaasHostname(button.dataset.saasDelete)));
+  document.querySelector("#saas-delete-confirm")?.addEventListener("click", actions.confirmDeleteSaasHostname);
+  document.querySelector("#saas-delete-cancel")?.addEventListener("click", actions.cancelDeleteSaasHostname);
+  document.querySelectorAll("[data-saas-copy]").forEach((button) => button.addEventListener("click", () => actions.copySaasTarget(button.dataset.saasCopy)));
+  document.querySelector("#provider-account")?.addEventListener("change", actions.changeProviderAccount);
+  document.querySelector("#provider-type")?.addEventListener("change", actions.changeProviderType);
+  document.querySelector("#provider-account-form")?.addEventListener("submit", actions.submitProviderAccount);
+  document.querySelector("#provider-refresh")?.addEventListener("click", actions.loadFreeDomains);
+  document.querySelector("#provider-disconnect")?.addEventListener("click", actions.disconnectProviderAccount);
+  document.querySelector("#provider-import-form")?.addEventListener("submit", actions.submitImportedDomain);
+  document.querySelector("#provider-record-form")?.addEventListener("submit", actions.submitProviderRecord);
+  document.querySelector("#provider-record-cancel")?.addEventListener("click", actions.cancelProviderRecord);
+  document.querySelector("#provider-records-refresh")?.addEventListener("click", actions.loadProviderRecords);
+  document.querySelectorAll("#provider-record-form input, #provider-record-form select, #provider-record-form textarea").forEach((control) => control.addEventListener("input", actions.draftProviderRecord));
+  document.querySelectorAll("[data-provider-domain]").forEach((button) => button.addEventListener("click", () => actions.selectProviderDomain(button.dataset.providerDomain)));
+  document.querySelectorAll("[data-provider-remove]").forEach((button) => button.addEventListener("click", () => actions.removeImportedDomain(button.dataset.providerRemove)));
+  document.querySelectorAll("[data-provider-record-edit]").forEach((button) => button.addEventListener("click", () => actions.editProviderRecord(button.dataset.providerRecordEdit)));
+  document.querySelectorAll("[data-provider-record-delete]").forEach((button) => button.addEventListener("click", () => actions.deleteProviderRecord(button.dataset.providerRecordDelete)));
+  document.querySelectorAll("[data-provider-zone]").forEach((button) => button.addEventListener("click", () => actions.openZone(button.dataset.providerZone)));
+  document.querySelectorAll("[data-provider-nameservers]").forEach((button) => button.addEventListener("click", () => actions.openNameservers(button.dataset.providerNameservers, button)));
+  document.querySelectorAll("[data-provider-saas]").forEach((button) => button.addEventListener("click", () => actions.useProviderDomainForSaas(button.dataset.providerSaas)));
   document.querySelector("#back-to-domains")?.addEventListener("click", actions.backToDomains);
   document.querySelector("#refresh-zone-settings")?.addEventListener("click", actions.refreshZoneSettings);
   document.querySelector("#open-dns-form")?.addEventListener("click", actions.openCreateDnsForm);
@@ -343,7 +372,7 @@ export function bindEvents(actions) {
   document.querySelectorAll("[data-zone-nameservers]").forEach((button) => {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      actions.openNameservers(button.dataset.zoneNameservers);
+      actions.openNameservers(button.dataset.zoneNameservers, button);
     });
   });
   document.querySelector("#nameserver-close")?.addEventListener("click", actions.closeNameservers);

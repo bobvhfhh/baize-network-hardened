@@ -54,18 +54,26 @@ export class SaasService {
     }
   }
   async hostnames(zoneId) {
-    const items = [];
+    const items = [], ids = new Set(), names = new Set();
     let totalPages = 1;
     for (let page = 1; page <= totalPages; page += 1) {
       assertListPageLimit(page);
       const payload = await this.client.get(`zones/${zoneId}/custom_hostnames`, { page, per_page: 50 });
       if (!Array.isArray(payload.result)) throw new HttpError(502, "Cloudflare 自定义主机名列表格式异常。");
-      items.push(...payload.result.map(normalizeHostname));
+      for (const item of payload.result.map(normalizeHostname)) {
+        if (ids.has(item.id) || names.has(item.hostname.toLowerCase())) throw new HttpError(502, "Cloudflare 自定义主机名列表存在重复资源。");
+        ids.add(item.id); names.add(item.hostname.toLowerCase()); items.push(item);
+      }
       const reported = payload.result_info?.total_pages;
-      if (reported !== undefined && (!Number.isInteger(Number(reported)) || Number(reported) < page)) {
+      const count = payload.result_info?.total_count;
+      if ((reported !== undefined && (!Number.isInteger(Number(reported)) || Number(reported) < 0)) ||
+        (count !== undefined && (!Number.isInteger(Number(count)) || Number(count) < 0))) {
         throw new HttpError(502, "Cloudflare 自定义主机名分页格式异常。");
       }
-      totalPages = reported === undefined ? page : Number(reported);
+      totalPages = reported !== undefined ? Math.max(1, Number(reported))
+        : count !== undefined ? Math.max(1, Math.ceil(Number(count) / 50))
+          : payload.result.length === 50 ? page + 1 : page;
+      if (totalPages < page || (reported !== undefined && Number(reported) === 0 && payload.result.length)) throw new HttpError(502, "Cloudflare 自定义主机名分页格式异常。");
     }
     return items;
   }

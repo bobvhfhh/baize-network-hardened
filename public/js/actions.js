@@ -4,6 +4,8 @@ import { createDeveloperResourcesActions } from "./actions/developer-resources-a
 import { createDnsActions } from "./actions/dns-actions.js";
 import { createDomainActions } from "./actions/domain-actions.js";
 import { createNameserverActions } from "./actions/nameserver-actions.js";
+import { createSaasActions } from "./actions/saas-actions.js";
+import { createFreeDomainsActions } from "./actions/free-domains-actions.js";
 import { createHistoryActions } from "./actions/history-actions.js";
 import { createNoticeActions } from "./actions/notice-actions.js";
 import { createSessionActions } from "./actions/session-actions.js";
@@ -20,6 +22,8 @@ export function createActions({ renderApp }) {
   const developerResourcesActions = createDeveloperResourcesActions({ renderApp });
   const dnsActions = createDnsActions({ renderApp });
   const nameserverActions = createNameserverActions({ renderApp });
+  const saasActions = createSaasActions({ renderApp });
+  const freeDomainsActions = createFreeDomainsActions({ renderApp });
   const historyActions = createHistoryActions({ renderApp });
   const speedActions = createSpeedActions({ renderApp });
   const workersActions = createWorkersActions({ renderApp });
@@ -85,6 +89,8 @@ export function createActions({ renderApp }) {
     await developerResourcesActions.ensureDeveloperResourcesLoaded();
     await historyActions.ensureOperationHistoryLoaded();
     await workersActions.ensureWorkersLoaded();
+    await saasActions.ensureSaasLoaded();
+    await freeDomainsActions.ensureFreeDomainsLoaded();
   }
 
   async function refreshZoneSettings() {
@@ -97,6 +103,16 @@ export function createActions({ renderApp }) {
     await developerResourcesActions.ensureDeveloperResourcesLoaded();
     await historyActions.ensureOperationHistoryLoaded();
     await workersActions.ensureWorkersLoaded();
+    await saasActions.ensureSaasLoaded();
+    await freeDomainsActions.ensureFreeDomainsLoaded();
+  }
+
+  async function useProviderDomainForSaas(domain) {
+    if (state.mainSection !== "free" || !state.freeDomains.domains.some((item) => item.name === domain)) return;
+    domainActions.openMainSection("saas");
+    state.saas.hostnameDraft = domain;
+    renderApp();
+    await saasActions.ensureSaasLoaded();
   }
 
   return {
@@ -106,6 +122,8 @@ export function createActions({ renderApp }) {
     ...domainActions,
     ...dnsActions,
     ...nameserverActions,
+    ...saasActions,
+    ...freeDomainsActions,
     ...historyActions,
     ...sessionActions,
     ...speedActions,
@@ -116,5 +134,6 @@ export function createActions({ renderApp }) {
     openMainSection,
     openZoneSection: routeToZoneSection,
     refreshZoneSettings,
+    useProviderDomainForSaas,
   };
 }

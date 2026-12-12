@@ -17,18 +17,25 @@ export class DnsheProvider {
   }
 
   async listDomains() {
-    const result = []; const ids = new Set(); let cursor = 0;
+    const result = []; const ids = new Set(); const names = new Set(); let cursor = 0;
     for (let page = 0; page < 100; page++) {
-      const data = await this.call("subdomains", "list", { cursor_id: cursor, per_page: 100 });
+      const data = await this.call("subdomains", "list", { cursor_id: cursor, per_page: 100, sort_by: "id", sort_dir: "asc" });
       if (!Array.isArray(data.subdomains) || data.subdomains.length > 500) throw invalidResponse();
+      if (data.count !== undefined && integer(data.count, 0, 500) !== data.subdomains.length) throw invalidResponse();
       for (const item of data.subdomains) {
         const id = upstreamId(item?.id);
         if (ids.has(id)) throw invalidResponse(); ids.add(id);
-        try { result.push({ id, name: upstreamDomain(item.full_domain || `${item.subdomain}.${item.rootdomain}`), status: typeof item.status === "string" ? item.status : "unknown", expiresAt: expiry(item.expires_at), nameServers: nameServers(item.nameservers ?? item.name_servers ?? []) }); } catch { throw invalidResponse(); }
+        if (!item.full_domain && (typeof item.subdomain !== "string" || typeof item.rootdomain !== "string")) throw invalidResponse();
+        const name = upstreamDomain(item.full_domain || `${item.subdomain}.${item.rootdomain}`);
+        if (names.has(name)) throw invalidResponse(); names.add(name);
+        try { result.push({ id, name, status: typeof item.status === "string" ? item.status : "unknown", expiresAt: expiry(item.expires_at), nameServers: nameServers(item.nameservers ?? item.name_servers ?? []) }); } catch { throw invalidResponse(); }
       }
-      if (data.pagination === undefined) return result;
+      if (data.pagination === undefined) {
+        if (data.subdomains.length >= 100) throw invalidResponse();
+        return result;
+      }
       const p = data.pagination;
-      if (!p || typeof p.has_more !== "boolean" || (p.cursor_id !== undefined && integer(p.cursor_id, 0, Number.MAX_SAFE_INTEGER) !== cursor)) throw invalidResponse();
+      if (!p || (p.mode !== undefined && p.mode !== "cursor") || typeof p.has_more !== "boolean" || (p.cursor_id !== undefined && integer(p.cursor_id, 0, Number.MAX_SAFE_INTEGER) !== cursor)) throw invalidResponse();
       if (!p.has_more) return result;
       const next = integer(p.next_cursor_id, 1, Number.MAX_SAFE_INTEGER);
       if (next <= cursor || data.subdomains.length === 0) throw invalidResponse();
@@ -40,6 +47,7 @@ export class DnsheProvider {
   async listRecords(domain) {
     const data = await this.call("dns_records", "list", { subdomain_id: domain.id });
     if (!Array.isArray(data.records) || data.records.length > 10000) throw invalidResponse();
+    if (data.count !== undefined && integer(data.count, 0, 10000) !== data.records.length) throw invalidResponse();
     const ids = new Set();
     return data.records.map((r) => {
       const id = upstreamId(r?.id); if (ids.has(id)) throw invalidResponse(); ids.add(id);

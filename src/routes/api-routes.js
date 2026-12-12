@@ -2,6 +2,22 @@ import { sameOriginRequest } from "../lib/request-origin.js";
 import { hasCloudflareCredentials } from "../services/cloudflare-credentials.js";
 
 function matchRoute(method, pathname) {
+  const domainToolPatterns = [
+    [/^\/api\/zones\/(?<zoneId>[a-z0-9]{32})\/saas\/hostnames\/(?<hostnameId>[a-z0-9_-]{1,128})$/i, "/api/zones/:zoneId/saas/hostnames/:hostnameId"],
+    [/^\/api\/zones\/(?<zoneId>[a-z0-9]{32})\/saas\/(?<operation>fallback|targets|hostnames)$/i, "/api/zones/:zoneId/saas/"],
+    [/^\/api\/zones\/(?<zoneId>[a-z0-9]{32})\/saas$/i, "/api/zones/:zoneId/saas"],
+    [/^\/api\/free-domains\/accounts\/(?<accountId>[^/]{1,128})\/domains\/(?<domain>[^/]{1,768})\/records\/(?<recordId>[^/]{1,384})$/i, "/api/free-domains/accounts/:accountId/domains/:domain/records/:recordId"],
+    [/^\/api\/free-domains\/accounts\/(?<accountId>[^/]{1,128})\/domains\/(?<domain>[^/]{1,768})\/records$/i, "/api/free-domains/accounts/:accountId/domains/:domain/records"],
+    [/^\/api\/free-domains\/accounts\/(?<accountId>[^/]{1,128})\/domains\/(?<domain>[^/]{1,768})$/i, "/api/free-domains/accounts/:accountId/domains/:domain"],
+    [/^\/api\/free-domains\/accounts\/(?<accountId>[^/]{1,128})\/domains$/i, "/api/free-domains/accounts/:accountId/domains"],
+    [/^\/api\/free-domains\/accounts\/(?<accountId>[^/]{1,128})$/i, "/api/free-domains/accounts/:accountId"],
+  ];
+  for (const [pattern, route] of domainToolPatterns) {
+    const match = pathname.match(pattern);
+    if (!match) continue;
+    const { operation, ...params } = match.groups;
+    return { key: `${method} ${route}${operation?.toLowerCase() || ""}`, params };
+  }
   const cloudflareAccountSelectMatch = pathname.match(
     /^\/api\/session\/cloudflare-accounts\/(?<accountId>[a-z0-9_-]{1,96})\/select$/i
   );
@@ -566,6 +582,7 @@ export function createApiRouter({
   developerResourcesController,
   dnsRecordsController,
   firewallRulesController,
+  freeDomainsController,
   operationHistoryController,
   operationHistoryService,
   pageRulesController,
@@ -573,6 +590,7 @@ export function createApiRouter({
   publicOrigin = "",
   getPublicOrigin = () => publicOrigin,
   speedDeployController,
+  saasController,
   sslSettingsController,
   trustProxyHeaders = false,
   workersController,
@@ -660,6 +678,21 @@ export function createApiRouter({
     ["GET /api/zones", zonesController.list],
     ["POST /api/zones", zonesController.create],
     ["GET /api/zones/:zoneId", zonesController.get],
+    ["GET /api/zones/:zoneId/saas", saasController?.get],
+    ["PUT /api/zones/:zoneId/saas/fallback", saasController?.setFallback],
+    ["POST /api/zones/:zoneId/saas/targets", saasController?.createTarget],
+    ["POST /api/zones/:zoneId/saas/hostnames", saasController?.createHostname],
+    ["DELETE /api/zones/:zoneId/saas/hostnames/:hostnameId", saasController?.deleteHostname],
+    ["GET /api/free-domains/accounts", freeDomainsController?.listAccounts],
+    ["POST /api/free-domains/accounts", freeDomainsController?.createAccount],
+    ["DELETE /api/free-domains/accounts/:accountId", freeDomainsController?.deleteAccount],
+    ["GET /api/free-domains/accounts/:accountId/domains", freeDomainsController?.listDomains],
+    ["POST /api/free-domains/accounts/:accountId/domains", freeDomainsController?.importDomain],
+    ["DELETE /api/free-domains/accounts/:accountId/domains/:domain", freeDomainsController?.removeImportedDomain],
+    ["GET /api/free-domains/accounts/:accountId/domains/:domain/records", freeDomainsController?.listRecords],
+    ["POST /api/free-domains/accounts/:accountId/domains/:domain/records", freeDomainsController?.createRecord],
+    ["PATCH /api/free-domains/accounts/:accountId/domains/:domain/records/:recordId", freeDomainsController?.updateRecord],
+    ["DELETE /api/free-domains/accounts/:accountId/domains/:domain/records/:recordId", freeDomainsController?.deleteRecord],
     ["GET /api/zones/:zoneId/analytics", analyticsController.get],
     ["GET /api/zones/:zoneId/automation", automationController.get],
     ["PATCH /api/zones/:zoneId/automation", automationController.updateSettings],

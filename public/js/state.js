@@ -83,6 +83,8 @@ export const state = {
   nameserverGeneration: 0,
   nameserverLoading: false,
   nameserverNotice: "",
+  saas: createSaasState(),
+  freeDomains: createFreeDomainsState(),
   zoneError: "",
   analyticsError: "",
   pageRulesError: "",
@@ -254,6 +256,8 @@ export function resetCloudflareAccountData() {
   state.addingDomain = false;
   state.domainDraft = "";
   resetNameservers();
+  state.saas = createSaasState();
+  state.freeDomains = createFreeDomainsState();
   state.zoneError = "";
   resetSpeedState();
   resetAutomationState();
@@ -272,6 +276,27 @@ export function resetNameservers() {
   state.nameserverZone = null;
   state.nameserverLoading = false;
   state.nameserverNotice = "";
+}
+
+function createSaasState() {
+  return { zoneId: "", overview: null, loading: false, saving: false, loaded: false, notice: "", fallbackDraft: null, cnameDraft: "", hostnameDraft: "", methodDraft: "http", deleteId: "" };
+}
+export function createProviderRecordDraft() {
+  return { id: "", type: "A", name: "@", content: "", ttl: "600", priority: "10" };
+}
+function createFreeDomainsState() {
+  return { accounts: [], accountId: "", domains: [], domainName: "", records: [], loaded: false, recordsLoaded: false, loading: false, saving: false, notice: "", accountProvider: "dnshe", accountNameDraft: "", importDraft: { name: "", expiresAt: "", nameServers: "" }, recordDraft: createProviderRecordDraft() };
+}
+
+export function invalidateDomainToolsView() {
+  state.saas.loading = false;
+  state.saas.saving = false;
+  state.saas.loaded = false;
+  state.saas.deleteId = "";
+  state.freeDomains.loading = false;
+  state.freeDomains.saving = false;
+  state.freeDomains.loaded = false;
+  state.freeDomains.recordsLoaded = false;
 }
 
 export function resetZoneData() {

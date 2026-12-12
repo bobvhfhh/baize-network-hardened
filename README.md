@@ -31,10 +31,12 @@ git clone --depth 1 --branch main https://github.com/bobvhfhh/liangyi-network.gi
 
 - **初始化与登录**：一次性初始化口令、管理员账户、强制 TOTP 双因素认证、HttpOnly 随机会话与登录后写操作的 CSRF 校验。
 - **多账号管理**：保存多个 Cloudflare 账号，登录后在顶部切换；新账号默认使用限定权限的 API Token，同时兼容 Global API Key。
-- **域名与 DNS**：读取、新增 Zone；DNS 创建和编辑支持 A、AAAA、CNAME、TXT、MX、NS，支持批量新增、批量删除及按类型、域名和内容/IP 搜索。
+- **域名与 DNS**：读取、新增 Zone；添加后弹出实际分配的全部名称服务器，支持单条、逗号分隔及逐行复制，域名列表可重新查看；DNS 创建和编辑支持 A、AAAA、CNAME、TXT、MX、NS，支持批量新增、批量删除及按类型、域名和内容/IP 搜索。
 - **单域名配置**：管理 SSL/TLS、缓存、防火墙、统计分析、页面规则和证书。
 - **Workers 与开发资源**：管理 Worker 脚本、路由、自定义域、绑定、Secrets、定时任务，以及 Pages、D1、R2、KV、Tunnels 和 Worker 模板。
 - **SaaS 加速与 Worker 优选**：显式选择优选域名，SaaS 加速需填写经过校验的自有回退源。
+- **SaaS 优选管理**：独立管理回退源、开启代理的 CNAME 入口和自定义主机名，展示域名所有权、HTTP/TXT 证书验证及实际状态。
+- **服务商域名**：DNSHE 与 Gname 同步已有域名和到期时间，管理 DNS；DigitalPlat 使用手动清单，关联当前 Cloudflare 账号中的同名 Zone。
 - **数据与历史**：SQLite 持久化、scrypt 密码哈希、AES-256-GCM 敏感字段加密和管理操作结果记录。
 
 D1 SQL 控制台默认关闭，显式设置 `ENABLE_D1_SQL_CONSOLE=true` 后默认只允许单条 SELECT/WITH 查询；写入还需 `ENABLE_D1_SQL_MUTATIONS=true`。R2 对象与 KV 值通过文本编辑器读写。
@@ -125,6 +127,51 @@ SaaS 一键加速还需要满足以下条件：
 面板读取实际 Zone 和 DNS 记录，校验通过后写入访问域名的 CNAME、将整个 Zone 的 SSL 模式设为 **严格（strict）**、设置 SaaS fallback origin，并创建或更新访问域名对应的 custom hostname。SSL 模式影响整个 Zone；fallback origin 影响使用默认回退源的其他 custom hostname，需与这些站点的回源配置保持一致。缓存时间在域名缓存设置或页面规则中配置。Worker 优选同样要求显式填写优选域名。
 
 ## 常用操作
+
+### SaaS 优选
+
+在侧栏打开 **SaaS优选**，选择承载 Cloudflare for SaaS 的域名：
+
+1. 在该 Zone 的 DNS 中准备开启代理的 A、AAAA 或 CNAME 回退源，再填写完整回退源主机名并保存。
+2. 创建该 Zone 下的 CNAME 入口，例如 `edge.example.com`，指向回退源。已有同名冲突记录时界面显示错误。
+3. 添加客户访问主机名，选择 HTTP 或 TXT 证书验证。按页面分别列出的所有权验证与证书验证完成配置，将客户 CNAME 指向接入入口，然后刷新状态。
+
+主机名状态与 SSL 状态均为 `active` 后完成接入。删除主机名前需要确认目标。此页面的操作独立提交，回退源变更会影响使用默认回源的自定义主机名。Cloudflare API Token 需具有所选域名的 Zone 读取、DNS 编辑和 SSL 与证书编辑权限，并已开通 Cloudflare for SaaS。
+
+### 免费域名与服务商连接
+
+在侧栏打开 **免费域名**，选择服务商并保存连接：
+
+| 服务商 | 连接凭据 | 可用操作 |
+| --- | --- | --- |
+| DNSHE | 后台 API Management 创建的 API Key、API Secret | 同步已有域名和到期时间，管理 A、AAAA、CNAME、TXT、MX 记录 |
+| Gname | API 管理的 APPID、APPKEY，按后台要求授权服务器出口 IP | 同步已有域名和到期时间，管理 A、CNAME、TXT、MX 记录 |
+| DigitalPlat | 无需凭据 | 手动维护域名、到期日期、名称服务器，关联 Cloudflare Zone |
+
+凭据加密保存于服务端 SQLite。选择连接后刷新域名，点击“管理 DNS”读取并编辑记录；失败保存保留记录草稿。DNS 写入所选服务商，若已把名称服务器委派给 Cloudflare，应通过同名域名的“Cloudflare DNS”入口管理生效记录。Gname 列表未提供 TTL 时，编辑表单默认使用 600 秒；新增非 MX 记录使用 600 秒，新增 MX 记录使用 1–600 秒，编辑记录允许 1–86400 秒。
+
+DigitalPlat 的[公开说明](https://github.com/DigitalPlatDev/FreeDomain/blob/main/documents/tutorial/platform/1.6-api-overview.md)将实际 API 契约放在登录后台，因此当前提供手动清单。接入自动同步需要该账号后台的 API Documentation。移除连接只清理面板中的连接和手动清单，已注册域名与远端 DNS 继续保留。
+
+接口依据：[DNSHE API](https://github.com/dnshe/DNSHE-FreeDomains/blob/main/docs/api.md)、[Gname API](https://apidoc.gname.club/zh-cn/2083398m0)、[Cloudflare for SaaS](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/start/getting-started/)。
+
+### 现有 Docker 安装更新到本功能分支
+
+在原安装目录停止面板，并按 [数据迁移与密钥](./DEPLOYMENT.md#数据迁移与密钥)备份数据库和对应密钥，再执行：
+
+```bash
+bash scripts/panel.sh stop
+cp .env.image .env.image.previous
+git fetch origin codex/saas-free-domains-2026-12-12
+git switch codex/saas-free-domains-2026-12-12
+git pull --ff-only origin codex/saas-free-domains-2026-12-12
+sh scripts/build-hardened.sh
+bash scripts/panel.sh start
+bash scripts/panel.sh apply
+```
+
+工作区有源码修改时先保存，再切分支。`build-hardened.sh` 从已提交源码构建镜像并更新 `.env.image`；原 `.env.install` 和数据卷继续使用。手动 Compose 部署的启动与回退按 [升级与回退](./DEPLOYMENT.md#升级与回退)执行，将更新源码的分支替换为上面的功能分支。
+
+### 日常管理
 
 使用安装向导部署后，先进入项目目录：
 

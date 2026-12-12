@@ -3,6 +3,8 @@ import { captureAccountContext, isAccountContextCurrent } from "../request-conte
 import { routeToZone, updateRoute } from "../router.js";
 import {
   resetAutomationState,
+  invalidateDomainToolsView,
+  resetNameservers,
   resetDeveloperResourceDetail,
   resetDeveloperResourceModal,
   resetOperationHistoryState,
@@ -120,6 +122,8 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
     const nextSection = section || "domain";
 
     if (state.mainSection !== nextSection || state.view !== "domains") {
+      invalidateDomainToolsView();
+      resetNameservers();
       resetZoneData();
       resetSpeedState();
       resetAutomationState();

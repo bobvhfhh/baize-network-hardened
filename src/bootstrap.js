@@ -14,6 +14,8 @@ import { PageRulesService } from "./services/cloudflare/page-rules-service.js";
 import { PersistentSecretService } from "./services/persistent-secret-service.js";
 import { RateLimiterService } from "./services/rate-limiter-service.js";
 import { SpeedDeployService } from "./services/cloudflare/speed-deploy-service.js";
+import { SaasService } from "./services/cloudflare/saas-service.js";
+import { FreeDomainsService } from "./services/free-domains-service.js";
 import { SetupGuardService } from "./services/setup-guard-service.js";
 import { SqliteStore } from "./services/sqlite-store.js";
 import { SslSettingsService } from "./services/cloudflare/ssl-settings-service.js";
@@ -32,6 +34,8 @@ import { FirewallRulesController } from "./controllers/firewall-rules-controller
 import { OperationHistoryController } from "./controllers/operation-history-controller.js";
 import { PageRulesController } from "./controllers/page-rules-controller.js";
 import { SpeedDeployController } from "./controllers/speed-deploy-controller.js";
+import { SaasController } from "./controllers/saas-controller.js";
+import { FreeDomainsController } from "./controllers/free-domains-controller.js";
 import { SslSettingsController } from "./controllers/ssl-settings-controller.js";
 import { WorkersController } from "./controllers/workers-controller.js";
 import { ZonesController } from "./controllers/zones-controller.js";
@@ -73,6 +77,8 @@ export function createContainer(config, { logger = console } = {}) {
     cloudflareClient,
   });
   const zoneSettingsMutationQueue = new ZoneSettingsMutationQueue();
+  const saasService = new SaasService({ cloudflareClient, dnsRecordsService, zoneSettingsMutationQueue });
+  const freeDomainsService = new FreeDomainsService({ store: sqliteStore });
   const zoneRuleMutationQueue = new ZoneRuleMutationQueue();
   const cacheSettingsService = new CacheSettingsService({
     cloudflareClient,
@@ -159,6 +165,8 @@ export function createContainer(config, { logger = console } = {}) {
   });
   const pageRulesController = new PageRulesController({ pageRulesService });
   const speedDeployController = new SpeedDeployController({ speedDeployService });
+  const saasController = new SaasController({ saasService });
+  const freeDomainsController = new FreeDomainsController({ freeDomainsService });
   const sslSettingsController = new SslSettingsController({ sslSettingsService });
   const workersController = new WorkersController({ workersService });
 
@@ -184,6 +192,8 @@ export function createContainer(config, { logger = console } = {}) {
       logger,
       setupGuardService,
       speedDeployController,
+      saasController,
+      freeDomainsController,
       sslSettingsController,
       trustProxyHeaders: config.server.trustProxyHeaders,
       workersController,
@@ -217,6 +227,10 @@ export function createContainer(config, { logger = console } = {}) {
     sqliteStore,
     speedDeployController,
     speedDeployService,
+    saasController,
+    saasService,
+    freeDomainsController,
+    freeDomainsService,
     sslSettingsController,
     sslSettingsService,
     workersController,

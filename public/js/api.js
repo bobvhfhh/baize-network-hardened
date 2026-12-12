@@ -944,3 +944,25 @@ export async function clearOperationHistory() {
 
   return payload.history;
 }
+
+async function domainToolRequest(path, method = "GET", body) {
+  return readJson(await apiFetch(path, {
+    method,
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  }), "域名操作失败");
+}
+export const fetchSaas = async (zoneId) => (await domainToolRequest(`/api/zones/${encodeURIComponent(zoneId)}/saas`)).saas;
+export const setSaasFallback = (zoneId, body) => domainToolRequest(`/api/zones/${encodeURIComponent(zoneId)}/saas/fallback`, "PUT", body);
+export const createSaasTarget = (zoneId, body) => domainToolRequest(`/api/zones/${encodeURIComponent(zoneId)}/saas/targets`, "POST", body);
+export const createSaasHostname = (zoneId, body) => domainToolRequest(`/api/zones/${encodeURIComponent(zoneId)}/saas/hostnames`, "POST", body);
+export const deleteSaasHostname = (zoneId, id) => domainToolRequest(`/api/zones/${encodeURIComponent(zoneId)}/saas/hostnames/${encodeURIComponent(id)}`, "DELETE");
+const providerPath = (accountId, domain = "") => `/api/free-domains/accounts/${encodeURIComponent(accountId)}${domain ? `/domains/${encodeURIComponent(domain)}` : ""}`;
+export const fetchProviderAccounts = async () => (await domainToolRequest("/api/free-domains/accounts")).accounts;
+export const createProviderAccount = async (body) => (await domainToolRequest("/api/free-domains/accounts", "POST", body)).account;
+export const deleteProviderAccount = (id) => domainToolRequest(providerPath(id), "DELETE");
+export const fetchProviderDomains = async (id) => (await domainToolRequest(`${providerPath(id)}/domains`)).domains;
+export const importProviderDomain = (id, body) => domainToolRequest(`${providerPath(id)}/domains`, "POST", body);
+export const removeProviderDomain = (id, domain) => domainToolRequest(providerPath(id, domain), "DELETE");
+export const fetchProviderRecords = async (id, domain) => (await domainToolRequest(`${providerPath(id, domain)}/records`)).records;
+export const saveProviderRecord = (id, domain, body, recordId = "") => domainToolRequest(`${providerPath(id, domain)}/records${recordId ? `/${encodeURIComponent(recordId)}` : ""}`, recordId ? "PATCH" : "POST", body);
+export const removeProviderRecord = (id, domain, recordId) => domainToolRequest(`${providerPath(id, domain)}/records/${encodeURIComponent(recordId)}`, "DELETE");

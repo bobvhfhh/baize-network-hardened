@@ -65,6 +65,8 @@ export class FreeDomainsService {
   async saveRecord(id, domain, input, recordId = "") {
     const context = await this.ownedDomain(id, domain);
     const data = validateRecord(input, context.domain.name, context.account.provider);
+    if (context.account.provider === "gname" && !recordId && data.type === "MX" && data.ttl > 600) throw new HttpError(400, "Gname 新增 MX 记录的 TTL 必须为 1–600 的整数");
+    if (context.account.provider === "gname" && !recordId && data.type !== "MX" && data.ttl !== 600) throw new HttpError(400, "Gname 新增非 MX 记录的 TTL 必须为 600 秒");
     let current;
     if (recordId) {
       recordId = identifier(recordId);

@@ -83,3 +83,39 @@ test("SaaS overview treats only missing fallback as unconfigured and rejects mal
   invalid.client.get = async () => ({ result: null });
   await assert.rejects(() => invalid.service.getOverview(zoneId), (e) => e.statusCode === 502);
 });
+
+test("empty SaaS pagination accepts zero pages and total-count pagination reads remaining hosts", async () => {
+  const { service, client } = setup();
+  const original = client.get.bind(client);
+  client.get = async (path, query) => path.endsWith("custom_hostnames") ? { result: [], result_info: { total_pages: 0, total_count: 0 } } : original(path, query);
+  assert.deepEqual((await service.getOverview(zoneId)).hostnames, []);
+  const pages = [];
+  client.get = async (path, query) => {
+    if (!path.endsWith("custom_hostnames")) return original(path, query);
+    pages.push(query.page);
+    return { result: [{ id: `host-${query.page}`, hostname: `customer-${query.page}.test`, ssl: {} }], result_info: { total_count: 51 } };
+  };
+  assert.equal((await service.getOverview(zoneId)).hostnames.length, 2);
+  assert.deepEqual(pages, [1, 2]);
+});
+
+test("SaaS hostname pagination keeps reading full pages when Cloudflare omits result metadata", async () => {
+  const { service, client } = setup();
+  const original = client.get.bind(client), pages = [];
+  client.get = async (path, query) => {
+    if (!path.endsWith("custom_hostnames")) return original(path, query);
+    pages.push(query.page);
+    const count = query.page === 1 ? 50 : 1;
+    return { result: Array.from({ length: count }, (_, index) => ({
+      id: `page-${query.page}-${index}`, hostname: `customer-${query.page}-${index}.test`, ssl: {},
+    })) };
+  };
+  const hosts = await service.getOverview(zoneId);
+  assert.equal(hosts.hostnames.length, 51);
+  assert.deepEqual(pages, [1, 2]);
+});
+
+test("SaaS duplicate hostname identities stop loading rather than exposing ambiguous delete targets", async () => {
+  const { service } = setup({ hosts: [{ id: "same", hostname: "first.test" }, { id: "same", hostname: "second.test" }] });
+  await assert.rejects(() => service.getOverview(zoneId), (e) => e.statusCode === 502);
+});

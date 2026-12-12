@@ -9,11 +9,13 @@ export function nameserverValues(zone) {
 
 export function createNameserverActions({ renderApp }) {
   let returnZoneId = "";
-  function openNameservers(zoneOrId) {
+  let returnSource = "zoneNameservers";
+  function openNameservers(zoneOrId, opener) {
     if (!isAccountContextCurrent(captureAccountContext())) return;
     const zone = typeof zoneOrId === "string" ? state.zones.find((item) => item.id === zoneOrId) : zoneOrId;
     if (!zone?.id) return;
     returnZoneId = typeof zoneOrId === "string" ? zoneOrId : "";
+    returnSource = opener?.dataset?.providerNameservers === zone.id ? "providerNameservers" : "zoneNameservers";
     resetNameservers();
     state.nameserverZone = { ...zone, nameServers: nameserverValues(zone) };
     renderApp();
@@ -21,8 +23,9 @@ export function createNameserverActions({ renderApp }) {
   function closeNameservers() {
     resetNameservers();
     renderApp();
-    const button = returnZoneId ? Array.from(document.querySelectorAll?.("[data-zone-nameservers]") || [])
-      .find((item) => item.dataset.zoneNameservers === returnZoneId) : document.querySelector("#domain-input");
+    const selector = returnSource === "providerNameservers" ? "[data-provider-nameservers]" : "[data-zone-nameservers]";
+    const button = returnZoneId ? Array.from(document.querySelectorAll?.(selector) || [])
+      .find((item) => item.dataset[returnSource] === returnZoneId) : document.querySelector("#domain-input");
     button?.focus?.();
   }
   async function refreshNameservers() {

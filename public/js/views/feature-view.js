@@ -8,6 +8,8 @@ import { renderHistoryView } from "./history-view.js";
 import { renderShell } from "./shell-view.js";
 import { renderSpeedView } from "./speed-view.js";
 import { renderWorkersView } from "./workers-view.js";
+import { renderSaasView } from "./saas-view.js";
+import { renderFreeDomainsView } from "./free-domains-view.js";
 
 function currentFeature() {
   const meta = navFeatureMeta[state.mainSection] || navFeatureMeta.speed;
@@ -21,6 +23,8 @@ function currentFeature() {
 }
 
 export function renderFeatureView() {
+  if (state.mainSection === "saas") { renderSaasView(); return; }
+  if (state.mainSection === "free") { renderFreeDomainsView(); return; }
   if (state.mainSection === "speed") {
     renderSpeedView();
     return;

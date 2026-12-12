@@ -41,6 +41,7 @@ export function nameServers(value = []) {
   return [...new Set(value.map(domainName))];
 }
 export function relativeName(value, domain) {
+  if (value != null && (typeof value !== "string" || value.length > 253)) throw new HttpError(400, "DNS 主机名称无效");
   let name = text(value ?? "@", 253).toLowerCase();
   if (!name || name === "@" || name === domain) return "@";
   if (name.endsWith(`.${domain}`)) name = name.slice(0, -domain.length - 1);
@@ -57,9 +58,11 @@ export function validateRecord(input, domain, provider) {
   if (!content || content.length > 4096 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(content)) throw new HttpError(400, "DNS 记录值无效");
   if ((type === "A" && isIP(content) !== 4) || (type === "AAAA" && isIP(content) !== 6)) throw new HttpError(400, "DNS IP 地址无效");
   if (type === "CNAME" || type === "MX") domainName(content.replace(/\.$/, ""));
-  const ttl = input.ttl === undefined || input.ttl === null || input.ttl === "" ? 600 : Number(input.ttl);
+  const ttlValue = input.ttl === undefined || input.ttl === null || input.ttl === "" ? 600 : input.ttl;
+  const ttl = typeof ttlValue === "number" || (typeof ttlValue === "string" && /^\d+$/.test(ttlValue)) ? Number(ttlValue) : NaN;
   if (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > 86400) throw new HttpError(400, "TTL 必须为 1–86400 的整数");
-  const priority = type === "MX" ? Number(input.priority ?? 10) : null;
+  const priorityValue = input.priority ?? 10;
+  const priority = type === "MX" ? (typeof priorityValue === "number" || (typeof priorityValue === "string" && /^\d+$/.test(priorityValue)) ? Number(priorityValue) : NaN) : null;
   if (priority !== null && (!Number.isSafeInteger(priority) || priority < (provider === "gname" ? 1 : 0) || priority > (provider === "gname" ? 50 : 65535))) throw new HttpError(400, "MX 优先级无效");
   return { name, type, content, ttl, priority };
 }
