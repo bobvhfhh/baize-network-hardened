@@ -15,4 +15,9 @@ export class ZonesController {
     const zone = await this.zonesService.createZone(body);
     return { statusCode: 201, body: { zone } };
   };
+
+  get = async ({ params }) => ({
+    statusCode: 200,
+    body: { zone: await this.zonesService.getZone(params.zoneId) },
+  });
 }

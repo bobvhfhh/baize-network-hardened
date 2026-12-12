@@ -21,7 +21,7 @@
 .zone-header,
 .zone-row {
   display: grid;
-  grid-template-columns: minmax(170px, 1.1fr) 150px minmax(300px, 2fr) 110px 34px;
+  grid-template-columns: minmax(140px, 1.1fr) 90px minmax(150px, 1.5fr) 80px 150px;
   align-items: center;
   column-gap: 16px;
 }
@@ -80,3 +80,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.zone-row-actions { display: flex; align-items: center; gap: 8px; }
+.zone-row-actions .ghost-button { padding: 7px 9px; font-size: 12px; white-space: nowrap; }
+.nameserver-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #10182880; padding: 20px; }
+.nameserver-dialog { width: min(100%, 620px); max-height: 90dvh; overflow: auto; background: white; border-radius: 16px; padding: 28px; box-shadow: 0 20px 80px #10182840; }
+.nameserver-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.nameserver-heading h2 { margin: 0; }
+.nameserver-dialog p { color: var(--muted); line-height: 1.7; overflow-wrap: anywhere; }
+.nameserver-dialog .nameserver-domain { font-size: 20px; color: var(--text); font-weight: 800; }
+.nameserver-list { list-style: none; padding: 0; }
+.nameserver-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; }
+.nameserver-list code { user-select: text; overflow-wrap: anywhere; min-width: 0; }
+.nameserver-list button { flex-shrink: 0; }
+.nameserver-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.nameserver-feedback { min-height: 1.7em; }
+@media (max-width: 600px) { .nameserver-dialog { padding: 20px; } .nameserver-backdrop { padding: 12px; } .nameserver-buttons button { width: 100%; } }

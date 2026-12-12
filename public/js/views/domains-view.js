@@ -60,8 +60,9 @@ function renderDomainRows() {
               <span>
                 <span class="plan-pill">${escapeHtml(planLabel(zone))}</span>
               </span>
-              <span class="icon-button quiet" title="进入 DNS 记录管理" aria-label="进入 DNS 记录管理">
-                ${icon("edit")}
+              <span class="zone-row-actions">
+                <button class="ghost-button" type="button" data-zone-nameservers="${escapeHtml(zone.id)}">名称服务器</button>
+                <span class="icon-button quiet" title="进入 DNS 记录管理" aria-label="进入 DNS 记录管理">${icon("edit")}</span>
               </span>
             </div>
           `

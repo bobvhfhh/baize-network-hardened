@@ -539,6 +539,9 @@ function matchRoute(method, pathname) {
     };
   }
 
+  const zoneDetailMatch = pathname.match(/^\/api\/zones\/(?<zoneId>[a-z0-9]{32})$/i);
+  if (zoneDetailMatch) return { key: `${method} /api/zones/:zoneId`, params: zoneDetailMatch.groups };
+
   return { key: `${method} ${pathname}`, params: {} };
 }
 
@@ -656,6 +659,7 @@ export function createApiRouter({
     ["DELETE /api/workers/:scriptName/domains/:domainId", workersController.deleteDomain],
     ["GET /api/zones", zonesController.list],
     ["POST /api/zones", zonesController.create],
+    ["GET /api/zones/:zoneId", zonesController.get],
     ["GET /api/zones/:zoneId/analytics", analyticsController.get],
     ["GET /api/zones/:zoneId/automation", automationController.get],
     ["PATCH /api/zones/:zoneId/automation", automationController.updateSettings],

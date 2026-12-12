@@ -79,6 +79,10 @@ export const state = {
   loadingFirewallRules: false,
   addingDomain: false,
   domainDraft: "",
+  nameserverZone: null,
+  nameserverGeneration: 0,
+  nameserverLoading: false,
+  nameserverNotice: "",
   zoneError: "",
   analyticsError: "",
   pageRulesError: "",
@@ -249,6 +253,7 @@ export function resetCloudflareAccountData() {
   state.loadingZones = true;
   state.addingDomain = false;
   state.domainDraft = "";
+  resetNameservers();
   state.zoneError = "";
   resetSpeedState();
   resetAutomationState();
@@ -260,6 +265,13 @@ export function resetCloudflareAccountData() {
 export function resetDnsForm() {
   state.dnsForm = { ...defaultDnsForm };
   state.dnsFormOpen = false;
+}
+
+export function resetNameservers() {
+  state.nameserverGeneration += 1;
+  state.nameserverZone = null;
+  state.nameserverLoading = false;
+  state.nameserverNotice = "";
 }
 
 export function resetZoneData() {

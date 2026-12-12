@@ -11,7 +11,7 @@ import {
   state,
 } from "../state.js";
 
-export function createDomainActions({ loadZoneSectionData, renderApp, showNotice }) {
+export function createDomainActions({ loadZoneSectionData, renderApp, showNotice, onZoneCreated = () => {} }) {
   let listSequence = 0;
   let pendingAdd = null;
 
@@ -101,6 +101,7 @@ export function createDomainActions({ loadZoneSectionData, renderApp, showNotice
 
       state.domainDraft = "";
       state.notice = `${zone.name || domain} 已提交到 Cloudflare`;
+      onZoneCreated(zone);
       await loadZones({ throwOnError: false });
     } catch (error) {
       if (ownsAdd()) {

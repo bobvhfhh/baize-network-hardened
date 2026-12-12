@@ -92,6 +92,16 @@ export class ZonesService {
     return payload.result.map(normalizeAccount).filter((account) => account.id);
   }
 
+  async getZone(zoneId) {
+    assertCloudflareResourceId(zoneId, "域名 ID");
+    const payload = await this.cloudflareClient.get(`zones/${zoneId}`);
+    const zone = normalizeCloudflareZone(payload.result);
+    if (zone.id !== zoneId) {
+      throw new HttpError(502, "Cloudflare 返回的域名与请求不一致。");
+    }
+    return zone;
+  }
+
   async resolveAccountId(accountId = "") {
     const requestedAccountId = String(accountId || "").trim();
 

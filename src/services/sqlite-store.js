@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 
 import { SecretBox } from "./secret-box.js";
 import { hasCloudflareCredentials, normalizeCloudflareCredentials } from "./cloudflare-credentials.js";
@@ -9,6 +10,7 @@ import { encryptionKeyRecoveryMessage } from "./persistent-secret-service.js";
 const encryptedColumns = {
   panel_user: ["totp_secret"],
   cloudflare_accounts: ["global_api_key", "api_token"],
+  domain_provider_accounts: ["api_key", "api_secret"],
 };
 
 function* encryptedValues(database) {
@@ -126,6 +128,21 @@ export class SqliteStore {
 
   migrate() {
     this.database.exec(`
+      CREATE TABLE IF NOT EXISTS domain_provider_accounts (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL CHECK (provider IN ('dnshe', 'gname', 'digitalplat')),
+        name TEXT NOT NULL,
+        api_key TEXT NOT NULL,
+        api_secret TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS imported_provider_domains (
+        account_id TEXT NOT NULL REFERENCES domain_provider_accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        expires_at TEXT,
+        name_servers TEXT NOT NULL,
+        PRIMARY KEY (account_id, name)
+      );
       CREATE TABLE IF NOT EXISTS panel_user (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         username TEXT NOT NULL UNIQUE,
@@ -367,6 +384,41 @@ export class SqliteStore {
       this.database.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  listDomainProviderAccounts() {
+    return this.database.prepare("SELECT id, provider, name FROM domain_provider_accounts ORDER BY rowid").all();
+  }
+
+  getDomainProviderAccount(id) {
+    const row = this.database.prepare("SELECT * FROM domain_provider_accounts WHERE id = ?").get(id);
+    return row ? { id: row.id, provider: row.provider, name: row.name, apiKey: this.secretBox.decrypt(row.api_key), apiSecret: this.secretBox.decrypt(row.api_secret) } : null;
+  }
+
+  createDomainProviderAccount({ provider, name, apiKey, apiSecret }) {
+    const id = `dp_${randomUUID()}`;
+    this.database.prepare("INSERT INTO domain_provider_accounts (id,provider,name,api_key,api_secret,created_at) VALUES (?,?,?,?,?,?)")
+      .run(id, provider, name, apiKey ? this.secretBox.encrypt(apiKey) : "", apiSecret ? this.secretBox.encrypt(apiSecret) : "", nowIso());
+    return { id, provider, name };
+  }
+
+  deleteDomainProviderAccount(id) {
+    this.database.prepare("DELETE FROM domain_provider_accounts WHERE id = ?").run(id);
+  }
+
+  listImportedProviderDomains(accountId) {
+    return this.database.prepare("SELECT * FROM imported_provider_domains WHERE account_id = ? ORDER BY name").all(accountId)
+      .map((row) => ({ id: row.name, name: row.name, expiresAt: row.expires_at, nameServers: JSON.parse(row.name_servers) }));
+  }
+
+  importProviderDomain(accountId, { name, expiresAt, nameServers }) {
+    this.database.prepare(`INSERT INTO imported_provider_domains (account_id,name,expires_at,name_servers) VALUES (?,?,?,?)
+      ON CONFLICT(account_id,name) DO UPDATE SET expires_at=excluded.expires_at, name_servers=excluded.name_servers`)
+      .run(accountId, name, expiresAt, JSON.stringify(nameServers));
+  }
+
+  removeImportedProviderDomain(accountId, domain) {
+    return this.database.prepare("DELETE FROM imported_provider_domains WHERE account_id = ? AND name = ?").run(accountId, domain).changes === 1;
   }
 
   close() {

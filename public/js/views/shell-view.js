@@ -3,6 +3,7 @@ import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { escapeHtml, topbarTitle } from "../utils.js";
 import { renderCloudflareCredentialFields } from "./cloudflare-credential-fields.js";
+import { renderNameserverDialog } from "./nameserver-view.js";
 
 function renderNav() {
   return navItems
@@ -163,6 +164,7 @@ export function renderShell(content) {
       </header>
       ${content}
       ${renderCloudflareAccountDialog()}
+      ${renderNameserverDialog()}
     </main>
   `;
 }

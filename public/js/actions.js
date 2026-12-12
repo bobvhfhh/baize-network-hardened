@@ -3,6 +3,7 @@ import { createAutomationActions } from "./actions/automation-actions.js";
 import { createDeveloperResourcesActions } from "./actions/developer-resources-actions.js";
 import { createDnsActions } from "./actions/dns-actions.js";
 import { createDomainActions } from "./actions/domain-actions.js";
+import { createNameserverActions } from "./actions/nameserver-actions.js";
 import { createHistoryActions } from "./actions/history-actions.js";
 import { createNoticeActions } from "./actions/notice-actions.js";
 import { createSessionActions } from "./actions/session-actions.js";
@@ -18,6 +19,7 @@ export function createActions({ renderApp }) {
   const automationActions = createAutomationActions({ renderApp });
   const developerResourcesActions = createDeveloperResourcesActions({ renderApp });
   const dnsActions = createDnsActions({ renderApp });
+  const nameserverActions = createNameserverActions({ renderApp });
   const historyActions = createHistoryActions({ renderApp });
   const speedActions = createSpeedActions({ renderApp });
   const workersActions = createWorkersActions({ renderApp });
@@ -63,6 +65,7 @@ export function createActions({ renderApp }) {
     loadZoneSectionData: loadActiveZoneData,
     renderApp,
     showNotice: noticeActions.showNotice,
+    onZoneCreated: nameserverActions.openNameservers,
   });
   const sessionActions = createSessionActions({
     loadZones: domainActions.loadZones,
@@ -102,6 +105,7 @@ export function createActions({ renderApp }) {
     ...developerResourcesActions,
     ...domainActions,
     ...dnsActions,
+    ...nameserverActions,
     ...historyActions,
     ...sessionActions,
     ...speedActions,

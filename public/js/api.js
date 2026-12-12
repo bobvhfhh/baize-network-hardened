@@ -90,6 +90,11 @@ export async function createZone(request) {
   return payload.zone;
 }
 
+export async function fetchZone(zoneId) {
+  const response = await apiFetch(`/api/zones/${encodeURIComponent(zoneId)}`);
+  return (await readJson(response, "读取名称服务器失败")).zone;
+}
+
 export async function fetchSessionStatus() {
   const response = await apiFetch("/api/session/status");
   return readJson(response, "读取连接状态失败");

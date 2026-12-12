@@ -331,7 +331,7 @@ export function bindEvents(actions) {
   document.querySelectorAll("[data-zone-id]").forEach((row) => {
     row.addEventListener("click", () => actions.openZone(row.dataset.zoneId));
     row.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") {
+      if (event.target !== row || (event.key !== "Enter" && event.key !== " ")) {
         return;
       }
 
@@ -339,6 +339,30 @@ export function bindEvents(actions) {
       actions.openZone(row.dataset.zoneId);
     });
   });
+
+  document.querySelectorAll("[data-zone-nameservers]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      actions.openNameservers(button.dataset.zoneNameservers);
+    });
+  });
+  document.querySelector("#nameserver-close")?.addEventListener("click", actions.closeNameservers);
+  document.querySelector("#nameserver-refresh")?.addEventListener("click", actions.refreshNameservers);
+  document.querySelectorAll("[data-nameserver-copy]").forEach((button) => {
+    button.addEventListener("click", () => actions.copyNameservers(button.dataset.nameserverCopy));
+  });
+  const nameserverDialog = document.querySelector(".nameserver-dialog");
+  if (nameserverDialog) {
+    nameserverDialog.querySelector("#nameserver-close")?.focus();
+    nameserverDialog.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { event.preventDefault(); actions.closeNameservers(); }
+      if (event.key !== "Tab") return;
+      const controls = Array.from(nameserverDialog.querySelectorAll("button:not([disabled]), summary, [tabindex='0']"));
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    });
+  }
 
   document.querySelectorAll("[data-copy]").forEach((button) => {
     button.addEventListener("click", (event) => actions.copyToClipboard(event, button.dataset.copy));
