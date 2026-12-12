@@ -4,6 +4,7 @@ import { FirewallRulesController } from "../src/controllers/firewall-rules-contr
 import { HttpError } from "../src/lib/http-error.js";
 import { FirewallRulesService } from "../src/services/cloudflare/firewall-rules-service.js";
 import { createZoneSettingsActions } from "../public/js/actions/zone-settings-actions.js";
+import { findFirewallExample } from "../public/js/firewall-examples.js";
 import { resetCloudflareAccountData, state } from "../public/js/state.js";
 import { renderFirewallSettingsView } from "../public/js/views/zone/firewall-view.js";
 
@@ -102,6 +103,80 @@ test("legacy API removal or missing legacy permission leaves both modern phases 
     assert.equal(body.rulesets[phase].rules[0].id, createdId);
     assert.equal(body.rulesets.http_ratelimit.rules[0].id, createdId);
     assert.match(body.warnings[0], new RegExp(String(status)));
+  }
+});
+
+test("legacy firewall examples preserve expression syntax and referer boundaries", async () => {
+  const cases = [
+    {
+      id: "0:1",
+      action: "js_challenge",
+      expression: 'not (lower(http.user_agent) contains "mozilla")',
+      description: "挑战 User-Agent 中不含 mozilla 的请求",
+      note: "动作：JS Challenge",
+    },
+    {
+      id: "5:0",
+      action: "block",
+      description: "仅允许 example.com 与 www.example.com 的 HTTP/HTTPS Referer",
+      note: "请替换为自有站点域名；空 Referer 不会被此规则拦截",
+    },
+  ];
+
+  for (const expected of cases) {
+    const example = findFirewallExample(expected.id);
+    assert.equal(example.note, expected.note);
+    assert.equal(example.action, expected.action);
+    assert.equal(example.description, expected.description);
+    if (expected.id === "0:1") {
+      assert.equal(example.expression, expected.expression);
+    } else if (expected.id === "5:0") {
+      assert.match(example.expression, /starts_with\(http\.referer, /);
+      assert.match(example.expression, /coalesce\(http\.referer, ""\) ne ""/);
+      assert.doesNotMatch(example.expression, /http\.referer starts_with/);
+
+      const exactValues = [...example.expression.matchAll(/http\.referer eq "([^"]+)"/g)]
+        .map(([, value]) => value);
+      const prefixes = [...example.expression.matchAll(/starts_with\(http\.referer, "([^"]+)"\)/g)]
+        .map(([, value]) => value);
+      const isBlocked = (referer) => (referer ?? "") !== "" &&
+        !exactValues.includes(referer) && !prefixes.some((prefix) => referer.startsWith(prefix));
+
+      for (const [referer, blocked] of [
+        [null, false],
+        ["", false],
+        ["https://example.com", false],
+        ["https://example.com?x=1", false],
+        ["https://example.com/path?q=1", false],
+        ["http://www.example.com/path", false],
+        ["https://example.com.evil.test/path", true],
+        ["https://www.example.com.evil.test/path", true],
+        ["https://evil.test/path", true],
+      ]) {
+        assert.equal(isBlocked(referer), blocked, referer || "empty Referer");
+      }
+    }
+    const submitted = [];
+    const api = service({
+      async post(path, body) {
+        submitted.push({ path, body });
+        return { result: { id: createdId, action: body.action, filter: body.filter } };
+      },
+    });
+
+    await api.createRule(zone, {
+      type: "custom",
+      action: example.action,
+      target: example.expression,
+      description: example.description,
+    });
+
+    assert.equal(submitted.length, 1);
+    assert.equal(submitted[0].path, `${prefix}/firewall/rules`);
+    assert.equal(submitted[0].body.action, expected.action);
+    assert.equal(submitted[0].body.description, expected.description);
+    assert.equal(submitted[0].body.filter.expression, example.expression);
+    assert.equal(submitted[0].body.filter.paused, false);
   }
 });
 

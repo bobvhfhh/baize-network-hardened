@@ -1,6 +1,7 @@
 import { HttpError } from "../lib/http-error.js";
 import { readJsonBody } from "../lib/request-body.js";
 import { assertD1SqlAllowed } from "../lib/sql-safety.js";
+import { maxKvJsonBodyBytes } from "../services/cloudflare/developer-resource-limits.js";
 
 export class DeveloperResourcesController {
   constructor({
@@ -110,7 +111,7 @@ export class DeveloperResourcesController {
   };
 
   putKvValue = async ({ params, request, url }) => {
-    const body = await readJsonBody(request, { maxBytes: 256 * 1024 });
+    const body = await readJsonBody(request, { maxBytes: maxKvJsonBodyBytes });
     const result = await this.developerResourcesService.putKvValue(
       body.accountId || url.searchParams.get("accountId"),
       params.resourceId,

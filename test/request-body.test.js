@@ -240,6 +240,20 @@ test("JSON parsing preserves empty bodies, nested arrays and byte limits", async
     (error) => error.statusCode === 400 && /有效的 JSON/.test(error.message));
 });
 
+test("JSON bodies reject malformed UTF-8 instead of replacing stored text", async () => {
+  for (const bytes of [[0xff, 0xfe], [0xc0, 0x80], [0xed, 0xa0, 0x80], [0xe4, 0xb8]]) {
+    const request = Readable.from([Buffer.from('{"value":"'), Buffer.from(bytes), Buffer.from('"}')]);
+    await assert.rejects(readJsonBody(request), (error) => error.statusCode === 400);
+  }
+
+  const value = "白泽 🔑 \ufffd";
+  const bytes = Buffer.from(JSON.stringify({ value }));
+  const request = Readable.from([...bytes].map((byte) => Buffer.from([byte])));
+  assert.deepEqual(await readJsonBody(request), { value });
+  await assert.rejects(readJsonBody(Readable.from([Buffer.from('\ufeff{"value":"text"}')])),
+    (error) => error.statusCode === 400);
+});
+
 test("oversized HTTP JSON bodies return a JSON 413 response", async (t) => {
   const panel = await startPanel(t);
   const response = await panel.post("/api/setup/secret", { setupToken: "x".repeat(128 * 1024) });

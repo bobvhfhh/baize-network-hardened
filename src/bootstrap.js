@@ -37,7 +37,7 @@ import { WorkersController } from "./controllers/workers-controller.js";
 import { ZonesController } from "./controllers/zones-controller.js";
 import { createApp } from "./app.js";
 
-export function createContainer(config) {
+export function createContainer(config, { logger = console } = {}) {
   const persistentSecretService = new PersistentSecretService({
     externalSecret: config.database.secretKey,
     externalSecretPath: config.database.secretKeyFile,
@@ -116,6 +116,7 @@ export function createContainer(config) {
   });
   const operationHistoryService = new OperationHistoryService();
   const panelAuthService = new PanelAuthService({
+    logger,
     store: sqliteStore,
   });
   const setupGuardService = new SetupGuardService({
@@ -180,6 +181,7 @@ export function createContainer(config) {
       panelAuthService,
       publicOrigin: config.server.publicOrigin,
       getPublicOrigin: () => config.server.publicOrigin,
+      logger,
       setupGuardService,
       speedDeployController,
       sslSettingsController,

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { HttpError } from "../../lib/http-error.js";
 import { assertD1SqlAllowed } from "../../lib/sql-safety.js";
 import { assertCloudflareId, assertCloudflareResourceId } from "./cloudflare-id.js";
+import { maxKvValueBytes } from "./developer-resource-limits.js";
 import { assertListPageLimit } from "./pagination.js";
 
 const resourceTypes = new Set(["pages", "d1", "r2", "kv", "tunnels"]);
@@ -133,6 +134,57 @@ async function readResourceWriteResponse(response, label) {
 
     throw new HttpError(502, `Cloudflare ${label} 写入响应异常或操作失败。`);
   }
+}
+
+function kvValueTooLargeError() {
+  return new HttpError(413, "该 KV Value 超过文本编辑器支持的 5 MiB 上限。");
+}
+
+async function readKvValueBytes(response) {
+  const contentLength = response.headers.get("content-length");
+  const contentEncoding = response.headers.get("content-encoding");
+
+  if (contentLength !== null && (!contentEncoding || contentEncoding.toLowerCase() === "identity") &&
+      Number(contentLength) > maxKvValueBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw kvValueTooLargeError();
+  }
+
+  const reader = response.body?.getReader();
+
+  if (!reader) {
+    return new Uint8Array();
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      break;
+    }
+
+    totalBytes += value.byteLength;
+
+    if (totalBytes > maxKvValueBytes) {
+      await reader.cancel().catch(() => {});
+      throw kvValueTooLargeError();
+    }
+
+    chunks.push(value);
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return bytes;
 }
 
 function normalizePagesDeployment(deployment = {}) {
@@ -956,7 +1008,7 @@ export class DeveloperResourcesService {
       { Accept: "text/plain,*/*" }
     );
 
-    const bytes = await response.arrayBuffer();
+    const bytes = await readKvValueBytes(response);
     let value;
 
     try {
@@ -981,6 +1033,10 @@ export class DeveloperResourcesService {
 
     if (!isWellFormedUnicode(value)) {
       throw new HttpError(400, "KV Value 必须是有效的 Unicode 字符串");
+    }
+
+    if (Buffer.byteLength(value, "utf8") > maxKvValueBytes) {
+      throw kvValueTooLargeError();
     }
 
     const resolved = await this.resolveAccountId(accountId);

@@ -353,7 +353,8 @@ export function createOtpAuthUrl({ issuer = "两仪", label = "Cloudflare Panel"
 }
 
 export class PanelAuthService {
-  constructor({ now = () => Date.now(), store } = {}) {
+  constructor({ logger = console, now = () => Date.now(), store } = {}) {
+    this.logger = logger;
     this.store = store;
     this.now = now;
   }
@@ -454,8 +455,9 @@ export class PanelAuthService {
         };
       });
     } catch (error) {
+      this.logger.error?.("Panel administrator setup failed", error);
       return {
-        error: error.message || "初始化失败，请稍后重试。",
+        error: "初始化失败，请稍后重试。",
         statusCode: 500,
       };
     }
@@ -507,8 +509,9 @@ export class PanelAuthService {
         };
       });
     } catch (error) {
+      this.logger.error?.("Cloudflare account setup failed", error);
       return {
-        error: error.message || "Cloudflare 账号保存失败，请稍后重试。",
+        error: "Cloudflare 账号保存失败，请稍后重试。",
         statusCode: 500,
       };
     }
@@ -556,8 +559,9 @@ export class PanelAuthService {
         };
       });
     } catch (error) {
+      this.logger.error?.("Cloudflare account creation failed", error);
       return {
-        error: error.message || "Cloudflare 账号保存失败，请稍后重试。",
+        error: "Cloudflare 账号保存失败，请稍后重试。",
         statusCode: 500,
       };
     }
@@ -629,8 +633,9 @@ export class PanelAuthService {
         };
       });
     } catch (error) {
+      this.logger.error?.("Panel setup failed", error);
       return {
-        error: error.message || "初始化失败，请稍后重试。",
+        error: "初始化失败，请稍后重试。",
         statusCode: 500,
       };
     }

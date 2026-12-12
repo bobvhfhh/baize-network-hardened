@@ -120,6 +120,24 @@ test("Cloudflare account setup rejects structured credentials before inserting a
   }
 });
 
+test("setup and account storage failures return fixed messages and keep details in server logs", (t) => {
+  for (const method of ["createPanelUserSetup", "createSetup", "createCloudflareAccountsSetup", "createCloudflareAccount"]) {
+    const store = createStore(t);
+    const logs = [];
+    const service = new PanelAuthService({ store, logger: { error(...args) { logs.push(args); } } });
+    const input = adminInput();
+    if (method.startsWith("createCloudflare")) assert.equal(service.createPanelUserSetup(input).statusCode, 201);
+    const error = new Error("SQLITE_ERROR: synthetic-private/panel.sqlite");
+    store.runSetupTransaction = () => { throw error; };
+    const result = service[method](method === "createCloudflareAccountsSetup" ? { accounts: [input] } : input);
+    assert.equal(result.statusCode, 500);
+    assert.equal(result.error, method.startsWith("createCloudflare")
+      ? "Cloudflare 账号保存失败，请稍后重试。" : "初始化失败，请稍后重试。");
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].at(-1), error);
+  }
+});
+
 test("HTTP setup rejects object passwords before persisting an administrator", async (t) => {
   for (const route of ["/api/setup/admin", "/api/setup/complete"]) {
     await t.test(route, async (t) => {

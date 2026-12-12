@@ -26,7 +26,8 @@ export async function readJsonBody(
   let body;
 
   try {
-    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+    body = JSON.parse(text);
   } catch {
     throw new HttpError(400, "请求体不是有效的 JSON");
   }
